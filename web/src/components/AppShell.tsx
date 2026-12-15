@@ -100,8 +100,15 @@ export function AppShell({ children }: AppShellProps) {
           color: "var(--ink-muted)",
         }}
       >
-        <span>noel-psc.cn · 个人实验室与免登录团队工具台</span>
-        <span>Go + SQLite · React 19</span>
+        <span>noel-psc.cn</span>
+        <a
+          href="https://github.com/noel-psc"
+          target="_blank"
+          rel="noreferrer"
+          className="hover:underline"
+        >
+          GitHub
+        </a>
       </footer>
 
       <nav

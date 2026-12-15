@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ArrowUpRight, CalendarClock, Dices, ExternalLink, Terminal } from "lucide-react";
+import { ArrowUpRight, CalendarClock, Dices, ExternalLink } from "lucide-react";
 import { SHOWCASE_PROJECTS } from "../data/projects";
 import { TOOL_REGISTRY } from "../tools/registry";
 
@@ -20,18 +20,18 @@ export function HomePage() {
           }}
         >
           <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}>
-              <Terminal className="h-3.5 w-3.5" style={{ color: "var(--primary)" }} aria-hidden="true" />
-              <span>软硬件跨界开发 · 上海工程技术大学</span>
-            </div>
-
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl" style={{ color: "var(--ink)" }}>
-              Noel · <span style={{ color: "var(--primary)" }}>noel-psc</span>
+              Noel
             </h1>
 
-            <p className="max-w-[65ch] text-[15px] leading-relaxed sm:text-base" style={{ color: "var(--ink-muted)" }}>
-              喜欢把想法做成克制、顺手、可长期维护的真实系统：从 Linux 内核 EC 驱动与嵌入式风扇控制，到契约先行的全栈校园服务与单容器 Web 工具台。
-            </p>
+            <div className="max-w-[60ch] space-y-2 text-[15px] leading-relaxed sm:text-base" style={{ color: "var(--ink-muted)" }}>
+              <p>
+                上海工程技术大学在读。平时在 Linux 下写 Go 和 TypeScript，偶尔改改内核驱动和单片机。
+              </p>
+              <p>
+                这里放了我做过的一些项目，还有几个给团队和朋友顺手用的联机小工具。
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -45,7 +45,7 @@ export function HomePage() {
                 color: "var(--primary-ink)",
               }}
             >
-              <span>GitHub 主页</span>
+              <span>GitHub</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
 
@@ -136,14 +136,9 @@ export function HomePage() {
       </div>
 
       <section aria-labelledby="projects-heading" className="space-y-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="projects-heading" className="text-xl font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
-            精选项目实验室
-          </h2>
-          <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-            本人主导构建与持续维护的软硬件代表作
-          </p>
-        </div>
+        <h2 id="projects-heading" className="text-xl font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
+          做过的一些东西
+        </h2>
 
         <div className="grid gap-4 md:grid-cols-2">
           {SHOWCASE_PROJECTS.map((project) => (
@@ -155,7 +150,7 @@ export function HomePage() {
                 borderColor: "var(--border-subtle)",
               }}
             >
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <h3 className="text-base font-semibold sm:text-lg" style={{ color: "var(--ink)" }}>
                     {project.name}
