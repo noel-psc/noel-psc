@@ -8,7 +8,7 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS = [
-  { to: "/", label: "概览", icon: Compass, end: true },
+  { to: "/", label: "首页", icon: Compass, end: true },
   { to: "/tools/draw", label: "团队抽签", icon: Dices, end: false },
   { to: "/tools/schedule", label: "约时间", icon: CalendarClock, end: false },
 ];

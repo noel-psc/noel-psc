@@ -14,6 +14,8 @@ test.describe("noel-psc end-to-end", () => {
       await expect(page.getByText(name, { exact: false }).first()).toBeVisible();
     }
 
+    await expect(page.getByText("上海工程技术大学")).toHaveCount(0);
+    await expect(page.getByText("Vibe Coding")).toHaveCount(0);
     await expect(page.getByText("camp-gallery")).toHaveCount(0);
     await expect(page.getByText("创想空间")).toHaveCount(0);
     await expect(page.getByText("MySUES")).toHaveCount(0);
