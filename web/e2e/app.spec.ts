@@ -6,16 +6,16 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Noel" })).toBeVisible();
 
     for (const name of [
-      "camp-gallery",
-      "project-lyra",
+      "程园小二",
       "aliyun-cert-renewer",
       "msi-ec & msi-fan",
-      "nuonuo",
-      "pdf417-scanner",
+      "诺诺",
     ]) {
       await expect(page.getByText(name, { exact: false }).first()).toBeVisible();
     }
 
+    await expect(page.getByText("camp-gallery")).toHaveCount(0);
+    await expect(page.getByText("创想空间")).toHaveCount(0);
     await expect(page.getByText("MySUES")).toHaveCount(0);
     await expect(page.getByText("zhenxun_bot")).toHaveCount(0);
 
@@ -42,21 +42,21 @@ test.describe("noel-psc end-to-end", () => {
     browser,
   }) => {
     await page.goto("/tools/draw");
-    await page.getByRole("button", { name: "立即开奖" }).click();
-    await expect(page.getByText(/本地 CSPRNG · 参与池/)).toBeVisible();
+    await page.getByRole("button", { name: "抽签", exact: true }).click();
+    await expect(page.getByText(/4 人 · /).first()).toBeVisible();
 
-    await page.getByRole("button", { name: /创建联机抽签室/ }).click();
+    await page.getByRole("button", { name: "创建联机房间" }).click();
     await page.waitForURL(/\/tools\/draw\/[a-z0-9]{10}$/);
     expect(page.url()).not.toContain("#manage=");
-    await expect(page.getByText("联机中 · 1 人在线")).toBeVisible();
+    await expect(page.getByText("在线 1 人")).toBeVisible();
 
     const shareUrl = page.url();
     const teammateContext = await browser.newContext();
     const teammatePage = await teammateContext.newPage();
     try {
       await teammatePage.goto(shareUrl);
-      await expect(teammatePage.getByText("联机中 · 2 人在线")).toBeVisible();
-      await expect(page.getByText("联机中 · 2 人在线")).toBeVisible();
+      await expect(teammatePage.getByText("在线 2 人")).toBeVisible();
+      await expect(page.getByText("在线 2 人")).toBeVisible();
 
       await teammatePage.getByLabel("自助报名姓名").fill("Zoe");
       await teammatePage.getByRole("button", { name: "加入" }).click();
@@ -66,9 +66,9 @@ test.describe("noel-psc end-to-end", () => {
       await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
 
       // Creator draws; teammate receives round & SHA-256 digest automatically via SSE
-      await page.getByRole("button", { name: "立即开奖" }).click();
-      await expect(page.getByText(/校验指纹：[a-f0-9]{64}/)).toBeVisible();
-      await expect(teammatePage.getByText(/校验指纹：[a-f0-9]{64}/)).toBeVisible();
+      await page.getByRole("button", { name: "抽签", exact: true }).click();
+      await expect(page.getByText(/SHA-256: [a-f0-9]{64}/).first()).toBeVisible();
+      await expect(teammatePage.getByText(/SHA-256: [a-f0-9]{64}/).first()).toBeVisible();
     } finally {
       await teammateContext.close();
     }
@@ -81,12 +81,12 @@ test.describe("noel-psc end-to-end", () => {
   }) => {
     await page.goto("/tools/schedule");
     await page.getByLabel(/活动标题/).fill("15分钟评审会");
-    await page.getByRole("tab", { name: "15 分钟（精细）" }).click();
-    await page.getByRole("button", { name: "创建并生成分享链接" }).click();
+    await page.getByRole("tab", { name: "15 分钟" }).click();
+    await page.getByRole("button", { name: "创建", exact: true }).click();
 
     await page.waitForURL(/\/tools\/schedule\/[a-z0-9]{10}$/);
     expect(page.url()).not.toContain("#manage=");
-    await expect(page.getByText("联机中 · 1 人在线")).toBeVisible();
+    await expect(page.getByText("在线 1 人")).toBeVisible();
     const pollUrl = page.url();
     const code = pollUrl.split("/").pop()!;
 
@@ -95,34 +95,34 @@ test.describe("noel-psc end-to-end", () => {
     const firstSlot = page.locator("button[data-slot]").first();
     await firstSlot.click();
     await expect(page.getByText("已标 1 格")).toBeVisible();
-    await page.getByRole("button", { name: "提交时间" }).click();
-    await expect(page.getByText("已提交成员（1）")).toBeVisible();
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText("已填（1）")).toBeVisible();
 
     // Bob joins in a second browser context; Alice sees updates live without refreshing
     const bobContext = await browser.newContext();
     const bobPage = await bobContext.newPage();
     try {
       await bobPage.goto(pollUrl);
-      await expect(bobPage.getByText("联机中 · 2 人在线")).toBeVisible();
-      await expect(page.getByText("联机中 · 2 人在线")).toBeVisible();
+      await expect(bobPage.getByText("在线 2 人")).toBeVisible();
+      await expect(page.getByText("在线 2 人")).toBeVisible();
 
       await bobPage.getByLabel("参与者昵称").fill("alice");
       await bobPage.locator("button[data-slot]").first().click();
-      await bobPage.getByRole("button", { name: "提交时间" }).click();
+      await bobPage.getByRole("button", { name: "保存", exact: true }).click();
       await expect(bobPage.getByRole("alert")).toContainText("已被占用");
 
       await bobPage.getByLabel("参与者昵称").fill("Bob");
-      await bobPage.getByRole("button", { name: "提交时间" }).click();
-      await expect(bobPage.getByText("已提交成员（2）")).toBeVisible();
+      await bobPage.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(bobPage.getByText("已填（2）")).toBeVisible();
 
       // Alice sees Bob & Top 3 recommendation automatically via SSE without clicking refresh
-      await expect(page.getByText("已提交成员（2）")).toBeVisible();
-      await expect(page.getByText(/最佳重合时段推荐/)).toBeVisible();
+      await expect(page.getByText("已填（2）")).toBeVisible();
+      await expect(page.getByText("最佳时段")).toBeVisible();
 
       // Alice finalizes Top 1 slot; Bob sees finalized banner automatically via SSE
-      await page.getByRole("button", { name: "敲定" }).first().click();
-      await expect(page.getByText("发起人已敲定最终时间")).toBeVisible();
-      await expect(bobPage.getByText("发起人已敲定最终时间")).toBeVisible();
+      await page.getByRole("button", { name: "敲定", exact: true }).first().click();
+      await expect(page.getByText("已敲定", { exact: true })).toBeVisible();
+      await expect(bobPage.getByText("已敲定", { exact: true })).toBeVisible();
     } finally {
       await bobContext.close();
     }

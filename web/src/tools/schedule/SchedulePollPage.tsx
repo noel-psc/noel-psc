@@ -8,7 +8,6 @@ import {
   Copy,
   Download,
   Globe,
-  RefreshCw,
   Share2,
   ShieldCheck,
   Trash2,
@@ -107,23 +106,6 @@ export function SchedulePollPage() {
       return null;
     });
   }, []);
-
-  const loadPoll = useCallback(
-    async (pollCode: string, mToken: string, pToken: string) => {
-      setLoading(true);
-      setErrorMsg("");
-      try {
-        const fetched = await scheduleApi.getPoll(pollCode, mToken, pToken);
-        hydrateFromPoll(fetched);
-      } catch (err) {
-        setErrorMsg(err instanceof ApiError ? err.message : "加载活动失败");
-        setPoll(null);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [hydrateFromPoll],
-  );
 
   useEffect(() => {
     if (!code) return;
@@ -388,10 +370,10 @@ export function SchedulePollPage() {
                 }}
               >
                 {liveStatus === "live"
-                  ? `联机中 · ${onlineCount} 人在线`
+                  ? `在线 ${onlineCount} 人`
                   : liveStatus === "reconnecting"
-                    ? "重连中..."
-                    : "连接中..."}
+                    ? "重连中"
+                    : "连接中"}
               </span>
             ) : null}
             {poll.archived ? (
@@ -435,21 +417,7 @@ export function SchedulePollPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => void loadPoll(poll.code, manageToken, participantToken)}
-            className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium"
-            style={{
-              backgroundColor: "var(--surface-low)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--ink)",
-            }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>刷新</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void copyText(shareUrl, "填报链接")}
+            onClick={() => void copyText(shareUrl, "分享链接")}
             className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium"
             style={{
               backgroundColor: "var(--surface-low)",
@@ -458,7 +426,7 @@ export function SchedulePollPage() {
             }}
           >
             <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>复制填报链接</span>
+            <span>复制链接</span>
           </button>
 
           {poll.canManage && manageUrl ? (
@@ -473,7 +441,7 @@ export function SchedulePollPage() {
               }}
             >
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>复制管理链接</span>
+              <span>管理链接</span>
             </button>
           ) : null}
 
@@ -483,7 +451,7 @@ export function SchedulePollPage() {
             style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
           >
             <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>发起新活动</span>
+            <span>新建</span>
           </Link>
         </div>
       </div>
@@ -497,9 +465,7 @@ export function SchedulePollPage() {
             color: "var(--gold-ink)",
           }}
         >
-          <span>
-            活动已创建！管理凭证已保存至本机，建议复制管理链接备份以防更换设备后需要敲定时间。
-          </span>
+          <span>管理链接已存在本机，换设备前请先复制保存。</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -507,7 +473,7 @@ export function SchedulePollPage() {
               className="rounded-full px-3 py-1 text-xs font-semibold"
               style={{ backgroundColor: "var(--gold)", color: "var(--primary-ink)" }}
             >
-              复制管理链接
+              复制
             </button>
             <button
               type="button"
@@ -533,7 +499,7 @@ export function SchedulePollPage() {
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <CalendarCheck2 className="h-4 w-4" aria-hidden="true" />
-              <span>✦ 发起人已敲定最终时间</span>
+              <span>已敲定</span>
             </div>
             <p className="font-mono text-lg font-bold" style={{ color: "var(--ink)" }}>
               {formatDateHeader(poll.dateMode, poll.finalizedSlot.dateKey).primary}{" "}
@@ -559,7 +525,7 @@ export function SchedulePollPage() {
               style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>下载 .ics 日历</span>
+              <span>下载 .ics</span>
             </a>
 
             <button
@@ -587,7 +553,7 @@ export function SchedulePollPage() {
               }}
             >
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>复制群通知</span>
+              <span>复制通知</span>
             </button>
 
             {poll.canManage && !poll.archived ? (
@@ -617,7 +583,7 @@ export function SchedulePollPage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold" style={{ color: "var(--ink)" }}>
-              ✦ 最佳重合时段推荐（Top {poll.recommendedWindows.length}）
+              最佳时段
             </span>
             {poll.canManage && !poll.archived ? (
               <input
@@ -716,7 +682,7 @@ export function SchedulePollPage() {
                     color: viewMode === "paint" ? "var(--primary)" : "var(--ink-muted)",
                   }}
                 >
-                  填报我的时间
+                  填写
                 </button>
                 <button
                   type="button"
@@ -729,7 +695,7 @@ export function SchedulePollPage() {
                     color: viewMode === "heatmap" ? "var(--primary)" : "var(--ink-muted)",
                   }}
                 >
-                  团队热力总览
+                  汇总
                 </button>
               </div>
 
@@ -785,7 +751,7 @@ export function SchedulePollPage() {
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
                   maxLength={40}
-                  placeholder="输入你的昵称（点击或拖拽下方网格）"
+                  placeholder="你的昵称"
                   aria-label="参与者昵称"
                   className="min-w-[180px] flex-1 rounded-xl border px-3.5 py-2 text-sm"
                   style={{
@@ -804,7 +770,7 @@ export function SchedulePollPage() {
                   style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{saving ? "保存中..." : "提交时间"}</span>
+                  <span>{saving ? "保存中..." : "保存"}</span>
                 </button>
               </form>
             ) : null}
@@ -841,7 +807,7 @@ export function SchedulePollPage() {
             }}
           >
             <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>
-              时段人员明细
+              此时段
             </h2>
             {inspectedCell ? (
               <div className="space-y-3 text-xs">
@@ -879,7 +845,7 @@ export function SchedulePollPage() {
               </div>
             ) : (
               <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                点击或悬停任意时间格查看详细人员状态。
+                点选格子查看人员
               </p>
             )}
           </div>
@@ -892,12 +858,12 @@ export function SchedulePollPage() {
             }}
           >
             <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>
-              已提交成员（{poll.participants.length}）
+              已填（{poll.participants.length}）
             </h2>
 
             {poll.participants.length === 0 ? (
               <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                尚无人提交，成为第一位填写时间的人吧。
+                还没有人填
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -955,7 +921,7 @@ export function SchedulePollPage() {
                   }}
                 >
                   <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>归档并停止填报</span>
+                  <span>结束活动</span>
                 </button>
               </div>
             ) : null}

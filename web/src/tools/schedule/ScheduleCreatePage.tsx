@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { CalendarClock, Sparkles } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { ApiError, scheduleApi } from "../../lib/api";
 import { saveScheduleManageToken } from "../../lib/storage";
 import {
@@ -121,14 +121,9 @@ export function ScheduleCreatePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
-          约时间助理
-        </h1>
-        <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-          发起免登录时间征集：支持 15/30/60 分钟精细粒度、拖拽填报、自动聚类 Top 3 黄金时段与 .ics 导出。
-        </p>
-      </div>
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
+        约时间
+      </h1>
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
@@ -150,7 +145,7 @@ export function ScheduleCreatePage() {
               maxLength={80}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：程园小二下周项目评审会"
+              placeholder="会议或活动名称"
               className="w-full rounded-2xl border px-4 py-2.5 text-sm"
               style={{
                 backgroundColor: "var(--surface-high)",
@@ -170,7 +165,7 @@ export function ScheduleCreatePage() {
               maxLength={500}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="地点、预计时长、线上会议备注等..."
+              placeholder="地点、议题等"
               className="w-full rounded-2xl border px-4 py-2.5 text-sm"
               style={{
                 backgroundColor: "var(--surface-high)",
@@ -292,8 +287,8 @@ export function ScheduleCreatePage() {
             {(
               [
                 [60, "60 分钟"],
-                [30, "30 分钟（默认）"],
-                [15, "15 分钟（精细）"],
+                [30, "30 分钟"],
+                [15, "15 分钟"],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -312,12 +307,6 @@ export function ScheduleCreatePage() {
               </button>
             ))}
           </div>
-
-          {slotMinutes === 15 ? (
-            <p className="rounded-xl px-3 py-2 text-xs" style={{ backgroundColor: "var(--gold-soft)", color: "var(--gold-ink)" }}>
-              提示：15 分钟适合课间/短时面试排期；建议把每日区间控制在 4–10 小时以内，手机端填报更清爽。
-            </p>
-          ) : null}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1 text-xs" style={{ color: "var(--ink-muted)" }}>
@@ -402,8 +391,7 @@ export function ScheduleCreatePage() {
           }}
         >
           <CalendarClock className="h-4 w-4" aria-hidden="true" />
-          <span>{submitting ? "正在生成约时间活动..." : "创建并生成分享链接"}</span>
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{submitting ? "创建中..." : "创建"}</span>
         </button>
       </form>
     </div>

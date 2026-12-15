@@ -24,12 +24,12 @@ export function HomePage() {
               Noel
             </h1>
 
-            <div className="max-w-[60ch] space-y-2 text-[15px] leading-relaxed sm:text-base" style={{ color: "var(--ink-muted)" }}>
+            <div className="max-w-[58ch] space-y-2 text-[15px] leading-relaxed sm:text-base" style={{ color: "var(--ink-muted)" }}>
               <p>
-                上海工程技术大学在读。平时在 Linux 下写 Go 和 TypeScript，偶尔改改内核驱动和单片机。
+                上海工程技术大学在读。不怎么手写代码，平时靠 Vibe Coding 让 AI 把想法做成能用的东西——小程序、网站、Linux 工具都折腾。
               </p>
               <p>
-                这里放了我做过的一些项目，还有几个给团队和朋友顺手用的联机小工具。
+                这里放了几个公开仓库，还有两个给团队和朋友顺手用的联机小工具。
               </p>
             </div>
           </div>
@@ -48,21 +48,6 @@ export function HomePage() {
               <span>GitHub</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
-
-            <a
-              href="https://camp.noel-psc.cn"
-              target="_blank"
-              rel="noreferrer"
-              className="spring-ease inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-medium transition-colors"
-              style={{
-                backgroundColor: "var(--surface-high)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--ink)",
-              }}
-            >
-              <span>创想空间</span>
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
           </div>
         </div>
 
@@ -73,58 +58,41 @@ export function HomePage() {
               <Link
                 key={tool.id}
                 to={tool.path}
-                className="spring-ease group flex flex-col justify-between gap-4 rounded-[22px] border p-5 transition-colors"
+                className="spring-ease flex items-center justify-between gap-4 rounded-[22px] border p-5 transition-colors"
                 style={{
                   backgroundColor: "var(--surface-low)",
                   borderColor: "var(--border-subtle)",
                 }}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl"
-                        style={{
-                          backgroundColor: "var(--primary-soft)",
-                          color: "var(--primary)",
-                        }}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <h2 className="text-lg font-semibold" style={{ color: "var(--ink)" }}>
-                        {tool.name}
-                      </h2>
-                    </div>
-                    <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-                      {tool.tagline}
-                    </p>
-                  </div>
-
-                  <span
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors"
-                    style={{
-                      backgroundColor: "var(--surface-high)",
-                      color: "var(--primary)",
-                    }}
-                  >
-                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {tool.highlights.map((item) => (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2.5">
                     <span
-                      key={item}
-                      className="rounded-full px-2.5 py-0.5 text-xs font-medium"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl"
                       style={{
-                        backgroundColor: "var(--surface-high)",
-                        color: "var(--ink-muted)",
+                        backgroundColor: "var(--primary-soft)",
+                        color: "var(--primary)",
                       }}
                     >
-                      {item}
+                      <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
-                  ))}
+                    <h2 className="text-lg font-semibold" style={{ color: "var(--ink)" }}>
+                      {tool.name}
+                    </h2>
+                  </div>
+                  <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
+                    {tool.tagline}
+                  </p>
                 </div>
+
+                <span
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor: "var(--surface-high)",
+                    color: "var(--primary)",
+                  }}
+                >
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </span>
               </Link>
             );
           })}
@@ -137,7 +105,7 @@ export function HomePage() {
 
       <section aria-labelledby="projects-heading" className="space-y-5">
         <h2 id="projects-heading" className="text-xl font-semibold tracking-tight" style={{ color: "var(--ink)" }}>
-          做过的一些东西
+          项目
         </h2>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -151,21 +119,9 @@ export function HomePage() {
               }}
             >
               <div className="space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-base font-semibold sm:text-lg" style={{ color: "var(--ink)" }}>
-                    {project.name}
-                  </h3>
-                  <span
-                    className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: "var(--primary-soft)",
-                      color: "var(--primary)",
-                    }}
-                  >
-                    {project.category}
-                  </span>
-                </div>
-
+                <h3 className="text-base font-semibold sm:text-lg" style={{ color: "var(--ink)" }}>
+                  {project.name}
+                </h3>
                 <p className="text-sm leading-relaxed" style={{ color: "var(--ink-muted)" }}>
                   {project.summary}
                 </p>

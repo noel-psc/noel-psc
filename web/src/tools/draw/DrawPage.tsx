@@ -7,7 +7,6 @@ import {
   Dices,
   Lock,
   Plus,
-  RefreshCw,
   RotateCcw,
   Share2,
   ShieldCheck,
@@ -37,7 +36,7 @@ interface LocalHistoryItem extends LocalDrawResult {
   poolSize: number;
 }
 
-const DEFAULT_SAMPLE = "Alice\nBob\nCarol\nDave\nEve\nFrank";
+const DEFAULT_SAMPLE = "张三\n李四\n王五\n赵六";
 
 export function DrawPage() {
   const { code } = useParams<{ code: string }>();
@@ -56,7 +55,6 @@ export function DrawPage() {
   const [count, setCount] = useState(1);
   const [groupBy, setGroupBy] = useState<LocalGroupBy>("group_count");
   const [withoutReplacement, setWithoutReplacement] = useState(true);
-  const [skipAnimation, setSkipAnimation] = useState(false);
   const [revealKey, setRevealKey] = useState(0);
 
   // Local mode state
@@ -369,7 +367,7 @@ export function DrawPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
-              {isRoomMode ? (room?.title ?? "协作抽签室") : "团队抽签"}
+              {isRoomMode ? (room?.title ?? "抽签室") : "团队抽签"}
             </h1>
             {isRoomMode && code ? (
               <span
@@ -388,18 +386,13 @@ export function DrawPage() {
                 }}
               >
                 {liveStatus === "live"
-                  ? `联机中 · ${onlineCount} 人在线`
+                  ? `在线 ${onlineCount} 人`
                   : liveStatus === "reconnecting"
-                    ? "重连中..."
-                    : "连接中..."}
+                    ? "重连中"
+                    : "连接中"}
               </span>
             ) : null}
           </div>
-          <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-            {isRoomMode
-              ? "多人联机实时同步 · 报名与开奖自动推送到所有在线成员，每轮附带 SHA-256 指纹"
-              : "支持本地离线即抽，也可以一键开一个免登录的联机抽签室发到群里"}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -407,20 +400,7 @@ export function DrawPage() {
             <>
               <button
                 type="button"
-                onClick={() => void loadRoom(code!, manageToken)}
-                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: "var(--surface-low)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--ink)",
-                }}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>刷新</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void copyText(shareUrl, "公开分享链接")}
+                onClick={() => void copyText(shareUrl, "分享链接")}
                 className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors"
                 style={{
                   backgroundColor: "var(--surface-low)",
@@ -429,12 +409,12 @@ export function DrawPage() {
                 }}
               >
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>复制分享链接</span>
+                <span>复制链接</span>
               </button>
               {room?.canManage && manageUrl ? (
                 <button
                   type="button"
-                  onClick={() => void copyText(manageUrl, "发起人管理链接")}
+                  onClick={() => void copyText(manageUrl, "管理链接")}
                   className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
                   style={{
                     backgroundColor: "var(--gold-soft)",
@@ -443,7 +423,7 @@ export function DrawPage() {
                   }}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>复制管理链接</span>
+                  <span>管理链接</span>
                 </button>
               ) : null}
               <Link
@@ -451,7 +431,7 @@ export function DrawPage() {
                 className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium"
                 style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
               >
-                返回本地抽签
+                新建本地抽签
               </Link>
             </>
           ) : null}
@@ -467,9 +447,7 @@ export function DrawPage() {
             color: "var(--gold-ink)",
           }}
         >
-          <span>
-            管理凭证已缓存在当前浏览器；如换设备管理，请复制并妥善保存管理链接（丢失不可找回）。
-          </span>
+          <span>管理链接已存在本机，换设备前请先复制保存。</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -478,14 +456,14 @@ export function DrawPage() {
               style={{ backgroundColor: "var(--gold)", color: "var(--primary-ink)" }}
             >
               <Copy className="h-3 w-3" aria-hidden="true" />
-              <span>复制管理链接</span>
+              <span>复制</span>
             </button>
             <button
               type="button"
               onClick={() => setShowManageLinkModal(false)}
               className="rounded-full px-2 py-1 text-xs underline"
             >
-              知道了
+              关闭
             </button>
           </div>
         </div>
@@ -500,7 +478,7 @@ export function DrawPage() {
             color: "var(--ink-muted)",
           }}
         >
-          正在加载抽签室...
+          加载中...
         </div>
       ) : null}
 
@@ -519,7 +497,7 @@ export function DrawPage() {
             className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
             style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
           >
-            新建本地或协作抽签
+            新建抽签
           </Link>
         </div>
       ) : null}
@@ -539,10 +517,10 @@ export function DrawPage() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-                    抽取规则
+                    模式
                   </span>
                   <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                    当前可用：{isRoomMode ? roomRemaining : localRemaining} 人
+                    剩余 {isRoomMode ? roomRemaining : localRemaining} 人
                   </span>
                 </div>
 
@@ -653,7 +631,7 @@ export function DrawPage() {
                     }}
                   >
                     <Dices className="h-4 w-4" aria-hidden="true" />
-                    <span>{room?.archived ? "房间已归档" : "立即开奖"}</span>
+                    <span>{room?.archived ? "已归档" : "抽签"}</span>
                   </button>
 
                   {mode === "pick" && withoutReplacement ? (
@@ -704,7 +682,7 @@ export function DrawPage() {
                       className="rounded-full px-3 py-1 text-xs font-semibold"
                       style={{ backgroundColor: "var(--primary-soft)", color: "var(--primary)" }}
                     >
-                      解析并去重
+                      更新名单
                     </button>
                   </div>
 
@@ -743,11 +721,6 @@ export function DrawPage() {
                   </div>
 
                   <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold" style={{ color: "var(--ink)" }}>
-                        需要发链接让团队成员查看或自助报名？
-                      </span>
-                    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
@@ -782,7 +755,7 @@ export function DrawPage() {
                         color: "var(--primary)",
                       }}
                     >
-                      {creatingRoom ? "正在创建联机抽签室..." : "创建联机抽签室（发群里同步看结果）"}
+                      {creatingRoom ? "创建中..." : "创建联机房间"}
                     </button>
                   </div>
                 </>
@@ -838,7 +811,7 @@ export function DrawPage() {
                   {/* Candidate chips */}
                   {room.candidates.length === 0 ? (
                     <p className="rounded-xl p-4 text-center text-xs" style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}>
-                      暂无候选人，{room.allowSelfJoin ? "可在上方自助报名" : "等待发起人导入名单"}。
+                      还没有人加入
                     </p>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
@@ -954,31 +927,17 @@ export function DrawPage() {
                 borderColor: "var(--border-subtle)",
               }}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-                <div className="flex items-center gap-2">
-                  <span style={{ color: "var(--gold)" }} aria-hidden="true">
-                    ✦
-                  </span>
-                  <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>
-                    开奖结果舞台
-                  </h2>
-                </div>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: "var(--ink-muted)" }}>
-                  <input
-                    type="checkbox"
-                    checked={skipAnimation}
-                    onChange={(e) => setSkipAnimation(e.target.checked)}
-                  />
-                  <span>跳过揭晓动效</span>
-                </label>
+              <div className="pb-4">
+                <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>
+                  结果
+                </h2>
               </div>
 
               {isRoomMode && latestRoomRound ? (
                 <ResultStage
                   key={`${latestRoomRound.id}-${revealKey}`}
-                  skipAnimation={skipAnimation}
                   title={room?.title ?? "团队抽签"}
-                  subtitle={`第 ${latestRoomRound.roundNumber} 轮 · 参与池 ${latestRoomRound.poolSize} 人`}
+                  subtitle={`第 ${latestRoomRound.roundNumber} 轮 · ${latestRoomRound.poolSize} 人`}
                   result={latestRoomRound.result}
                   mode={latestRoomRound.mode as LocalDrawMode}
                   digest={latestRoomRound.digestSha256}
@@ -989,22 +948,21 @@ export function DrawPage() {
                         { mode: latestRoomRound.mode as LocalDrawMode, ...latestRoomRound.result },
                         md,
                       ),
-                      md ? "Markdown 结果" : "文本结果",
+                      md ? "Markdown" : "文本",
                     )
                   }
                 />
               ) : !isRoomMode && latestLocal ? (
                 <ResultStage
                   key={`${latestLocal.id}-${revealKey}`}
-                  skipAnimation={skipAnimation}
                   title={localTitle || "团队抽签"}
-                  subtitle={`本地 CSPRNG · 参与池 ${latestLocal.poolSize} 人 · ${latestLocal.timestamp}`}
+                  subtitle={`${latestLocal.poolSize} 人 · ${latestLocal.timestamp}`}
                   result={latestLocal}
                   mode={latestLocal.mode}
                   onCopy={(md) =>
                     void copyText(
                       formatDrawResultText(localTitle || "团队抽签", latestLocal, md),
-                      md ? "Markdown 结果" : "文本结果",
+                      md ? "Markdown" : "文本",
                     )
                   }
                 />
@@ -1013,9 +971,7 @@ export function DrawPage() {
                   className="rounded-2xl p-10 text-center text-sm"
                   style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
                 >
-                  {isRoomMode
-                    ? "尚未执行开奖，等待发起人点击「立即开奖」。"
-                    : "在左侧确认候选名单后，点击「立即开奖」即可揭晓结果。"}
+                  {isRoomMode ? "等待抽签" : "点「抽签」出结果"}
                 </div>
               )}
             </div>
@@ -1029,13 +985,13 @@ export function DrawPage() {
               }}
             >
               <h3 className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-                历次抽取记录
+                历史
               </h3>
 
               {isRoomMode && room ? (
                 room.rounds.length === 0 ? (
                   <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                    暂无历史轮次。
+                    暂无记录
                   </p>
                 ) : (
                   <ul className="space-y-2.5">
@@ -1050,7 +1006,7 @@ export function DrawPage() {
                             第 {r.roundNumber} 轮 · {modeLabel(r.mode)}
                           </span>
                           <span className="font-mono" style={{ color: "var(--ink-muted)" }}>
-                            池 {r.poolSize} 人 · {new Date(r.createdAt).toLocaleString("zh-CN")}
+                            {r.poolSize} 人 · {new Date(r.createdAt).toLocaleString("zh-CN")}
                           </span>
                         </div>
                         <p className="text-sm font-medium" style={{ color: "var(--ink)" }}>
@@ -1065,7 +1021,7 @@ export function DrawPage() {
                 )
               ) : localHistory.length === 0 ? (
                 <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                  本地抽取记录会保留在当前页面，方便连续核对。
+                  暂无记录
                 </p>
               ) : (
                 <ul className="space-y-2">
@@ -1104,7 +1060,6 @@ function ResultStage({
   mode,
   result,
   digest,
-  skipAnimation,
   onCopy,
 }: {
   title: string;
@@ -1112,14 +1067,11 @@ function ResultStage({
   mode: LocalDrawMode;
   result: { winners?: string[]; groups?: string[][]; order?: string[] };
   digest?: string;
-  skipAnimation: boolean;
   onCopy: (markdown: boolean) => void;
 }) {
-  const animClass = skipAnimation ? "" : "animate-draw-reveal";
-
   return (
     <div
-      className={`space-y-4 rounded-2xl border p-5 ${animClass}`}
+      className="animate-draw-reveal space-y-4 rounded-2xl border p-5"
       style={{
         backgroundColor: "var(--gold-soft)",
         borderColor: "var(--gold)",
@@ -1134,7 +1086,7 @@ function ResultStage({
             className="rounded-full px-2.5 py-1 font-medium"
             style={{ backgroundColor: "var(--surface-low)", color: "var(--ink)" }}
           >
-            复制文本
+            复制
           </button>
           <button
             type="button"
@@ -1142,7 +1094,7 @@ function ResultStage({
             className="rounded-full px-2.5 py-1 font-medium"
             style={{ backgroundColor: "var(--surface-low)", color: "var(--ink)" }}
           >
-            复制 Markdown
+            Markdown
           </button>
         </div>
       </div>
@@ -1152,11 +1104,11 @@ function ResultStage({
           {result.winners.map((w, idx) => (
             <div
               key={`${w}-${idx}`}
-              className={`rounded-2xl px-4 py-2.5 text-lg font-bold shadow-xs ${animClass}`}
+              className="animate-draw-reveal rounded-2xl px-4 py-2.5 text-lg font-bold shadow-xs"
               style={{
                 backgroundColor: "var(--surface-low)",
                 color: "var(--ink)",
-                animationDelay: skipAnimation ? undefined : `${idx * 65}ms`,
+                animationDelay: `${idx * 65}ms`,
               }}
             >
               {w}
@@ -1203,7 +1155,7 @@ function ResultStage({
 
       {digest ? (
         <div className="pt-1 font-mono text-[11px]" style={{ color: "var(--gold-ink)" }}>
-          校验指纹：{digest}
+          SHA-256: {digest}
         </div>
       ) : null}
     </div>
