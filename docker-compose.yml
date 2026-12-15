@@ -1,0 +1,33 @@
+services:
+  noel-psc:
+    image: ${IMAGE:-noel-psc:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 20s
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: "1.0"
+    pids_limit: 128
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-18082}:8080"
+    environment:
+      LISTEN_ADDR: ":8080"
+      DATA_DIR: "/data"
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-20}
+      CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-1h}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      GOMEMLIMIT: ${GOMEMLIMIT:-192MiB}
+    volumes:
+      - noel-psc-data:/data
+
+volumes:
+  noel-psc-data:

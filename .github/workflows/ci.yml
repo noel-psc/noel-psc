@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "12.21.0"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache-dependency-path: server/go.sum
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Check OpenAPI generated types have no drift
+        run: |
+          cd web && pnpm run generate:api
+          git diff --exit-code web/src/lib/api-schema.d.ts
+
+      - name: Frontend lint, typecheck, unit tests, and build
+        working-directory: web
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run test
+          pnpm run build
+
+      - name: Backend vet, race tests, and static binary build
+        working-directory: server
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/noel-psc-e2e ./cmd/noel-psc
+
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: Run Playwright E2E against compiled Go binary
+        working-directory: web
+        run: pnpm run test:e2e

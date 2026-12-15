@@ -4,8 +4,9 @@
 !.env.example
 
 # Runtime data & backups
-data/
-backups/
+/data/
+/server/data/
+/backups/
 *.sqlite
 *.sqlite3
 *.sqlite3-*
@@ -20,7 +21,9 @@ coverage.out
 
 # Frontend & test artifacts
 node_modules/
-dist/
+web/dist/
+server/web/dist/*
+!server/web/dist/.gitkeep
 .vite/
 playwright-report/
 test-results/
