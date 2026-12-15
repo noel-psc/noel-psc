@@ -33,7 +33,7 @@ _Avoid_: Spin, turn, batch, draw log
 _Avoid_: Meeting event, calendar invite, booking, doodle
 
 **Time Slot**:
-**Schedule Poll** 中按固定粒度（30 分钟或 60 分钟）切分的最小可选时间单元格，带明确时区语义。
+**Schedule Poll** 中按固定粒度（15、30 或 60 分钟）切分的最小可选时间单元格，带明确时区语义。
 _Avoid_: Block, cell, period, interval
 
 **Availability**:
