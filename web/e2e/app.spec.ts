@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.describe("noel-psc end-to-end", () => {
   test("homepage renders verified projects only and persists theme toggle", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /Noel · noel-psc/i })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Noel" })).toBeVisible();
 
     for (const name of [
       "camp-gallery",
@@ -37,7 +37,7 @@ test.describe("noel-psc end-to-end", () => {
     expect(persistedTheme).toBe(toggledTheme);
   });
 
-  test("team draw local draw, collaborative room self-join, and verifiable round", async ({
+  test("team draw live multiplayer sync between creator and teammate without refresh", async ({
     page,
     browser,
   }) => {
@@ -45,30 +45,36 @@ test.describe("noel-psc end-to-end", () => {
     await page.getByRole("button", { name: "立即开奖" }).click();
     await expect(page.getByText(/本地 CSPRNG · 参与池/)).toBeVisible();
 
-    await page.getByRole("button", { name: "生成可分享协作抽签室" }).click();
+    await page.getByRole("button", { name: /创建联机抽签室/ }).click();
     await page.waitForURL(/\/tools\/draw\/[a-z0-9]{10}$/);
     expect(page.url()).not.toContain("#manage=");
+    await expect(page.getByText("联机中 · 1 人在线")).toBeVisible();
 
     const shareUrl = page.url();
     const teammateContext = await browser.newContext();
     const teammatePage = await teammateContext.newPage();
     try {
       await teammatePage.goto(shareUrl);
+      await expect(teammatePage.getByText("联机中 · 2 人在线")).toBeVisible();
+      await expect(page.getByText("联机中 · 2 人在线")).toBeVisible();
+
       await teammatePage.getByLabel("自助报名姓名").fill("Zoe");
       await teammatePage.getByRole("button", { name: "加入" }).click();
       await expect(teammatePage.getByText("Zoe", { exact: true })).toBeVisible();
+
+      // Creator receives Zoe automatically via SSE without clicking refresh
+      await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
+
+      // Creator draws; teammate receives round & SHA-256 digest automatically via SSE
+      await page.getByRole("button", { name: "立即开奖" }).click();
+      await expect(page.getByText(/校验指纹：[a-f0-9]{64}/)).toBeVisible();
+      await expect(teammatePage.getByText(/校验指纹：[a-f0-9]{64}/)).toBeVisible();
     } finally {
       await teammateContext.close();
     }
-
-    await page.getByRole("button", { name: "刷新" }).click();
-    await expect(page.getByText("Zoe", { exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: "立即开奖" }).click();
-    await expect(page.getByText(/校验指纹：[a-f0-9]{64}/)).toBeVisible();
   });
 
-  test("schedule poll 15-min flow, overwrite protection, top3, finalize, and .ics export", async ({
+  test("schedule poll 15-min live multiplayer sync, top3, finalize, and .ics export", async ({
     page,
     browser,
     request,
@@ -80,6 +86,7 @@ test.describe("noel-psc end-to-end", () => {
 
     await page.waitForURL(/\/tools\/schedule\/[a-z0-9]{10}$/);
     expect(page.url()).not.toContain("#manage=");
+    await expect(page.getByText("联机中 · 1 人在线")).toBeVisible();
     const pollUrl = page.url();
     const code = pollUrl.split("/").pop()!;
 
@@ -91,11 +98,14 @@ test.describe("noel-psc end-to-end", () => {
     await page.getByRole("button", { name: "提交时间" }).click();
     await expect(page.getByText("已提交成员（1）")).toBeVisible();
 
-    // Second browser context attempts duplicate nickname (409 protection), then submits as Bob
+    // Bob joins in a second browser context; Alice sees updates live without refreshing
     const bobContext = await browser.newContext();
     const bobPage = await bobContext.newPage();
     try {
       await bobPage.goto(pollUrl);
+      await expect(bobPage.getByText("联机中 · 2 人在线")).toBeVisible();
+      await expect(page.getByText("联机中 · 2 人在线")).toBeVisible();
+
       await bobPage.getByLabel("参与者昵称").fill("alice");
       await bobPage.locator("button[data-slot]").first().click();
       await bobPage.getByRole("button", { name: "提交时间" }).click();
@@ -104,16 +114,18 @@ test.describe("noel-psc end-to-end", () => {
       await bobPage.getByLabel("参与者昵称").fill("Bob");
       await bobPage.getByRole("button", { name: "提交时间" }).click();
       await expect(bobPage.getByText("已提交成员（2）")).toBeVisible();
-      await expect(bobPage.getByText(/最佳重合时段推荐/)).toBeVisible();
+
+      // Alice sees Bob & Top 3 recommendation automatically via SSE without clicking refresh
+      await expect(page.getByText("已提交成员（2）")).toBeVisible();
+      await expect(page.getByText(/最佳重合时段推荐/)).toBeVisible();
+
+      // Alice finalizes Top 1 slot; Bob sees finalized banner automatically via SSE
+      await page.getByRole("button", { name: "敲定" }).first().click();
+      await expect(page.getByText("发起人已敲定最终时间")).toBeVisible();
+      await expect(bobPage.getByText("发起人已敲定最终时间")).toBeVisible();
     } finally {
       await bobContext.close();
     }
-
-    // Creator refreshes and finalizes Top 1 slot
-    await page.getByRole("button", { name: "刷新" }).click();
-    await expect(page.getByText("已提交成员（2）")).toBeVisible();
-    await page.getByRole("button", { name: "敲定" }).first().click();
-    await expect(page.getByText("发起人已敲定最终时间")).toBeVisible();
 
     // Verify .ics download endpoint
     const icsResp = await request.get(`/api/v1/schedule/polls/${code}/calendar.ics`);

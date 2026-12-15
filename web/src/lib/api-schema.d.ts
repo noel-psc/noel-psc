@@ -140,6 +140,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/draw/rooms/{code}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        /** Subscribe to real-time Draw Room updates and online presence via SSE */
+        get: operations["streamDrawRoomEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedule/polls": {
         parameters: {
             query?: never;
@@ -231,6 +251,26 @@ export interface paths {
         };
         /** Export finalized slot as an RFC 5545 iCalendar file */
         get: operations["exportScheduleICS"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule/polls/{code}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        /** Subscribe to real-time Schedule Poll updates and online presence via SSE */
+        get: operations["streamSchedulePollEvents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -744,6 +784,30 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    streamDrawRoomEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events stream (`presence`, `room_updated`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     createSchedulePoll: {
         parameters: {
             query?: never;
@@ -935,6 +999,30 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    streamSchedulePollEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events stream (`presence`, `poll_updated`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
 }

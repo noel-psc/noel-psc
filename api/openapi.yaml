@@ -217,6 +217,23 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /api/v1/draw/rooms/{code}/events:
+    parameters:
+      - $ref: "#/components/parameters/CodeParam"
+    get:
+      operationId: streamDrawRoomEvents
+      summary: Subscribe to real-time Draw Room updates and online presence via SSE
+      tags: [draw]
+      responses:
+        "200":
+          description: Server-Sent Events stream (`presence`, `room_updated`)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/schedule/polls:
     post:
       operationId: createSchedulePoll
@@ -372,6 +389,23 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /api/v1/schedule/polls/{code}/events:
+    parameters:
+      - $ref: "#/components/parameters/CodeParam"
+    get:
+      operationId: streamSchedulePollEvents
+      summary: Subscribe to real-time Schedule Poll updates and online presence via SSE
+      tags: [schedule]
+      responses:
+        "200":
+          description: Server-Sent Events stream (`presence`, `poll_updated`)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
 
 components:
   parameters:

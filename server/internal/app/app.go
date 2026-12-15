@@ -13,6 +13,7 @@ import (
 	"github.com/noel-psc/noel-psc/server/internal/config"
 	"github.com/noel-psc/noel-psc/server/internal/draw"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
+	"github.com/noel-psc/noel-psc/server/internal/realtime"
 	"github.com/noel-psc/noel-psc/server/internal/schedule"
 	"github.com/noel-psc/noel-psc/server/web"
 )
@@ -39,6 +40,7 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 
 	drawSvc := draw.NewService(sqlDB)
 	scheduleSvc := schedule.NewService(sqlDB)
+	broker := realtime.NewBroker()
 
 	a := &App{
 		db:          sqlDB,
@@ -49,8 +51,8 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
-	draw.NewHandler(drawSvc).RegisterRoutes(mux)
-	schedule.NewHandler(scheduleSvc).RegisterRoutes(mux)
+	draw.NewHandler(drawSvc, broker).RegisterRoutes(mux)
+	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	})

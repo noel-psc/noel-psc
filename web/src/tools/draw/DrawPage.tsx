@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
   Archive,
   Check,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Toast, type ToastMessage } from "../../components/Toast";
 import { ApiError, drawApi, type DrawRoom, type DrawRound } from "../../lib/api";
+import { useRoomEvents } from "../../lib/realtime";
 import {
   extractAndStripManageFragment,
   readDrawManageToken,
@@ -40,8 +41,10 @@ const DEFAULT_SAMPLE = "Alice\nBob\nCarol\nDave\nEve\nFrank";
 
 export function DrawPage() {
   const { code } = useParams<{ code: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const isRoomMode = Boolean(code);
+  const navState = location.state as { justCreated?: boolean } | null;
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const pushToast = useCallback((kind: "success" | "error", text: string) => {
@@ -81,7 +84,9 @@ export function DrawPage() {
   const [selfJoinName, setSelfJoinName] = useState("");
   const [batchImportText, setBatchImportText] = useState("");
   const [busyAction, setBusyAction] = useState(false);
-  const [showManageLinkModal, setShowManageLinkModal] = useState(false);
+  const [showManageLinkModal, setShowManageLinkModal] = useState(() =>
+    Boolean(navState?.justCreated),
+  );
 
   const toastTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -137,6 +142,28 @@ export function DrawPage() {
     };
   }, [code, manageToken]);
 
+  const { status: liveStatus, onlineCount } = useRoomEvents(
+    code ? `/api/v1/draw/rooms/${encodeURIComponent(code)}/events` : null,
+    {
+      eventName: "room_updated",
+      onEvent: (payload) => {
+        if (!code) return;
+        void drawApi
+          .getRoom(code, manageToken)
+          .then((fetched) => {
+            setRoom(fetched);
+            setRoomError("");
+            if (payload.reason === "round_executed") {
+              setRevealKey((k) => k + 1);
+            }
+          })
+          .catch(() => {
+            // Ignore transient refresh error; reconnect will resync.
+          });
+      },
+    },
+  );
+
   const handleApplyRawInput = () => {
     const parsed = parseCandidateList(rawInput);
     setLocalCandidates(parsed);
@@ -186,8 +213,10 @@ export function DrawPage() {
       setManageToken(created.manageToken);
       setRoom(created.room);
       setShowManageLinkModal(true);
-      await navigate(`/tools/draw/${created.room.code}`);
-      pushToast("success", "协作抽签室已创建，请记得保存管理链接");
+      await navigate(`/tools/draw/${created.room.code}`, {
+        state: { justCreated: true },
+      });
+      pushToast("success", "联机抽签室已创建，请记得保存管理链接");
     } catch (err) {
       pushToast("error", err instanceof ApiError ? err.message : "创建房间失败");
     } finally {
@@ -350,11 +379,26 @@ export function DrawPage() {
                 {code}
               </span>
             ) : null}
+            {isRoomMode && liveStatus !== "idle" ? (
+              <span
+                className="rounded-full px-2.5 py-0.5 text-xs font-medium"
+                style={{
+                  backgroundColor: liveStatus === "live" ? "var(--primary-soft)" : "var(--surface-high)",
+                  color: liveStatus === "live" ? "var(--primary)" : "var(--ink-muted)",
+                }}
+              >
+                {liveStatus === "live"
+                  ? `联机中 · ${onlineCount} 人在线`
+                  : liveStatus === "reconnecting"
+                    ? "重连中..."
+                    : "连接中..."}
+              </span>
+            ) : null}
           </div>
           <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
             {isRoomMode
-              ? "免登录可核验抽签室 · 每轮结果带服务端密码学随机与 SHA-256 指纹"
-              : "浏览器本地 CSPRNG 离线即抽，或一键创建可分享的协作抽签室"}
+              ? "多人联机实时同步 · 报名与开奖自动推送到所有在线成员，每轮附带 SHA-256 指纹"
+              : "支持本地离线即抽，也可以一键开一个免登录的联机抽签室发到群里"}
           </p>
         </div>
 
@@ -738,7 +782,7 @@ export function DrawPage() {
                         color: "var(--primary)",
                       }}
                     >
-                      {creatingRoom ? "正在生成协作抽签室..." : "生成可分享协作抽签室"}
+                      {creatingRoom ? "正在创建联机抽签室..." : "创建联机抽签室（发群里同步看结果）"}
                     </button>
                   </div>
                 </>

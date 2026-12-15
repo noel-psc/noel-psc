@@ -15,12 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { Toast, type ToastMessage } from "../../components/Toast";
-import {
-  ApiError,
-  scheduleApi,
-  type RecommendedWindow,
-  type SchedulePoll,
-} from "../../lib/api";
+import { ApiError, scheduleApi, type RecommendedWindow, type SchedulePoll } from "../../lib/api";
+import { useRoomEvents } from "../../lib/realtime";
 import {
   clearScheduleParticipantToken,
   extractAndStripManageFragment,
@@ -74,6 +70,7 @@ export function SchedulePollPage() {
   const [mobilePaintEnabled, setMobilePaintEnabled] = useState(false);
   const [nickname, setNickname] = useState("");
   const [mySlots, setMySlots] = useState<Map<string, "available" | "maybe">>(() => new Map());
+  const dirtyDraftRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [useViewerTimezone, setUseViewerTimezone] = useState(true);
   const [highlightedWindow, setHighlightedWindow] = useState<RecommendedWindow | null>(null);
@@ -92,12 +89,15 @@ export function SchedulePollPage() {
     };
   }, [toast]);
 
-  const hydrateFromPoll = useCallback((fetched: SchedulePoll) => {
+  const hydrateFromPoll = useCallback((fetched: SchedulePoll, preserveDraft = false) => {
     setPoll(fetched);
-    const self = fetched.participants.find((p) => p.isSelf);
-    if (self) {
-      setNickname(self.name);
-      setMySlots(entriesToMap(self.slots));
+    if (!preserveDraft) {
+      const self = fetched.participants.find((p) => p.isSelf);
+      if (self) {
+        setNickname(self.name);
+        setMySlots(entriesToMap(self.slots));
+      }
+      dirtyDraftRef.current = false;
     }
     setInspectedCell((prev) => {
       if (prev) return prev;
@@ -148,6 +148,30 @@ export function SchedulePollPage() {
     };
   }, [code, hydrateFromPoll, manageToken, participantToken]);
 
+  const { status: liveStatus, onlineCount } = useRoomEvents(
+    code ? `/api/v1/schedule/polls/${encodeURIComponent(code)}/events` : null,
+    {
+      eventName: "poll_updated",
+      onEvent: () => {
+        if (!code) return;
+        void scheduleApi
+          .getPoll(code, manageToken, participantToken)
+          .then((fetched) => {
+            hydrateFromPoll(fetched, dirtyDraftRef.current);
+            setErrorMsg("");
+          })
+          .catch(() => {
+            // Ignore transient refresh failure; reconnect will resync.
+          });
+      },
+    },
+  );
+
+  const handleChangeMySlots = useCallback((next: Map<string, "available" | "maybe">) => {
+    dirtyDraftRef.current = true;
+    setMySlots(next);
+  }, []);
+
   const handleSaveAvailability = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code) return;
@@ -174,7 +198,8 @@ export function SchedulePollPage() {
         saveScheduleParticipantToken(code, res.participantToken);
         setParticipantToken(res.participantToken);
       }
-      hydrateFromPoll(res.poll);
+      dirtyDraftRef.current = false;
+      hydrateFromPoll(res.poll, false);
       pushToast("success", "已保存你的空闲时间");
       if (nextPToken && res.participant.id) {
         setViewMode("heatmap");
@@ -354,6 +379,21 @@ export function SchedulePollPage() {
             >
               {poll.slotMinutes}m · {poll.participants.length} 人已填
             </span>
+            {liveStatus !== "idle" ? (
+              <span
+                className="rounded-full px-2.5 py-0.5 text-xs font-medium"
+                style={{
+                  backgroundColor: liveStatus === "live" ? "var(--primary-soft)" : "var(--surface-high)",
+                  color: liveStatus === "live" ? "var(--primary)" : "var(--ink-muted)",
+                }}
+              >
+                {liveStatus === "live"
+                  ? `联机中 · ${onlineCount} 人在线`
+                  : liveStatus === "reconnecting"
+                    ? "重连中..."
+                    : "连接中..."}
+              </span>
+            ) : null}
             {poll.archived ? (
               <span
                 className="rounded-full px-2.5 py-0.5 text-xs font-medium"
@@ -787,7 +827,7 @@ export function SchedulePollPage() {
             finalizedSlot={poll.finalizedSlot}
             inspectedCell={inspectedCell}
             onInspectCell={setInspectedCell}
-            onChangeMySlots={setMySlots}
+            onChangeMySlots={handleChangeMySlots}
           />
         </div>
 

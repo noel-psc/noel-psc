@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -260,5 +261,81 @@ func TestRateLimiterAndExpiredCleanup(t *testing.T) {
 	var count int
 	if err := a.db.QueryRow(`SELECT COUNT(*) FROM draw_rooms`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("expected 0 remaining draw_rooms, got %d (err=%v)", count, err)
+	}
+}
+
+func TestSSERealtimeSyncStreams(t *testing.T) {
+	srv, _ := newTestServer(t, 0, 0)
+	client := srv.Client()
+
+	// Create draw room
+	resp, body := doJSON(t, client, http.MethodPost, srv.URL+"/api/v1/draw/rooms", map[string]any{
+		"title":         "SSE 联机测试",
+		"allowSelfJoin": true,
+		"candidates":    []string{"A", "B"},
+	}, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create room: %d %s", resp.StatusCode, body)
+	}
+	var created struct {
+		Room        struct{ Code string } `json:"room"`
+		ManageToken string                `json:"manageToken"`
+	}
+	_ = json.Unmarshal(body, &created)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sseReq, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/draw/rooms/"+created.Room.Code+"/events", nil)
+	if err != nil {
+		t.Fatalf("new sse request: %v", err)
+	}
+	sseResp, err := client.Do(sseReq)
+	if err != nil {
+		t.Fatalf("connect sse: %v", err)
+	}
+	defer sseResp.Body.Close()
+	if sseResp.StatusCode != http.StatusOK || !strings.Contains(sseResp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("unexpected sse response: %d %s", sseResp.StatusCode, sseResp.Header.Get("Content-Type"))
+	}
+
+	linesCh := make(chan string, 32)
+	go func() {
+		scanner := bufio.NewScanner(sseResp.Body)
+		for scanner.Scan() {
+			linesCh <- scanner.Text()
+		}
+		close(linesCh)
+	}()
+
+	waitForSSEText(t, linesCh, "event: presence")
+
+	// Trigger concurrent mutation and confirm live room_updated frame arrives
+	resp, _ = doJSON(t, client, http.MethodPost, srv.URL+"/api/v1/draw/rooms/"+created.Room.Code+"/candidates", map[string]any{
+		"names": []string{"C"},
+	}, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("self-join failed: %d", resp.StatusCode)
+	}
+
+	waitForSSEText(t, linesCh, "event: room_updated")
+	cancel()
+}
+
+func waitForSSEText(t *testing.T, lines <-chan string, needle string) {
+	t.Helper()
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatalf("SSE stream closed before receiving %q", needle)
+			}
+			if strings.Contains(line, needle) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for SSE line %q", needle)
+		}
 	}
 }
