@@ -58,7 +58,7 @@ export function DrawPage() {
   const [revealKey, setRevealKey] = useState(0);
 
   // Local mode state
-  const [localTitle, setLocalTitle] = useState("团队抽签");
+  const [localTitle, setLocalTitle] = useState("");
   const [rawInput, setRawInput] = useState(DEFAULT_SAMPLE);
   const [localCandidates, setLocalCandidates] = useState<string[]>(() =>
     parseCandidateList(DEFAULT_SAMPLE),
@@ -587,7 +587,7 @@ export function DrawPage() {
                           type="checkbox"
                           checked={withoutReplacement}
                           onChange={(e) => setWithoutReplacement(e.target.checked)}
-                          className="accent-[var(--primary)]"
+                          className="h-4 w-4 accent-[var(--primary)]"
                         />
                         <span>不放回连抽</span>
                       </label>
@@ -624,7 +624,7 @@ export function DrawPage() {
                     type="button"
                     disabled={busyAction || Boolean(room?.archived)}
                     onClick={isRoomMode ? () => void handleRoomDraw() : handleLocalDraw}
-                    className="spring-ease inline-flex flex-1 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="spring-ease inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
                     style={{
                       backgroundColor: "var(--primary)",
                       color: "var(--primary-ink)",
@@ -647,7 +647,7 @@ export function DrawPage() {
                             }
                       }
                       title="重置已抽中标记"
-                      className="inline-flex items-center gap-1 rounded-full border px-3.5 py-2.5 text-xs font-medium disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-xl border px-3.5 py-2.5 text-xs font-medium disabled:opacity-50"
                       style={{
                         backgroundColor: "var(--surface-high)",
                         borderColor: "var(--border-subtle)",
@@ -700,27 +700,32 @@ export function DrawPage() {
                     }}
                   />
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {localCandidates.map((name) => {
-                      const used = withoutReplacement && mode === "pick" && localUsedSet.has(name);
-                      return (
-                        <span
-                          key={name}
-                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
-                          style={{
-                            backgroundColor: used ? "var(--gold-soft)" : "var(--surface-high)",
-                            color: used ? "var(--gold-ink)" : "var(--ink)",
-                            opacity: used ? 0.8 : 1,
-                          }}
-                        >
-                          <span>{name}</span>
-                          {used ? <span className="text-[10px]">已抽</span> : null}
-                        </span>
-                      );
-                    })}
-                  </div>
+                  {mode === "pick" && withoutReplacement && localUsedSet.size > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {localCandidates.map((name) => {
+                        const used = localUsedSet.has(name);
+                        return (
+                          <span
+                            key={name}
+                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
+                            style={{
+                              backgroundColor: used ? "var(--gold-soft)" : "var(--surface-high)",
+                              color: used ? "var(--gold-ink)" : "var(--ink)",
+                              opacity: used ? 0.8 : 1,
+                            }}
+                          >
+                            <span>{name}</span>
+                            {used ? <span className="text-[10px]">已抽</span> : null}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
 
                   <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                    <p className="text-xs font-semibold" style={{ color: "var(--ink-muted)" }}>
+                      联机房间
+                    </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
@@ -740,6 +745,7 @@ export function DrawPage() {
                           type="checkbox"
                           checked={allowSelfJoinOnCreate}
                           onChange={(e) => setAllowSelfJoinOnCreate(e.target.checked)}
+                          className="h-4 w-4 accent-[var(--primary)]"
                         />
                         <span>允许自助报名</span>
                       </label>
@@ -748,7 +754,7 @@ export function DrawPage() {
                       type="button"
                       disabled={creatingRoom}
                       onClick={() => void handleCreateRoom()}
-                      className="w-full rounded-full border px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+                      className="w-full rounded-xl border px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
                       style={{
                         backgroundColor: "var(--surface-high)",
                         borderColor: "var(--border-subtle)",
@@ -968,8 +974,8 @@ export function DrawPage() {
                 />
               ) : (
                 <div
-                  className="rounded-2xl p-10 text-center text-sm"
-                  style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
+                  className="py-10 text-center text-sm"
+                  style={{ color: "var(--ink-muted)" }}
                 >
                   {isRoomMode ? "等待抽签" : "点「抽签」出结果"}
                 </div>

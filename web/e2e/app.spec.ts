@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 test.describe("noel-psc end-to-end", () => {
   test("homepage renders verified projects only and persists theme toggle", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Noel" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Noel", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "工具" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "项目" })).toBeVisible();
 
     for (const name of [
       "程园小二",

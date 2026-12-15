@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { NavLink, Link } from "react-router";
-import { Moon, Sun, Sparkles, Dices, CalendarClock, Compass } from "lucide-react";
+import { NavLink, Link, useLocation } from "react-router";
+import { Moon, Sun, Dices, CalendarClock, Compass } from "lucide-react";
 import { useTheme } from "../lib/theme";
 
 interface AppShellProps {
@@ -15,13 +15,18 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
+  const { pathname } = useLocation();
   const isDark = theme === "dark";
+  const shellWidth =
+    pathname === "/" || pathname === "/tools/schedule"
+      ? "max-w-[820px]"
+      : "max-w-[1160px]";
 
   return (
     <div className="min-h-dvh flex flex-col">
-      <header className="sticky top-3 z-40 px-4 pt-3 sm:px-6">
+      <header className="sticky top-0 z-40 px-4 pt-3 sm:px-6">
         <div
-          className="mx-auto flex max-w-[1160px] items-center justify-between gap-3 rounded-full border px-3 py-2 sm:px-4"
+          className={`mx-auto flex ${shellWidth} items-center justify-between gap-3 rounded-full border px-3 py-2 sm:px-4`}
           style={{
             backgroundColor: "color-mix(in oklab, var(--surface-low) 90%, transparent)",
             backdropFilter: "blur(12px)",
@@ -31,15 +36,9 @@ export function AppShell({ children }: AppShellProps) {
         >
           <Link
             to="/"
-            className="flex items-center gap-2 rounded-full px-2.5 py-1 text-sm font-bold tracking-tight transition-colors"
-            style={{ color: "var(--ink)" }}
+            className="rounded-full px-2.5 py-1 text-sm font-bold tracking-tight text-[var(--ink)] transition-colors hover:text-[var(--primary)]"
           >
-            <Sparkles
-              className="h-4 w-4"
-              style={{ color: "var(--gold)" }}
-              aria-hidden="true"
-            />
-            <span>noel-psc</span>
+            noel-psc
           </Link>
 
           <nav
@@ -52,7 +51,7 @@ export function AppShell({ children }: AppShellProps) {
                 key={item.to}
                 to={item.to}
                 end={item.end}
-                className="spring-ease rounded-full px-4 py-1.5 text-sm font-medium transition-colors"
+                className="spring-ease rounded-full px-4 py-1.5 text-sm font-medium transition-colors hover:text-[var(--ink)]"
                 style={({ isActive }) => ({
                   backgroundColor: isActive ? "var(--primary-soft)" : "transparent",
                   color: isActive ? "var(--primary)" : "var(--ink-muted)",
@@ -67,12 +66,7 @@ export function AppShell({ children }: AppShellProps) {
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? "切换为白昼主题" : "切换为 DMS 夜幕主题"}
-            className="spring-ease inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
-            style={{
-              backgroundColor: "var(--surface-high)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--ink)",
-            }}
+            className="spring-ease inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-high)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)]"
           >
             {isDark ? (
               <>
@@ -89,12 +83,12 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-14 md:pt-8">
+      <main className={`mx-auto w-full ${shellWidth} flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-14 md:pt-8`}>
         {children}
       </main>
 
       <footer
-        className="mx-auto hidden w-full max-w-[1160px] items-center justify-between border-t px-6 py-6 text-xs md:flex"
+        className={`mx-auto hidden w-full ${shellWidth} items-center justify-between border-t px-6 py-6 text-xs md:flex`}
         style={{
           borderColor: "var(--border-subtle)",
           color: "var(--ink-muted)",

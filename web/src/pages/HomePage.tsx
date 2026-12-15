@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ArrowUpRight, CalendarClock, Dices } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CalendarClock, Dices } from "lucide-react";
 import { SHOWCASE_PROJECTS } from "../data/projects";
 import { TOOL_REGISTRY } from "../tools/registry";
 
@@ -10,30 +10,13 @@ const TOOL_ICONS = {
 
 export function HomePage() {
   return (
-    <div className="mx-auto max-w-[720px] space-y-10 pt-2 sm:pt-6">
-      <header className="flex flex-wrap items-baseline justify-between gap-4">
-        <h1 className="text-3xl font-bold tracking-tight text-[var(--ink)] sm:text-4xl">
-          Noel
-        </h1>
-
-        <a
-          href="https://github.com/noel-psc"
-          target="_blank"
-          rel="noreferrer"
-          className="group spring-ease inline-flex items-center gap-1.5 font-mono text-xs text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
-        >
-          <span>github.com/noel-psc</span>
-          <ArrowUpRight
-            className="spring-ease h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-            aria-hidden="true"
-          />
-        </a>
-      </header>
+    <div className="space-y-7 pt-0 sm:space-y-9 sm:pt-2">
+      <h1 className="sr-only">noel-psc</h1>
 
       <section aria-labelledby="tools-heading" className="space-y-3">
         <h2
           id="tools-heading"
-          className="font-mono text-xs font-medium tracking-wider text-[var(--ink-muted)]"
+          className="text-xs font-semibold tracking-wide text-[var(--ink-muted)]"
         >
           工具
         </h2>
@@ -48,10 +31,11 @@ export function HomePage() {
                 className="group spring-ease flex items-center justify-between gap-4 rounded-[20px] border border-[var(--border-subtle)] bg-[var(--surface-low)] p-4 transition-colors hover:bg-[var(--surface-hover)] sm:p-5"
               >
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
+                  <div className="flex items-center gap-2">
+                    <Icon
+                      className="h-4 w-4 shrink-0 text-[var(--primary)]"
+                      aria-hidden="true"
+                    />
                     <span className="text-base font-semibold text-[var(--ink)]">
                       {tool.name}
                     </span>
@@ -61,8 +45,8 @@ export function HomePage() {
                   </p>
                 </div>
 
-                <ArrowUpRight
-                  className="spring-ease h-4 w-4 shrink-0 text-[var(--ink-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--ink)]"
+                <ArrowRight
+                  className="spring-ease h-4 w-4 shrink-0 text-[var(--ink-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--ink)]"
                   aria-hidden="true"
                 />
               </Link>
@@ -71,17 +55,28 @@ export function HomePage() {
         </div>
       </section>
 
-      <div className="celestial-rule" aria-hidden="true">
-        <span className="text-sm leading-none">✦</span>
-      </div>
-
       <section aria-labelledby="projects-heading" className="space-y-3">
-        <h2
-          id="projects-heading"
-          className="font-mono text-xs font-medium tracking-wider text-[var(--ink-muted)]"
-        >
-          项目
-        </h2>
+        <div className="flex items-baseline justify-between gap-4">
+          <h2
+            id="projects-heading"
+            className="text-xs font-semibold tracking-wide text-[var(--ink-muted)]"
+          >
+            项目
+          </h2>
+
+          <a
+            href="https://github.com/noel-psc"
+            target="_blank"
+            rel="noreferrer"
+            className="group spring-ease inline-flex items-center gap-1.5 font-mono text-xs text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
+          >
+            <span>github.com/noel-psc</span>
+            <ArrowUpRight
+              className="spring-ease h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              aria-hidden="true"
+            />
+          </a>
+        </div>
 
         <ol className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
           {SHOWCASE_PROJECTS.map((project) => (
@@ -90,7 +85,7 @@ export function HomePage() {
                 href={project.url}
                 target="_blank"
                 rel="noreferrer"
-                className="group spring-ease flex items-start justify-between gap-4 py-4 transition-colors"
+                className="group spring-ease -mx-3 flex items-start justify-between gap-4 rounded-xl px-3 py-3 transition-colors hover:bg-[var(--surface-low)] sm:py-3.5"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">

@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { CalendarClock } from "lucide-react";
 import { ApiError, scheduleApi } from "../../lib/api";
 import { saveScheduleManageToken } from "../../lib/storage";
 import {
@@ -120,7 +119,7 @@ export function ScheduleCreatePage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
         约时间
       </h1>
@@ -270,12 +269,14 @@ export function ScheduleCreatePage() {
             <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
               时间粒度与每日区间
             </span>
-            <span
-              className="font-mono text-xs"
-              style={{ color: exceedsGridLimit ? "var(--danger)" : "var(--ink-muted)" }}
-            >
-              网格规模：{gridCells} / 672 格
-            </span>
+            {exceedsGridLimit || gridCells > 500 ? (
+              <span
+                className="font-mono text-xs"
+                style={{ color: exceedsGridLimit ? "var(--danger)" : "var(--ink-muted)" }}
+              >
+                网格规模：{gridCells} / 672 格
+              </span>
+            ) : null}
           </div>
 
           <div
@@ -309,7 +310,7 @@ export function ScheduleCreatePage() {
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="space-y-1 text-xs" style={{ color: "var(--ink-muted)" }}>
+            <label className="flex flex-col gap-1.5 text-xs" style={{ color: "var(--ink-muted)" }}>
               <span>开始时间</span>
               <select
                 value={startMinute}
@@ -329,7 +330,7 @@ export function ScheduleCreatePage() {
               </select>
             </label>
 
-            <label className="space-y-1 text-xs" style={{ color: "var(--ink-muted)" }}>
+            <label className="flex flex-col gap-1.5 text-xs" style={{ color: "var(--ink-muted)" }}>
               <span>结束时间</span>
               <select
                 value={endMinute}
@@ -349,7 +350,7 @@ export function ScheduleCreatePage() {
               </select>
             </label>
 
-            <label className="space-y-1 text-xs" style={{ color: "var(--ink-muted)" }}>
+            <label className="flex flex-col gap-1.5 text-xs" style={{ color: "var(--ink-muted)" }}>
               <span>发起时区</span>
               <select
                 value={timezone}
@@ -384,13 +385,12 @@ export function ScheduleCreatePage() {
         <button
           type="submit"
           disabled={submitting || exceedsGridLimit}
-          className="spring-ease inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="spring-ease inline-flex w-full items-center justify-center rounded-xl px-6 py-3 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
           style={{
             backgroundColor: "var(--primary)",
             color: "var(--primary-ink)",
           }}
         >
-          <CalendarClock className="h-4 w-4" aria-hidden="true" />
           <span>{submitting ? "创建中..." : "创建"}</span>
         </button>
       </form>

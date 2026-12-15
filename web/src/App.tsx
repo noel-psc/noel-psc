@@ -31,7 +31,7 @@ function NotFoundPage() {
         页面不存在
       </h1>
       <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-        你访问的路径不存在，可以从首页重新进入项目实验室或效率工具。
+        路径不存在。
       </p>
       <Link
         to="/"
