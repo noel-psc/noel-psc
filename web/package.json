@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build": "vite build"
+    "build": "vite build && node -e \"require('node:fs').writeFileSync('../server/web/dist/.gitkeep','')\""
   },
   "dependencies": {
     "lucide-react": "^1.0.1",
