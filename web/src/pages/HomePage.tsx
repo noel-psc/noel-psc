@@ -1,11 +1,12 @@
 import { Link } from "react-router";
-import { ArrowRight, ArrowUpRight, CalendarClock, Dices } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CalendarClock, ChartGantt, Dices } from "lucide-react";
 import { SHOWCASE_PROJECTS } from "../data/projects";
 import { TOOL_REGISTRY } from "../tools/registry";
 
 const TOOL_ICONS = {
   draw: Dices,
   schedule: CalendarClock,
+  gantt: ChartGantt,
 };
 
 export function HomePage() {
@@ -21,7 +22,7 @@ export function HomePage() {
           工具
         </h2>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           {TOOL_REGISTRY.map((tool) => {
             const Icon = TOOL_ICONS[tool.id];
             return (

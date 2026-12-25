@@ -2,6 +2,7 @@ import { BrowserRouter, Link, Route, Routes, useParams } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { HomePage } from "./pages/HomePage";
 import { DrawPage } from "./tools/draw/DrawPage";
+import { GanttPage } from "./tools/gantt/GanttPage";
 import { ScheduleCreatePage } from "./tools/schedule/ScheduleCreatePage";
 import { SchedulePollPage } from "./tools/schedule/SchedulePollPage";
 
@@ -54,6 +55,7 @@ export function App() {
           <Route path="/tools/draw/:code" element={<DrawRoute />} />
           <Route path="/tools/schedule" element={<ScheduleCreatePage />} />
           <Route path="/tools/schedule/:code" element={<SchedulePollRoute />} />
+          <Route path="/tools/gantt" element={<GanttPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AppShell>

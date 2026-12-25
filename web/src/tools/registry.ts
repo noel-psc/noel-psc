@@ -1,5 +1,5 @@
 export interface ToolModuleMeta {
-  id: "draw" | "schedule";
+  id: "draw" | "schedule" | "gantt";
   name: string;
   path: string;
   tagline: string;
@@ -17,5 +17,11 @@ export const TOOL_REGISTRY: ToolModuleMeta[] = [
     name: "约时间",
     path: "/tools/schedule",
     tagline: "多人空闲统计与 .ics 导出",
+  },
+  {
+    id: "gantt",
+    name: "项目进度",
+    path: "/tools/gantt",
+    tagline: "排期甘特图 / JSON 导入与播报",
   },
 ];

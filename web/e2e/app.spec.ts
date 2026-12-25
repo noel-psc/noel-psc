@@ -141,9 +141,78 @@ test.describe("noel-psc end-to-end", () => {
     expect(icsText).toContain("SUMMARY:15分钟评审会");
   });
 
+  test("local gantt board imports JSON, filters by owner, cycles status, and persists", async ({
+    page,
+  }) => {
+    await page.goto("/tools/gantt");
+    await expect(page.getByRole("heading", { name: /春季产品迭代排期/ })).toBeVisible();
+
+    const imported = JSON.stringify({
+      title: "端到端验收排期",
+      note: "脱敏测试数据",
+      tasks: [
+        {
+          id: "T1",
+          task: "方案对齐",
+          owner: "测试甲",
+          start: "2026-12-26",
+          end: "2026-12-27",
+          status: "in_progress",
+          milestone: false,
+          dependsOn: [],
+          deliverable: "确认纪要",
+        },
+        {
+          id: "T2",
+          task: "原型评审",
+          owner: "测试乙、测试丙",
+          start: "2026-12-28",
+          end: "2026-12-29",
+          status: "pending",
+          milestone: true,
+          dependsOn: ["T1"],
+          deliverable: "评审记录",
+        },
+        {
+          id: "T3",
+          task: "全员彩排",
+          owner: "全员",
+          start: "2026-12-30",
+          end: "2026-12-30",
+          status: "pending",
+          milestone: false,
+          dependsOn: ["T2"],
+          deliverable: "演练版材料",
+        },
+      ],
+    });
+
+    await page.getByRole("button", { name: "导入 JSON" }).click();
+    await page.getByLabel("排期 JSON 内容").fill(imported);
+    await page.getByRole("button", { name: "确认导入" }).click();
+
+    await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
+    await expect(page.getByText("方案对齐")).toBeVisible();
+
+    // Filter by owner
+    await page.getByRole("group", { name: "按负责人筛选" }).getByRole("button", { name: "测试乙" }).click();
+    await expect(page.getByText("原型评审")).toBeVisible();
+    await expect(page.getByText("全员彩排")).toBeVisible();
+    await expect(page.getByText("方案对齐")).toHaveCount(0);
+
+    // Cycle T2 status pending -> in_progress
+    await page.getByRole("button", { name: /切换 T2 状态/ }).click();
+    await expect(page.getByRole("button", { name: /切换 T2 状态（当前：进行中）/ })).toBeVisible();
+
+    // Reload and verify localStorage persistence
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /切换 T2 状态（当前：进行中）/ })).toBeVisible();
+  });
+
   test("mobile viewport has no horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/", "/tools/draw", "/tools/schedule"]) {
+    for (const path of ["/", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
       await page.goto(path);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth,

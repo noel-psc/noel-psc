@@ -2,6 +2,7 @@ const THEME_KEY = "noel_psc:theme";
 const DRAW_MANAGE_PREFIX = "noel_psc:draw:manage:";
 const SCHEDULE_MANAGE_PREFIX = "noel_psc:schedule:manage:";
 const SCHEDULE_PARTICIPANT_PREFIX = "noel_psc:schedule:participant:";
+const GANTT_LOCAL_KEY = "noel_psc:gantt:local:v1";
 
 export type ThemeMode = "light" | "dark";
 
@@ -52,6 +53,22 @@ export function saveScheduleParticipantToken(code: string, token: string): void 
 export function clearScheduleParticipantToken(code: string): void {
   try {
     localStorage.removeItem(SCHEDULE_PARTICIPANT_PREFIX + code);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function readLocalGanttJson(): string {
+  return safeGet(GANTT_LOCAL_KEY);
+}
+
+export function saveLocalGanttJson(raw: string): void {
+  safeSet(GANTT_LOCAL_KEY, raw);
+}
+
+export function clearLocalGanttJson(): void {
+  try {
+    localStorage.removeItem(GANTT_LOCAL_KEY);
   } catch {
     // Ignore storage failures.
   }

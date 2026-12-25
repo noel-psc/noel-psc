@@ -22,6 +22,9 @@
   --gold-ink: #6a4c14;
   --danger: #c94a4a;
   --danger-soft: #fdecec;
+  --success: #2d7a57;
+  --success-soft: #e4f4ec;
+  --success-ink: #1b5239;
   --heat-1: #dbe6fb;
   --heat-2: #9db7ed;
   --heat-3: #4f72c4;
@@ -49,6 +52,9 @@
   --gold-ink: #f4dc9e;
   --danger: #fa746f;
   --danger-soft: #311a1b;
+  --success: #7fd1a7;
+  --success-soft: #182b23;
+  --success-ink: #a9e6c7;
   --heat-1: #1e2433;
   --heat-2: #2d3a59;
   --heat-3: #435274;
@@ -94,6 +100,16 @@
     transparent 4px,
     color-mix(in oklab, var(--gold) 26%, transparent) 4px,
     color-mix(in oklab, var(--gold) 26%, transparent) 6px
+  );
+}
+
+.blocked-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    color-mix(in oklab, var(--danger) 24%, transparent) 5px,
+    color-mix(in oklab, var(--danger) 24%, transparent) 8px
   );
 }
 

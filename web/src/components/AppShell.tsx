@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { NavLink, Link, useLocation } from "react-router";
-import { Moon, Sun, Dices, CalendarClock, Compass } from "lucide-react";
+import { Moon, Sun, Dices, CalendarClock, ChartGantt, Compass } from "lucide-react";
 import { useTheme } from "../lib/theme";
 
 interface AppShellProps {
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { to: "/", label: "首页", icon: Compass, end: true },
   { to: "/tools/draw", label: "团队抽签", icon: Dices, end: false },
   { to: "/tools/schedule", label: "约时间", icon: CalendarClock, end: false },
+  { to: "/tools/gantt", label: "项目进度", icon: ChartGantt, end: false },
 ];
 
 export function AppShell({ children }: AppShellProps) {
@@ -122,7 +123,7 @@ export function AppShell({ children }: AppShellProps) {
               key={item.to}
               to={item.to}
               end={item.end}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-medium transition-colors"
+              className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-1 py-2 text-xs font-medium transition-colors"
               style={({ isActive }) => ({
                 backgroundColor: isActive ? "var(--primary-soft)" : "transparent",
                 color: isActive ? "var(--primary)" : "var(--ink-muted)",
