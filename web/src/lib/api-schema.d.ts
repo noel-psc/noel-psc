@@ -21,6 +21,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest public note (up to 360 characters) and an index of earlier publications */
+        get: operations["getNoteFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        /** Read the last published text, never unpublished edits */
+        get: operations["getPublishedNote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all drafts and publications by last edit */
+        get: operations["listWorkspaceNotes"];
+        put?: never;
+        /** Save a new private draft */
+        post: operations["createNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        get: operations["getNoteDraft"];
+        /** Replace the draft without changing the public snapshot */
+        put: operations["saveNote"];
+        post?: never;
+        /** Permanently delete an unpublished draft */
+        delete: operations["deleteNoteDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes/{code}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish the specified saved revision with a nonempty body, keeping the original date on edits */
+        post: operations["publishNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes/{code}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove the public snapshot and retain the current draft */
+        post: operations["withdrawNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/session": {
         parameters: {
             query?: never;
@@ -484,6 +596,61 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        NoteCode: string;
+        /** @description Single line. Use an empty string for an untitled note. */
+        NoteTitle: string;
+        /** @description Plain text with line breaks */
+        NoteBody: string;
+        /** @enum {string} */
+        NoteState: "draft" | "published" | "revised";
+        /** @description Title and body cannot both be blank. */
+        NoteText: {
+            title: components["schemas"]["NoteTitle"];
+            body: components["schemas"]["NoteBody"];
+        };
+        SaveNoteRequest: {
+            revision: number;
+            title: components["schemas"]["NoteTitle"];
+            body: components["schemas"]["NoteBody"];
+        };
+        NoteDraft: {
+            code: components["schemas"]["NoteCode"];
+            title: components["schemas"]["NoteTitle"];
+            body: components["schemas"]["NoteBody"];
+            revision: number;
+            state: components["schemas"]["NoteState"];
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            publishedAt?: string;
+        };
+        WorkspaceNote: {
+            code: components["schemas"]["NoteCode"];
+            /** @description Draft title or text opening */
+            label: string;
+            state: components["schemas"]["NoteState"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PublishedNote: {
+            code: components["schemas"]["NoteCode"];
+            title: components["schemas"]["NoteTitle"];
+            body: components["schemas"]["NoteBody"];
+            /** Format: date-time */
+            publishedAt: string;
+        };
+        NoteFeed: {
+            latest?: components["schemas"]["PublishedNote"];
+            /** @description True only if latest.body is an excerpt */
+            truncated?: boolean;
+            earlier: {
+                code: components["schemas"]["NoteCode"];
+                /** @description Public title or opening of an untitled note */
+                label: string;
+                /** Format: date-time */
+                publishedAt: string;
+            }[];
+        };
         /** @enum {string} */
         ToolId: "draw" | "schedule" | "gantt";
         /** @enum {string} */
@@ -757,6 +924,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Owner's current draft, including publication state */
+        NoteDraft: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["NoteDraft"];
+            };
+        };
         /** @description Owner session state. Unlock sets an HttpOnly SameSite=Strict workspace_session cookie. */
         WorkspaceStatus: {
             headers: {
@@ -842,6 +1018,7 @@ export interface components {
         };
     };
     parameters: {
+        NoteCode: components["schemas"]["NoteCode"];
         ToolParam: components["schemas"]["ToolId"];
         /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
         CollectionParam: "rooms" | "polls" | "boards";
@@ -887,6 +1064,214 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    getNoteFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first. No drafts, even for the owner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteFeed"];
+                };
+            };
+        };
+    };
+    getPublishedNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full public text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedNote"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listWorkspaceNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private note index */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceNote"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteText"];
+            };
+        };
+        responses: {
+            201: components["responses"]["NoteDraft"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getNoteDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["NoteDraft"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveNoteRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["NoteDraft"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteNoteDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Draft deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    publishNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["NoteDraft"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    withdrawNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["NoteDraft"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
     workspaceStatus: {

@@ -67,6 +67,18 @@ type ItemSession struct {
 	ExpiresAt int64
 }
 
+type Note struct {
+	Code              string
+	Title             string
+	Body              string
+	Revision          int64
+	UpdatedAt         int64
+	PublishedTitle    string
+	PublishedBody     string
+	PublishedAt       int64
+	PublishedRevision int64
+}
+
 type ProjectCatalog struct {
 	Tool      string
 	Code      string

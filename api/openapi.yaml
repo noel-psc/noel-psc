@@ -4,8 +4,9 @@ info:
   version: 0.1.0
   description: >
     Single source of truth for the noel-psc modular monolith backend, covering
-    health checks, the private workspace, Team Draw, Schedule and Gantt.
-    Every item, event stream, calendar and participation request uses the same
+    public notes, health checks, the private workspace, Team Draw, Schedule and Gantt.
+    Private notes require the owner session. Every collaboration item, event stream,
+    calendar and participation request uses the same
     project policy: private requires its owner, link permits anonymous access,
     password requires the project's viewer cookie. Owner and valid management
     capabilities can additionally manage the item. Participant tokens only
@@ -33,6 +34,137 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/notes:
+    get:
+      operationId: getNoteFeed
+      tags: [notes]
+      summary: Latest public note (up to 360 characters) and an index of earlier publications
+      responses:
+        '200':
+          description: Newest first. No drafts, even for the owner.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoteFeed' }
+
+  /api/v1/notes/{code}:
+    parameters: &noteParams
+      - $ref: '#/components/parameters/NoteCode'
+    get:
+      operationId: getPublishedNote
+      tags: [notes]
+      summary: Read the last published text, never unpublished edits
+      responses:
+        '200':
+          description: Full public text
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishedNote' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/workspace/notes:
+    get:
+      operationId: listWorkspaceNotes
+      tags: [notes]
+      summary: List all drafts and publications by last edit
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: Private note index
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WorkspaceNote' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      operationId: createNote
+      tags: [notes]
+      summary: Save a new private draft
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteText' }
+      responses:
+        '201': { $ref: '#/components/responses/NoteDraft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/notes/{code}:
+    parameters: *noteParams
+    get:
+      operationId: getNoteDraft
+      tags: [notes]
+      security: [{ Workspace: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/NoteDraft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: saveNote
+      tags: [notes]
+      summary: Replace the draft without changing the public snapshot
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveNoteRequest' }
+      responses: &noteChange
+        '200': { $ref: '#/components/responses/NoteDraft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: deleteNoteDraft
+      tags: [notes]
+      summary: Permanently delete an unpublished draft
+      security: [{ Workspace: [] }]
+      requestBody: &noteRevision
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '204': { description: Draft deleted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/notes/{code}/publish:
+    parameters: *noteParams
+    post:
+      operationId: publishNote
+      tags: [notes]
+      summary: Publish the specified saved revision with a nonempty body, keeping the original date on edits
+      security: [{ Workspace: [] }]
+      requestBody: *noteRevision
+      responses: *noteChange
+
+  /api/v1/workspace/notes/{code}/withdraw:
+    parameters: *noteParams
+    post:
+      operationId: withdrawNote
+      tags: [notes]
+      summary: Remove the public snapshot and retain the current draft
+      security: [{ Workspace: [] }]
+      requestBody: *noteRevision
+      responses: *noteChange
 
   /api/v1/workspace/session:
     get:
@@ -674,6 +806,11 @@ components:
     ScheduleSession: { type: apiKey, in: cookie, name: schedule_view }
     GanttSession: { type: apiKey, in: cookie, name: gantt_view }
   parameters:
+    NoteCode:
+      name: code
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/NoteCode' }
     ToolParam:
       name: tool
       in: path
@@ -727,6 +864,11 @@ components:
         type: string
 
   responses:
+    NoteDraft:
+      description: Owner's current draft, including publication state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/NoteDraft' }
     WorkspaceStatus:
       description: Owner session state. Unlock sets an HttpOnly SameSite=Strict workspace_session cookie.
       content:
@@ -784,6 +926,73 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
+    NoteCode: { type: string, pattern: '^[a-z0-9]{12}$' }
+    NoteTitle: { type: string, maxLength: 120, description: Single line. Use an empty string for an untitled note. }
+    NoteBody: { type: string, maxLength: 50000, description: Plain text with line breaks }
+    NoteState: { type: string, enum: [draft, published, revised] }
+    NoteText:
+      type: object
+      description: Title and body cannot both be blank.
+      additionalProperties: false
+      required: [title, body]
+      properties:
+        title: { $ref: '#/components/schemas/NoteTitle' }
+        body: { $ref: '#/components/schemas/NoteBody' }
+    SaveNoteRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, title, body]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        title: { $ref: '#/components/schemas/NoteTitle' }
+        body: { $ref: '#/components/schemas/NoteBody' }
+    NoteDraft:
+      type: object
+      additionalProperties: false
+      required: [code, title, body, revision, state, updatedAt]
+      properties:
+        code: { $ref: '#/components/schemas/NoteCode' }
+        title: { $ref: '#/components/schemas/NoteTitle' }
+        body: { $ref: '#/components/schemas/NoteBody' }
+        revision: { type: integer, minimum: 1 }
+        state: { $ref: '#/components/schemas/NoteState' }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time }
+    WorkspaceNote:
+      type: object
+      additionalProperties: false
+      required: [code, label, state, updatedAt]
+      properties:
+        code: { $ref: '#/components/schemas/NoteCode' }
+        label: { type: string, description: Draft title or text opening }
+        state: { $ref: '#/components/schemas/NoteState' }
+        updatedAt: { type: string, format: date-time }
+    PublishedNote:
+      type: object
+      additionalProperties: false
+      required: [code, title, body, publishedAt]
+      properties:
+        code: { $ref: '#/components/schemas/NoteCode' }
+        title: { $ref: '#/components/schemas/NoteTitle' }
+        body: { $ref: '#/components/schemas/NoteBody' }
+        publishedAt: { type: string, format: date-time }
+    NoteFeed:
+      type: object
+      additionalProperties: false
+      required: [earlier]
+      properties:
+        latest: { $ref: '#/components/schemas/PublishedNote' }
+        truncated: { type: boolean, description: True only if latest.body is an excerpt }
+        earlier:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, label, publishedAt]
+            properties:
+              code: { $ref: '#/components/schemas/NoteCode' }
+              label: { type: string, description: Public title or opening of an untitled note }
+              publishedAt: { type: string, format: date-time }
     ToolId: { type: string, enum: [draw, schedule, gantt] }
     AccessMode: { type: string, enum: [private, link, password] }
     ProjectPassphrase: { type: string, minLength: 8, maxLength: 64, writeOnly: true }
