@@ -9,18 +9,26 @@
 _Avoid_: Micro-app, plugin service, sub-site
 
 **Capability Token**:
-创建 **Draw Room**、**Schedule Poll** 或 **Gantt Board** 时签发的高熵管理凭证，持有者可执行该工具的管理操作。
+仅管理一项 **Draw Room**、**Schedule Poll** 或 **Gantt Board** 的独立凭证，不授予进入 **工作台** 的权限。
 _Avoid_: Password, session, JWT, admin key
+
+**工作台**:
+站长在不同设备间管理自己创建或主动收纳的线上项目的私人空间。
+_Avoid_: 全站活动列表, 用户中心
+
+**收纳**:
+站长凭单项管理权限将已有项目纳入 **工作台**，接管其分享和管理授权。
+_Avoid_: 收藏, 最近浏览
+
+**项目口令**:
+成员为访问单个项目而共享的口令，不等同于站长口令或 **Capability Token**。
+_Avoid_: 站长密码, 管理口令
 
 ## 项目进度
 
 **Gantt Board**:
 一份包含任务、负责人、依赖与交付物的项目排期。线上看板由发起人维护，成员解锁后可查看。
 _Avoid_: Draw Room, 项目账号
-
-**查看口令**:
-团队共享的单个 **Gantt Board** 的只读访问凭证。管理权限由 **Capability Token** 单独授予。
-_Avoid_: 管理密码, 登录密码
 
 ## 团队抽签
 
@@ -51,5 +59,5 @@ _Avoid_: Block, cell, period, interval
 _Avoid_: Vote, RSVP, submission, response
 
 **Finalized Slot**:
-发起人凭 **Capability Token** 从 **Schedule Poll** 中敲定的最终会议时间段，敲定后对外置顶展示并可导出日历文件。
+发起人从 **Schedule Poll** 中敲定的最终会议时间段，敲定后向获准访问的成员置顶展示并可导出日历文件。
 _Avoid_: Booked time, confirmed meeting, winning slot
