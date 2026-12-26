@@ -14,14 +14,25 @@
 
 ## 私人工作台
 
-不配置 `WORKSPACE_PASSPHRASE_HASH` 时，工作台关闭，公开工具仍可用。站长口令为单行 12–128 个字符，首尾不能有空白。运行 `just build` 后，在 Bash 中用隐藏输入生成校验值，避免将明文写入命令历史：
+在项目根目录运行：
+
+```bash
+just workspace
+```
+
+首次启动时输入两次站长口令（12–128 个字符，首尾不能有空白），终端不显示输入。打开 [本机工作台](http://127.0.0.1:18142/workspace)，用刚设置的口令解锁。按 `Ctrl+C` 停止服务。以后用同一条命令启动即可。需要换口令时，先停止旧服务，再运行 `just workspace reset`。
+
+本机工作台使用项目根目录的 `data/`，只将校验值存入 `data/.workspace-passphrase-hash`，不要分享该文件。它和 `just preview` 默认的临时预览库相互独立。修改代码后运行 `just build` 更新本机程序。
+
+### 单独运行或部署
+
+单独运行二进制文件时，如未配置 `WORKSPACE_PASSPHRASE_HASH`，工作台关闭，公开工具仍可用。运行 `just build` 后，可用 Bash 生成校验值：
 
 ```bash
 read -rs -p '站长口令：' pass; printf '\n'
 WORKSPACE_PASSPHRASE_HASH=$(printf '%s' "$pass" | ./bin/noel-psc hash-workspace-passphrase)
 unset pass
 export WORKSPACE_PASSPHRASE_HASH
-just preview
 ```
 
 容器部署时，将生成的校验值填入私有 `.env` 的 `WORKSPACE_PASSPHRASE_HASH='…'`，保留单引号，避免其中的 `$` 被展开。修改口令时重新生成校验值并重启服务，原站长会话失效。站长解锁在当前设备上有效 12 小时，其他设备需分别解锁。
@@ -61,8 +72,8 @@ just test-e2e
 # 5. 本地单二进制预览（http://127.0.0.1:8080，默认使用临时预览库）
 just preview
 
-# 若需持续写作，显式选择项目根目录下的私有数据目录
-DATA_DIR="$PWD/data" just preview
+# 6. 用本机的持久化数据和口令启动私人工作台
+just workspace
 ```
 
 ## 容器化部署（ECS + 共享 Caddy）
