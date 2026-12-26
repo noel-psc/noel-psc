@@ -10,9 +10,24 @@ export function HomePage() {
     <div className="space-y-7 sm:space-y-10">
       <header className="space-y-2 sm:pt-3">
         <h1 className="site-title">我是 Noel</h1>
-        <p className="text-[15px] leading-relaxed text-[var(--ink-muted)] sm:text-base">
-          给校学生会做反馈小程序，也维护微星笔记本的 Linux 驱动。
-        </p>
+        <div className="space-y-3 text-[15px] leading-7 text-[var(--ink-muted)] sm:text-base sm:leading-7">
+          <p>
+            我用好几种编程语言，<span className="inline-block">断断续续写着同一本日记。</span>
+            <br />
+            有一页记着宿舍的电费。再翻一页，
+            <span className="inline-block">笔记本里的两只风扇还在嗡嗡地过夏天。</span>
+          </p>
+          <p>
+            还有一页，写着“改天一起吃饭”。
+            <br />
+            把几个人的日历叠起来，举到窗前。
+            <span className="inline-block">透亮的那一小格，就是“改天”。</span>
+          </p>
+          <figure className="flex flex-wrap items-baseline gap-x-3">
+            <blockquote className="text-[var(--ink)]">晚来天欲雪，能饮一杯无？</blockquote>
+            <figcaption className="text-sm">白居易《问刘十九》</figcaption>
+          </figure>
+        </div>
       </header>
 
       <section aria-labelledby="tools-heading" className="space-y-3">
