@@ -167,6 +167,12 @@ func authorize(ctx context.Context, q *store.Queries, row store.ItemAccess, mana
 	return Grant{role: "member", deadline: expiry}, nil
 }
 
+// RequireOwner checks the current workspace session using the caller's transaction.
+func RequireOwner(ctx context.Context, q *store.Queries) error {
+	_, err := ownerExpiry(ctx, q)
+	return err
+}
+
 func ownerExpiry(ctx context.Context, q *store.Queries) (int64, error) {
 	hash := credentialsFor(ctx).owner
 	if hash == "" {

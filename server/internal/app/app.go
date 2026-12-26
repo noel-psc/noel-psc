@@ -15,6 +15,7 @@ import (
 	"github.com/noel-psc/noel-psc/server/internal/draw"
 	"github.com/noel-psc/noel-psc/server/internal/gantt"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
+	"github.com/noel-psc/noel-psc/server/internal/notes"
 	"github.com/noel-psc/noel-psc/server/internal/realtime"
 	"github.com/noel-psc/noel-psc/server/internal/schedule"
 	"github.com/noel-psc/noel-psc/server/web"
@@ -66,6 +67,7 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
 	gantt.NewHandler(ganttSvc, broker).RegisterRoutes(mux)
 	accessSvc.RegisterRoutes(mux)
+	notes.NewHandler(sqlDB).RegisterRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	})
