@@ -80,7 +80,7 @@ export function useCreateAccess(tool: ToolId): Creation {
     workspace: Boolean(status?.unlocked), mode: selected,
     ...(selected === "password" ? { passphrase } : {}),
   };
-  const ready = Boolean(status) && !locked && (selected !== "password" || !passwordIssue(passphrase));
+  const ready = Boolean(status) && !error && !locked && (selected !== "password" || !passwordIssue(passphrase));
 
   function complete(code: string, manageToken?: string) {
     let path = `/tools/${tool}/${code}`;

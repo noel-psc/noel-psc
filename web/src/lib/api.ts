@@ -108,6 +108,35 @@ export const workspaceApi = {
   items: () => requestJSON<WorkspaceItem[]>("/api/v1/workspace/items"),
 };
 
+export type NoteState = components["schemas"]["NoteState"];
+export type NoteText = components["schemas"]["NoteText"];
+export type NoteDraft = components["schemas"]["NoteDraft"];
+export type WorkspaceNote = components["schemas"]["WorkspaceNote"];
+export type NoteFeed = components["schemas"]["NoteFeed"];
+export type PublishedNote = components["schemas"]["PublishedNote"];
+
+const drafts = "/api/v1/workspace/notes";
+const draftPath = (code: string) => `${drafts}/${encodeURIComponent(code)}`;
+
+export const notesApi = {
+  feed: () => requestJSON<NoteFeed>("/api/v1/notes"),
+  published: (code: string) => requestJSON<PublishedNote>(`/api/v1/notes/${encodeURIComponent(code)}`),
+  list: () => requestJSON<WorkspaceNote[]>(drafts),
+  draft: (code: string) => requestJSON<NoteDraft>(draftPath(code)),
+  create: (body: NoteText) => requestJSON<NoteDraft>(drafts, { method: "POST", body }),
+  save: (code: string, body: components["schemas"]["SaveNoteRequest"]) =>
+    requestJSON<NoteDraft>(draftPath(code), { method: "PUT", body }),
+  publish: (code: string, revision: number) => requestJSON<NoteDraft>(`${draftPath(code)}/publish`, {
+    method: "POST", body: { revision },
+  }),
+  withdraw: (code: string, revision: number) => requestJSON<NoteDraft>(`${draftPath(code)}/withdraw`, {
+    method: "POST", body: { revision },
+  }),
+  remove: (code: string, revision: number) => requestJSON<void>(draftPath(code), {
+    method: "DELETE", body: { revision },
+  }),
+};
+
 const collections: Record<ToolId, string> = { draw: "rooms", schedule: "polls", gantt: "boards" };
 export function projectApi(tool: ToolId, code: string) {
   const path = `/api/v1/${tool}/${collections[tool]}/${encodeURIComponent(code)}`;

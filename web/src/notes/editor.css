@@ -1,0 +1,89 @@
+@media (min-width: 40rem) {
+  .workspace-columns.note-columns {
+    grid-template-columns: minmax(0, 1fr) 7rem 9rem 1rem;
+  }
+}
+
+.note-writing.note-reading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  padding-block: 0;
+}
+
+.note-state,
+.note-actions {
+  display: flex;
+  align-items: center;
+}
+
+.note-state {
+  gap: 0.75rem;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+
+.note-actions {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.note-actions button:disabled {
+  background: transparent;
+  color: var(--ink-muted);
+  opacity: 1;
+  cursor: default;
+}
+.note-actions .workspace-primary:disabled { background: var(--surface-high); }
+
+.note-page {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin-top: clamp(1rem, 2vw, 1.75rem);
+}
+
+.note-fields :is(input, textarea) {
+  display: block;
+  width: 100%;
+  border-radius: 0.25rem;
+  caret-color: var(--primary);
+  background: transparent;
+}
+.note-fields :is(input, textarea)::placeholder { color: var(--ink-muted); }
+.note-fields input {
+  min-height: 3rem;
+  font-size: clamp(1.625rem, 3vw, 2.125rem);
+  font-weight: 680;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.note-fields textarea {
+  height: clamp(12rem, 100svh - 24rem, 46rem);
+  min-height: 12rem;
+  margin-top: 1.25rem;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.site-control.note-remove {
+  margin-inline-start: -0.75rem;
+  padding-inline: 0.75rem;
+  color: color-mix(in oklab, var(--danger) 75%, var(--ink));
+}
+
+@media (max-width: 47.999rem) {
+  .note-fields textarea {
+    height: clamp(12rem, 100svh - 28rem - env(safe-area-inset-bottom), 46rem);
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .note-state { margin-inline-start: auto; }
+  .note-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 0.125rem;
+  }
+  .note-actions button:first-child { margin-inline-end: auto; }
+}

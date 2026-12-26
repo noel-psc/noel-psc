@@ -19,7 +19,7 @@ const TIMEZONE_PRESETS = [
   "Europe/London",
 ];
 
-export function ScheduleCreatePage() {
+export default function ScheduleCreatePage() {
   const creation = useCreateAccess("schedule");
 
   const upcoming14 = useMemo(() => buildUpcomingDates(14), []);

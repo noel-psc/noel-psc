@@ -1,82 +1,93 @@
-import { ArrowUpRight } from "lucide-react";
-import { Link } from "react-router";
-import { SHOWCASE_PROJECTS } from "../data/projects";
-import { TOOL_REGISTRY } from "../tools/registry";
+import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { Link, useParams } from "react-router";
+import { ApiError, notesApi, type NoteFeed } from "../lib/api";
+import { NoteArticle, NoteDate } from "../notes/NoteArticle";
 
-const FAVORITES = TOOL_REGISTRY.slice(0, 3);
+function ReadingPage({ code }: { code?: string }) {
+  const [content, setContent] = useState<NoteFeed | "missing" | "failed" | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-export function HomePage() {
+  useEffect(() => {
+    let generation = 0;
+    async function load() {
+      const current = ++generation;
+      try {
+        const data = code ? { latest: await notesApi.published(code), earlier: [] } : await notesApi.feed();
+        if (generation === current) setContent(data);
+      } catch (error) {
+        if (generation !== current) return;
+        setContent(code && error instanceof ApiError && error.status === 404 ? "missing" : "failed");
+      }
+    }
+    function resume() {
+      if (!document.hidden) void load();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) void load();
+    }
+    void load();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      generation++;
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [code, attempt]);
+
+  const note = content && typeof content === "object" ? content.latest : undefined;
+  const pageTitle = code && note?.title ? note.title : "小记";
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${pageTitle} · Noel`;
+    return () => { document.title = previous; };
+  }, [pageTitle]);
+
   return (
-    <div className="space-y-7 sm:space-y-10">
-      <header className="space-y-2 sm:pt-3">
-        <h1 className="site-title">我是 Noel</h1>
-        <p className="text-[15px] leading-7 text-[var(--ink-muted)] sm:text-base sm:leading-7">
-          写代码，也爱和人边走边聊。
-          <br />
-          你送我到路口，我再送你回来。
-          <br />
-          话一投机，短短一段路，就够走一个晚上。
-        </p>
-      </header>
-
-      <section aria-labelledby="tools-heading" className="space-y-3">
-        <h2 className="text-lg font-semibold" id="tools-heading">常用工具</h2>
-        <ul className="grid grid-cols-3 gap-1 rounded-[20px] bg-[var(--surface-low)] p-1.5">
-          {FAVORITES.map(({ id, path, name, icon: Icon }) => (
-            <li key={id}>
-              <Link
-                to={path}
-                className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-[14px] py-3 text-sm font-medium transition-colors hover:bg-[var(--surface-high)] sm:flex-row sm:gap-2 sm:text-base"
-              >
-                <Icon className="size-5 text-[var(--primary)]" aria-hidden="true" />
-                {name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="projects-heading">
-        <div className="mb-1 flex items-center justify-between gap-3">
-          <h2 id="projects-heading" className="text-lg font-semibold">公开项目</h2>
-          <a
-            href="https://github.com/noel-psc"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline"
-          >
-            GitHub <ArrowUpRight className="size-4" aria-hidden="true" />
-          </a>
-        </div>
-        <ul className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-          {SHOWCASE_PROJECTS.map((project) => (
-            <li key={project.id}>
-              <a
-                href={project.url}
-                target="_blank"
-                rel="noreferrer"
-                className="group -mx-2 flex items-start justify-between gap-2 rounded-xl px-2 py-4 transition-colors hover:bg-[var(--surface-low)] sm:-mx-3 sm:px-3"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h3 className="font-semibold [overflow-wrap:anywhere] group-hover:text-[var(--primary)]">
-                      {project.name}
-                    </h3>
-                    <span className="font-mono text-xs text-[var(--ink-muted)]">
-                      {project.stack.join(" · ")}
-                    </span>
-                  </div>
-                  <p className="text-sm leading-relaxed text-[var(--ink-muted)]">{project.summary}</p>
-                </div>
-                <ArrowUpRight
-                  className="mt-1 size-4 shrink-0 text-[var(--ink-muted)] group-hover:text-[var(--primary)]"
-                  aria-hidden="true"
-                />
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
+    <div className="note-reading">
+      {code && <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>}
+      {content === null ? (
+        <p role="status" className="text-[var(--ink-muted)]">正在读取小记…</p>
+      ) : content === "failed" ? (
+        <section className="note-message">
+          <h1 className="site-title">小记加载失败</h1>
+          <button className="note-link" onClick={() => { setContent(null); setAttempt(attempt + 1); }}>重新加载</button>
+        </section>
+      ) : content === "missing" ? (
+        <section className="note-message">
+          <h1 className="site-title">找不到这篇小记</h1>
+          <p>链接有误，或这篇小记已撤回。</p>
+        </section>
+      ) : !note ? (
+        <section className="note-message">
+          <h1 className="site-title">小记</h1>
+          <p>还没有公开的小记。</p>
+        </section>
+      ) : (
+        <>
+          <NoteArticle title={note.title} body={note.body} publishedAt={note.publishedAt}
+            permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
+          {content.earlier.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
+            <h2 id="earlier-notes">更早的小记</h2>
+            <ul>
+              {content.earlier.map((item) => (
+                <li key={item.code}>
+                  <Link to={`/notes/${item.code}`}>
+                    <span>{item.label}</span>
+                    <NoteDate value={item.publishedAt} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>}
+        </>
+      )}
     </div>
   );
+}
+
+export function HomePage() {
+  const { code } = useParams();
+  return <ReadingPage key={code ?? ""} code={code} />;
 }

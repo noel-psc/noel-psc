@@ -33,7 +33,7 @@ import {
     getTimezoneDeltaMinutes,
 } from "./time";
 
-export function SchedulePollPage() {
+export default function SchedulePollPage() {
   const { code } = useParams<{ code: string }>();
   const { manageToken, info, refresh } = useProjectAccess();
   const viewerTimezone = useMemo(() => getLocalTimezone(), []);

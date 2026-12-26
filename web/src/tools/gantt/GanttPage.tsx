@@ -64,7 +64,7 @@ function LocalBoard() {
   return <GanttWorkspace board={draft.data} notice={draft.notice} source={{ kind: "local", save, clear }} />;
 }
 
-export function GanttPage() {
+export default function GanttPage() {
   const { code } = useParams<{ code: string }>();
   return code ? <OnlineBoard code={code} /> : <LocalBoard />;
 }

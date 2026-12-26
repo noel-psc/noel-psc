@@ -1,14 +1,21 @@
-import { BrowserRouter, Link, Route, Routes } from "react-router";
+import { lazy, type ComponentType } from "react";
+import { createBrowserRouter, createRoutesFromElements, Link, Route, RouterProvider } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { WorkspaceProvider } from "./access/WorkspaceSession";
 import { ProjectGate } from "./access/ProjectAccess";
 import { ToolsPage } from "./pages/ToolsPage";
-import { WorkspacePage } from "./pages/WorkspacePage";
+import { WorkspacePage, WorkspaceProjects } from "./pages/WorkspacePage";
+import { WorksPage } from "./pages/WorksPage";
 import { HomePage } from "./pages/HomePage";
-import { DrawPage } from "./tools/draw/DrawPage";
-import { GanttPage } from "./tools/gantt/GanttPage";
-import { ScheduleCreatePage } from "./tools/schedule/ScheduleCreatePage";
-import { SchedulePollPage } from "./tools/schedule/SchedulePollPage";
+
+// Load editors and tools only when their route mounts, after any access gate.
+const pages = import.meta.glob<{ default: ComponentType }>(["./notes/Note{List,Editor}.tsx", "./tools/*/*Page.tsx"]);
+const NoteList = lazy(pages["./notes/NoteList.tsx"]);
+const NoteEditor = lazy(pages["./notes/NoteEditor.tsx"]);
+const DrawPage = lazy(pages["./tools/draw/DrawPage.tsx"]);
+const GanttPage = lazy(pages["./tools/gantt/GanttPage.tsx"]);
+const ScheduleCreatePage = lazy(pages["./tools/schedule/ScheduleCreatePage.tsx"]);
+const SchedulePollPage = lazy(pages["./tools/schedule/SchedulePollPage.tsx"]);
 
 function NotFoundPage() {
   return (
@@ -39,25 +46,33 @@ function NotFoundPage() {
   );
 }
 
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<WorkspaceProvider><AppShell /></WorkspaceProvider>} errorElement={
+    <main className="mx-auto max-w-md space-y-5 px-4 pt-16">
+      <h1 className="site-title">页面加载失败</h1>
+      <button className="workspace-primary" onClick={() => window.location.reload()}>重新加载</button>
+    </main>
+  }>
+    <Route index element={<HomePage />} />
+    <Route path="notes/:code" element={<HomePage />} />
+    <Route path="works" element={<WorksPage />} />
+    <Route path="workspace" element={<WorkspacePage />}>
+      <Route index element={<WorkspaceProjects />} />
+      <Route path="notes" element={<NoteList />} />
+      <Route path="notes/new" element={<NoteEditor />} />
+      <Route path="notes/:code" element={<NoteEditor />} />
+    </Route>
+    <Route path="tools" element={<ToolsPage />} />
+    <Route path="tools/draw" element={<DrawPage />} />
+    <Route path="tools/draw/:code" element={<ProjectGate tool="draw"><DrawPage /></ProjectGate>} />
+    <Route path="tools/schedule" element={<ScheduleCreatePage />} />
+    <Route path="tools/schedule/:code" element={<ProjectGate tool="schedule"><SchedulePollPage /></ProjectGate>} />
+    <Route path="tools/gantt" element={<GanttPage />} />
+    <Route path="tools/gantt/:code" element={<ProjectGate tool="gantt"><GanttPage /></ProjectGate>} />
+    <Route path="*" element={<NotFoundPage />} />
+  </Route>,
+));
+
 export function App() {
-  return (
-    <BrowserRouter>
-      <WorkspaceProvider>
-        <AppShell>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/tools" element={<ToolsPage />} />
-            <Route path="/workspace" element={<WorkspacePage />} />
-            <Route path="/tools/draw" element={<DrawPage />} />
-            <Route path="/tools/draw/:code" element={<ProjectGate tool="draw"><DrawPage /></ProjectGate>} />
-            <Route path="/tools/schedule" element={<ScheduleCreatePage />} />
-            <Route path="/tools/schedule/:code" element={<ProjectGate tool="schedule"><SchedulePollPage /></ProjectGate>} />
-            <Route path="/tools/gantt" element={<GanttPage />} />
-            <Route path="/tools/gantt/:code" element={<ProjectGate tool="gantt"><GanttPage /></ProjectGate>} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </AppShell>
-      </WorkspaceProvider>
-    </BrowserRouter>
-  );
+  return <RouterProvider router={router} />;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import { ChevronRight, LockKeyhole, Plus } from "lucide-react";
-import { Link } from "react-router";
+import { ChevronRight, LockKeyhole, NotebookPen, Plus } from "lucide-react";
+import { Link, Outlet, useOutletContext } from "react-router";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { ACCESS_LABELS, ApiError, workspaceApi, type WorkspaceItem } from "../lib/api";
 import { TOOL_REGISTRY } from "../tools/registry";
@@ -122,7 +122,7 @@ function ProjectList({ items }: { items: WorkspaceItem[] }) {
   );
 }
 
-function WorkspaceProjects() {
+export function WorkspaceProjects() {
   const { refresh } = useWorkspace();
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>(FILTERS[0]);
@@ -168,16 +168,21 @@ function WorkspaceProjects() {
   return (
     <div className="space-y-5 sm:space-y-7 sm:pt-3">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="site-title">工作台</h1>
-        <button
-          type="button"
-          className="workspace-primary"
-          aria-expanded={creating}
-          aria-controls="workspace-create"
-          onClick={() => setCreating(!creating)}
-        >
-          <Plus className="size-4" aria-hidden="true" />新建
-        </button>
+        <h1 className="site-title shrink-0">工作台</h1>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Link to="/workspace/notes" className="site-control px-2 text-[var(--primary)]">
+            <NotebookPen className="size-4" aria-hidden="true" />我的小记
+          </Link>
+          <button
+            type="button"
+            className="workspace-primary"
+            aria-expanded={creating}
+            aria-controls="workspace-create"
+            onClick={() => setCreating(!creating)}
+          >
+            <Plus className="size-4" aria-hidden="true" />新建
+          </button>
+        </div>
       </div>
       <ul id="workspace-create" hidden={!creating} className="grid grid-cols-3 gap-1 rounded-[20px] bg-[var(--surface-low)] p-1.5">
         {TOOL_REGISTRY.map(({ id, path, name, icon: Icon }) => (
@@ -217,8 +222,18 @@ function WorkspaceProjects() {
 }
 
 export function WorkspacePage() {
-  const { status, error, refresh } = useWorkspace();
-  if (status?.unlocked) return <WorkspaceProjects key={status.expiresAt} />;
+  const { status, error, refresh, concealed } = useWorkspace();
+  const editor = useOutletContext();
+  if (status?.unlocked) {
+    return <>
+      {error ? <Retry message={error} retry={refresh} /> : concealed && (
+        <p role="status" className="text-sm text-[var(--ink-muted)]">正在确认工作台状态…</p>
+      )}
+      <div hidden={concealed || !!error}>
+        <Outlet key={status.expiresAt} context={editor} />
+      </div>
+    </>;
+  }
 
   return (
     <div className="mx-auto mt-4 max-w-md space-y-6 rounded-[24px] bg-[var(--surface-low)] p-5 sm:mt-12 sm:p-8">

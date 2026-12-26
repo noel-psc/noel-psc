@@ -1,0 +1,77 @@
+.note-reading,
+.note-article {
+  max-width: 42rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.note-reading {
+  padding-block: clamp(1rem, 3vw, 2.5rem) 2rem;
+}
+
+.note-article > header { margin-bottom: clamp(1.5rem, 3vw, 2rem); }
+.note-article > header > time,
+.note-archive time {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.note-article h1 {
+  font-size: clamp(1.625rem, 3vw, 2.125rem);
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.note-article header > time + h1 { margin-top: 0.75rem; }
+.note-article h1 a { color: inherit; }
+.note-article h1 time { font-size: 0.8em; font-weight: 550; }
+
+.note-text {
+  font-size: clamp(1.04rem, 0.95rem + 0.3vw, 1.125rem);
+  line-height: 1.95;
+  line-break: strict;
+  white-space: pre-wrap;
+}
+.note-text p + p { margin-top: 1.15em; }
+.note-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 0.5rem;
+  color: var(--primary);
+  font-weight: 550;
+  cursor: pointer;
+}
+.note-text + .note-link { margin-top: 1.125rem; }
+.note-back { margin-bottom: 1.75rem; font-size: 0.9rem; }
+.note-reading:has(.note-back) { padding-top: 0; }
+.note-message p { margin-top: 1.25rem; color: var(--ink-muted); }
+
+.note-archive {
+  margin-top: clamp(2.5rem, 6vw, 4.5rem);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1.75rem;
+}
+.note-archive h2 { margin-bottom: 0.875rem; font-size: 0.9375rem; font-weight: 500; color: var(--ink-muted); }
+.note-archive a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.125rem 2rem;
+  padding-block: 0.75rem;
+  line-height: 1.65;
+  font-size: 1.0625rem;
+  font-weight: 550;
+}
+.note-archive time { flex: none; font-weight: 400; }
+@media (hover: hover) {
+  .note-archive a:hover, .note-article h1 a:hover { color: var(--primary); }
+  .note-link:hover { text-decoration: underline; text-underline-offset: 0.22em; }
+}
+@media (max-width: 36rem) {
+  .note-reading { padding-inline: 0.25rem; }
+  .note-archive a { flex-direction: column; }
+}

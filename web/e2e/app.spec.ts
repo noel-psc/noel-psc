@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("noel-psc end-to-end", () => {
-  test("homepage renders verified projects only and persists theme toggle", async ({ page }) => {
+  test("journal and works have separate routes with verified projects and a persistent theme", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "我是 Noel" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "常用工具" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "公开项目" })).toBeVisible();
-    await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["首页", "工具箱", "工作台"]);
+    const nav = page.getByRole("navigation", { name: "主导航" });
+    await expect(nav.getByRole("link")).toHaveText(["小记", "作品", "工具箱", "工作台"]);
+    await expect(nav.getByRole("link", { name: "小记" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeAttached();
+    await expect(page.getByRole("main").getByRole("link", { name: /程园小二|团队抽签/ })).toHaveCount(0);
+    await nav.getByRole("link", { name: "作品" }).click();
+    await expect(page).toHaveURL(/\/works$/);
+    await expect(page.getByRole("heading", { name: "作品", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "作品" })).toHaveAttribute("aria-current", "page");
 
     for (const name of [
       "程园小二",
@@ -283,9 +288,9 @@ test.describe("noel-psc end-to-end", () => {
 
   test("mobile viewport has no horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
+    for (const path of ["/", "/works", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
       await page.goto(path);
-      await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["首页", "工具箱", "工作台"]);
+      await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["小记", "作品", "工具箱", "工作台"]);
       if (path === "/workspace") await expect(page.getByLabel("站长口令")).toBeVisible();
       if (path === "/tools/draw" || path === "/tools/schedule") await expect(page.getByLabel("访问范围")).toBeVisible();
       const overflow = await page.evaluate(

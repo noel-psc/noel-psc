@@ -33,4 +33,4 @@ dev-web:
 
 # 编译并以单二进制模式本地预览（http://127.0.0.1:8080）
 preview: build
-  DATA_DIR=/tmp/noel-psc-preview ./bin/noel-psc
+  LISTEN_ADDR=127.0.0.1:8080 DATA_DIR="${DATA_DIR:-/tmp/noel-psc-preview}" ./bin/noel-psc

@@ -30,7 +30,7 @@ interface LocalHistoryItem extends LocalDrawResult {
 
 const DEFAULT_SAMPLE = "张三\n李四\n王五\n赵六";
 
-export function DrawPage() {
+export default function DrawPage() {
   const { code } = useParams<{ code: string }>();
   const { manageToken, refresh } = useProjectAccess("optional");
   const isRoomMode = Boolean(code);
