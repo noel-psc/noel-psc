@@ -279,10 +279,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gantt/boards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a local schedule with a private viewing passphrase */
+        post: operations["createGanttBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gantt/boards/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        /** Read with a viewing session or a management capability */
+        get: operations["getGanttBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Apply one revision-checked edit, passphrase rotation or permanent archive */
+        patch: operations["updateGanttBoard"];
+        trace?: never;
+    };
+    "/api/v1/gantt/boards/{code}/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange the viewing passphrase for a board-scoped read-only session */
+        post: operations["unlockGanttBoard"];
+        /** Revoke this browser's viewing session and clear its cookie */
+        delete: operations["leaveGanttBoard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gantt/boards/{code}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        /** Subscribe after authorization. Refresh the snapshot on board_updated. */
+        get: operations["streamGanttEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        GanttTask: {
+            id: string;
+            task: string;
+            owner: string;
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+            /** @enum {string} */
+            status: "pending" | "in_progress" | "done" | "blocked";
+            milestone: boolean;
+            dependsOn: string[];
+            deliverable: string;
+        };
+        GanttBoardData: {
+            title: string;
+            note: string;
+            /** @description Unique IDs, acyclic dependencies, at most 180 days including both endpoints */
+            tasks: components["schemas"]["GanttTask"][];
+        };
+        GanttBoard: {
+            code: string;
+            data: components["schemas"]["GanttBoardData"];
+            canManage: boolean;
+            archived: boolean;
+            revision: number;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        GanttPassphrase: string;
+        CreateGanttBoardRequest: {
+            data: components["schemas"]["GanttBoardData"];
+            passphrase: components["schemas"]["GanttPassphrase"];
+        };
+        CreateGanttBoardResponse: {
+            board: components["schemas"]["GanttBoard"];
+            manageToken: string;
+        };
+        UnlockGanttBoardRequest: {
+            passphrase: components["schemas"]["GanttPassphrase"];
+        };
+        UpdateGanttBoardRequest: {
+            revision: number;
+            data?: components["schemas"]["GanttBoardData"];
+            passphrase?: components["schemas"]["GanttPassphrase"];
+            /** @constant */
+            archived?: true;
+        } & (unknown | unknown | unknown);
         HealthResponse: {
             /** @enum {string} */
             status: "ok" | "degraded";
@@ -463,6 +590,17 @@ export interface components {
         };
     };
     responses: {
+        /** @description Private board. Unlock and manager access establish a 24-hour viewer cookie for SSE. */
+        GanttSnapshot: {
+            headers: {
+                /** @description HttpOnly SameSite=Strict gantt_view restricted to this board's API path */
+                "Set-Cookie"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["GanttBoard"];
+            };
+        };
         /** @description Invalid input or constraint violation */
         BadRequest: {
             headers: {
@@ -1022,6 +1160,152 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createGanttBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGanttBoardRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. Save the management capability separately. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateGanttBoardResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getGanttBoard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["GanttSnapshot"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateGanttBoard: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required 256-bit Capability Token for creator privileges */
+                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            };
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGanttBoardRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["GanttSnapshot"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    unlockGanttBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockGanttBoardRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["GanttSnapshot"];
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    leaveGanttBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    streamGanttEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private SSE stream of presence and board_updated notifications, including revocation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };

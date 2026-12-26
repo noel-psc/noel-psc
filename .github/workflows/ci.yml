@@ -30,10 +30,11 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
 
-      - name: Check OpenAPI generated types have no drift
+      - name: Check OpenAPI and SQLite generated types for drift
         run: |
-          cd web && pnpm run generate:api
-          git diff --exit-code web/src/lib/api-schema.d.ts
+          just generate
+          git diff --exit-code -- web/src/lib/api-schema.d.ts server/internal/store
+          test -z "$(git ls-files --others --exclude-standard -- server/internal/store)"
 
       - name: Run full lint, typecheck, unit tests, build, and Go race tests
         run: just check

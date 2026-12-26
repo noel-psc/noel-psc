@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: >
     Single source of truth for the noel-psc modular monolith backend, covering
-    health checks, Team Draw rooms, and Schedule Polls.
+    health checks, Team Draw rooms, Schedule Polls and private Gantt boards.
 servers:
   - url: /
     description: Same-origin modular monolith server
@@ -407,7 +407,110 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/gantt/boards:
+    post:
+      operationId: createGanttBoard
+      tags: [gantt]
+      summary: Publish a local schedule with a private viewing passphrase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateGanttBoardRequest' }
+      responses:
+        '201':
+          description: Created. Save the management capability separately.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateGanttBoardResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/gantt/boards/{code}:
+    parameters:
+      - $ref: '#/components/parameters/CodeParam'
+    get:
+      operationId: getGanttBoard
+      tags: [gantt]
+      summary: Read with a viewing session or a management capability
+      parameters:
+        - $ref: '#/components/parameters/ManageTokenHeader'
+      security: [{ GanttSession: [] }, { GanttManager: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/GanttSnapshot' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateGanttBoard
+      tags: [gantt]
+      summary: Apply one revision-checked edit, passphrase rotation or permanent archive
+      parameters:
+        - $ref: '#/components/parameters/ManageTokenRequiredHeader'
+      security: [{ GanttManager: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateGanttBoardRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/GanttSnapshot' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/gantt/boards/{code}/session:
+    parameters:
+      - $ref: '#/components/parameters/CodeParam'
+    post:
+      operationId: unlockGanttBoard
+      tags: [gantt]
+      summary: Exchange the viewing passphrase for a board-scoped read-only session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UnlockGanttBoardRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/GanttSnapshot' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: leaveGanttBoard
+      tags: [gantt]
+      summary: Revoke this browser's viewing session and clear its cookie
+      security: [{ GanttSession: [] }]
+      responses:
+        '204': { description: Signed out }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/gantt/boards/{code}/events:
+    parameters:
+      - $ref: '#/components/parameters/CodeParam'
+    get:
+      operationId: streamGanttEvents
+      tags: [gantt]
+      summary: Subscribe after authorization. Refresh the snapshot on board_updated.
+      security: [{ GanttSession: [] }]
+      responses:
+        '200':
+          description: Private SSE stream of presence and board_updated notifications, including revocation
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
+  securitySchemes:
+    GanttManager: { type: apiKey, in: header, name: X-Manage-Token }
+    GanttSession: { type: apiKey, in: cookie, name: gantt_view }
   parameters:
     CodeParam:
       name: code
@@ -458,6 +561,15 @@ components:
         type: string
 
   responses:
+    GanttSnapshot:
+      description: Private board. Unlock and manager access establish a 24-hour viewer cookie for SSE.
+      headers:
+        Set-Cookie:
+          schema: { type: string }
+          description: HttpOnly SameSite=Strict gantt_view restricted to this board's API path
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GanttBoard' }
     BadRequest:
       description: Invalid input or constraint violation
       content:
@@ -496,6 +608,81 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
+    GanttTask:
+      type: object
+      additionalProperties: false
+      required: [id, task, owner, start, end, status, milestone, dependsOn, deliverable]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 64 }
+        task: { type: string, minLength: 1, maxLength: 80 }
+        owner: { type: string, maxLength: 60 }
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+        status: { type: string, enum: [pending, in_progress, done, blocked] }
+        milestone: { type: boolean }
+        dependsOn:
+          type: array
+          maxItems: 99
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 64 }
+        deliverable: { type: string, maxLength: 300 }
+    GanttBoardData:
+      type: object
+      additionalProperties: false
+      required: [title, note, tasks]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        note: { type: string, maxLength: 500 }
+        tasks:
+          type: array
+          maxItems: 100
+          description: Unique IDs, acyclic dependencies, at most 180 days including both endpoints
+          items: { $ref: '#/components/schemas/GanttTask' }
+    GanttBoard:
+      type: object
+      additionalProperties: false
+      required: [code, data, canManage, archived, revision, expiresAt]
+      properties:
+        code: { type: string }
+        data: { $ref: '#/components/schemas/GanttBoardData' }
+        canManage: { type: boolean }
+        archived: { type: boolean }
+        revision: { type: integer, minimum: 1 }
+        expiresAt: { type: string, format: date-time }
+    GanttPassphrase: { type: string, minLength: 8, maxLength: 64, writeOnly: true }
+    CreateGanttBoardRequest:
+      type: object
+      additionalProperties: false
+      required: [data, passphrase]
+      properties:
+        data: { $ref: '#/components/schemas/GanttBoardData' }
+        passphrase: { $ref: '#/components/schemas/GanttPassphrase' }
+    CreateGanttBoardResponse:
+      type: object
+      additionalProperties: false
+      required: [board, manageToken]
+      properties:
+        board: { $ref: '#/components/schemas/GanttBoard' }
+        manageToken: { type: string }
+    UnlockGanttBoardRequest:
+      type: object
+      additionalProperties: false
+      required: [passphrase]
+      properties:
+        passphrase: { $ref: '#/components/schemas/GanttPassphrase' }
+    UpdateGanttBoardRequest:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        data: { $ref: '#/components/schemas/GanttBoardData' }
+        passphrase: { $ref: '#/components/schemas/GanttPassphrase' }
+        archived: { type: boolean, const: true }
+      oneOf:
+        - required: [data]
+        - required: [passphrase]
+        - required: [archived]
     HealthResponse:
       type: object
       additionalProperties: false

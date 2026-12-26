@@ -42,6 +42,22 @@ type DrawRound struct {
 	CreatedAt          string
 }
 
+type GanttBoard struct {
+	Code            string
+	DataJson        string
+	ManageTokenHash string
+	PassphraseHash  string
+	Revision        int64
+	Archived        int64
+	ExpiresAt       int64
+}
+
+type GanttSession struct {
+	TokenHash string
+	Code      string
+	ExpiresAt int64
+}
+
 type ScheduleAvailability struct {
 	ParticipantID int64
 	DateKey       string

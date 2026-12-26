@@ -9,8 +9,18 @@
 _Avoid_: Micro-app, plugin service, sub-site
 
 **Capability Token**:
-创建 **Draw Room** 或 **Schedule Poll** 时生成的一次性高熵管理凭证，持有者可执行编辑、开奖、锁定或归档等管理操作，替代传统账号登录。
+创建 **Draw Room**、**Schedule Poll** 或 **Gantt Board** 时签发的高熵管理凭证，持有者可执行该工具的管理操作。
 _Avoid_: Password, session, JWT, admin key
+
+## 项目进度
+
+**Gantt Board**:
+一份包含任务、负责人、依赖与交付物的项目排期。线上看板由发起人维护，成员解锁后可查看。
+_Avoid_: Draw Room, 项目账号
+
+**查看口令**:
+团队共享的单个 **Gantt Board** 的只读访问凭证。管理权限由 **Capability Token** 单独授予。
+_Avoid_: 管理密码, 登录密码
 
 ## 团队抽签
 
