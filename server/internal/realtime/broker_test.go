@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -46,6 +47,28 @@ func TestBrokerPubSubPresenceAndNonBlocking(t *testing.T) {
 	unsub1()
 	if b.OnlineCount(topic) != 0 {
 		t.Fatalf("expected online count 0 after unsub1, got %d", b.OnlineCount(topic))
+	}
+}
+
+func TestPublishDuringDisconnect(t *testing.T) {
+	b := NewBroker()
+	const topic = "gantt:test"
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range 32 {
+		ch, _, unsubscribe := b.Subscribe(topic)
+		wg.Go(func() {
+			<-start
+			b.Publish(topic, "board_updated", struct{}{})
+			unsubscribe()
+			for range ch {
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if b.OnlineCount(topic) != 0 {
+		t.Fatal("disconnected viewers still counted")
 	}
 }
 

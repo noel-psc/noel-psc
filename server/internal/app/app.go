@@ -12,6 +12,7 @@ import (
 
 	"github.com/noel-psc/noel-psc/server/internal/config"
 	"github.com/noel-psc/noel-psc/server/internal/draw"
+	"github.com/noel-psc/noel-psc/server/internal/gantt"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/realtime"
 	"github.com/noel-psc/noel-psc/server/internal/schedule"
@@ -24,6 +25,7 @@ type App struct {
 	logger      *slog.Logger
 	drawSvc     *draw.Service
 	scheduleSvc *schedule.Service
+	ganttSvc    *gantt.Service
 	handler     http.Handler
 }
 
@@ -40,6 +42,7 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 
 	drawSvc := draw.NewService(sqlDB)
 	scheduleSvc := schedule.NewService(sqlDB)
+	ganttSvc := gantt.NewService(sqlDB)
 	broker := realtime.NewBroker()
 
 	a := &App{
@@ -47,12 +50,14 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 		logger:      logger,
 		drawSvc:     drawSvc,
 		scheduleSvc: scheduleSvc,
+		ganttSvc:    ganttSvc,
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
 	draw.NewHandler(drawSvc, broker).RegisterRoutes(mux)
 	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
+	gantt.NewHandler(ganttSvc, broker, cfg.TrustedProxies).RegisterRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	})
@@ -74,7 +79,7 @@ func (a *App) Handler() http.Handler {
 	return a.handler
 }
 
-// RunCleanupOnce deletes expired Draw Rooms and Schedule Polls.
+// RunCleanupOnce deletes expired tool data and viewing sessions.
 func (a *App) RunCleanupOnce(ctx context.Context) error {
 	drawDeleted, err := a.drawSvc.DeleteExpired(ctx)
 	if err != nil {
@@ -84,16 +89,22 @@ func (a *App) RunCleanupOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if drawDeleted > 0 || scheduleDeleted > 0 {
+	ganttDeleted, sessionsDeleted, err := a.ganttSvc.DeleteExpired(ctx)
+	if err != nil {
+		return err
+	}
+	if drawDeleted > 0 || scheduleDeleted > 0 || ganttDeleted > 0 || sessionsDeleted > 0 {
 		a.logger.Info("ttl_cleanup_completed",
 			"draw_rooms_deleted", drawDeleted,
 			"schedule_polls_deleted", scheduleDeleted,
+			"gantt_boards_deleted", ganttDeleted,
+			"gantt_sessions_deleted", sessionsDeleted,
 		)
 	}
 	return nil
 }
 
-// StartCleanupLoop periodically removes expired rooms/polls until ctx is cancelled.
+// StartCleanupLoop periodically removes expired data until ctx is cancelled.
 func (a *App) StartCleanupLoop(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Hour
@@ -132,6 +143,9 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/api/v1/gantt/") {
+			w.Header().Set("Cache-Control", "no-store, no-transform")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -83,15 +83,11 @@ func (b *Broker) Publish(topic, eventType string, payload any) {
 	}
 	ev := Event{Type: eventType, Data: raw}
 
+	// Hold the read lock through each nonblocking send. Unsubscribe must
+	// remove the channel under the write lock before it can close it.
 	b.mu.RLock()
-	subs := b.topics[topic]
-	targets := make([]chan Event, 0, len(subs))
-	for ch := range subs {
-		targets = append(targets, ch)
-	}
-	b.mu.RUnlock()
-
-	for _, ch := range targets {
+	defer b.mu.RUnlock()
+	for ch := range b.topics[topic] {
 		select {
 		case ch <- ev:
 		default:
@@ -104,25 +100,51 @@ func (b *Broker) publishPresence(topic string, count int) {
 	b.Publish(topic, "presence", map[string]int{"onlineCount": count})
 }
 
+// Stream handles SSE framing and flushing. Private topics control the
+// subscription lifetime themselves so they can enforce session revocation.
+type Stream struct {
+	w  http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func NewStream(w http.ResponseWriter) *Stream {
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-cache, no-transform")
+	}
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	return &Stream{w: w, rc: http.NewResponseController(w)}
+}
+
+func (s *Stream) Send(ev Event) error {
+	_ = s.rc.SetWriteDeadline(time.Time{})
+	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", ev.Type, ev.Data); err != nil {
+		return err
+	}
+	return s.rc.Flush()
+}
+
+func (s *Stream) Ping() error {
+	_ = s.rc.SetWriteDeadline(time.Time{})
+	if _, err := fmt.Fprint(s.w, ": ping\n\n"); err != nil {
+		return err
+	}
+	return s.rc.Flush()
+}
+
 // ServeSSE upgrades the HTTP response to an SSE stream with heartbeats until client disconnect.
 func ServeSSE(w http.ResponseWriter, r *http.Request, broker *Broker, topic string, heartbeat time.Duration) {
 	if heartbeat <= 0 {
 		heartbeat = 25 * time.Second
 	}
 
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
-
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache, no-transform")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-
+	stream := NewStream(w)
 	ch, initialCount, unsubscribe := broker.Subscribe(topic)
 	defer unsubscribe()
 
 	initialPayload, _ := json.Marshal(map[string]int{"onlineCount": initialCount})
-	if err := writeSSEFrame(w, rc, "presence", initialPayload); err != nil {
+	if err := stream.Send(Event{Type: "presence", Data: initialPayload}); err != nil {
 		return
 	}
 
@@ -138,25 +160,13 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, broker *Broker, topic stri
 			if !ok {
 				return
 			}
-			if err := writeSSEFrame(w, rc, ev.Type, ev.Data); err != nil {
+			if err := stream.Send(ev); err != nil {
 				return
 			}
 		case <-ticker.C:
-			_ = rc.SetWriteDeadline(time.Time{})
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
-				return
-			}
-			if err := rc.Flush(); err != nil {
+			if err := stream.Ping(); err != nil {
 				return
 			}
 		}
 	}
-}
-
-func writeSSEFrame(w http.ResponseWriter, rc *http.ResponseController, eventType string, data []byte) error {
-	_ = rc.SetWriteDeadline(time.Time{})
-	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, data); err != nil {
-		return err
-	}
-	return rc.Flush()
 }
