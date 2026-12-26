@@ -145,7 +145,7 @@ test.describe("noel-psc end-to-end", () => {
     page,
   }) => {
     await page.goto("/tools/gantt");
-    await expect(page.getByRole("heading", { name: /春季产品迭代排期/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "项目排期示例" })).toBeVisible();
 
     const imported = JSON.stringify({
       title: "端到端验收排期",
@@ -189,16 +189,16 @@ test.describe("noel-psc end-to-end", () => {
 
     await page.getByRole("button", { name: "导入 JSON" }).click();
     await page.getByLabel("排期 JSON 内容").fill(imported);
-    await page.getByRole("button", { name: "确认导入" }).click();
+    await page.getByRole("button", { name: "导入", exact: true }).click();
 
     await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
     await expect(page.getByText("方案对齐")).toBeVisible();
 
-    // Filter by owner
+    // Filter by owner (exact match only)
     await page.getByRole("group", { name: "按负责人筛选" }).getByRole("button", { name: "测试乙" }).click();
     await expect(page.getByText("原型评审")).toBeVisible();
-    await expect(page.getByText("全员彩排")).toBeVisible();
     await expect(page.getByText("方案对齐")).toHaveCount(0);
+    await expect(page.getByText("全员彩排")).toHaveCount(0);
 
     // Cycle T2 status pending -> in_progress
     await page.getByRole("button", { name: /切换 T2 状态/ }).click();

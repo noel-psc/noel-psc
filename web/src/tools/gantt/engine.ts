@@ -25,7 +25,6 @@ export interface TimelineDay {
   weekdayLabel: string;
   isWeekend: boolean;
   isToday: boolean;
-  isMonthStart: boolean;
 }
 
 export interface TimelineRange {
@@ -144,8 +143,8 @@ export function validateBoardData(board: GanttBoardData): string | null {
 
   for (let i = 0; i < board.tasks.length; i += 1) {
     const item = board.tasks[i];
-    const label = item.id.trim() || `第 ${i + 1} 条任务`;
     const id = item.id.trim();
+    const label = id || `第 ${i + 1} 条任务`;
 
     if (!id) return `第 ${i + 1} 条任务缺少 id`;
     if (id.length > MAX_TASK_ID_LEN) {
@@ -329,46 +328,6 @@ export function parseBoardJson(raw: string): ParseBoardResult {
   return { ok: true, data };
 }
 
-export type MergeBoardResult =
-  | { ok: true; data: GanttBoardData; added: number; updated: number }
-  | { ok: false; error: string };
-
-export function mergeBoardTasks(
-  current: GanttBoardData,
-  incoming: GanttBoardData,
-): MergeBoardResult {
-  const nextTasks = current.tasks.map((t) => ({ ...t, dependsOn: [...t.dependsOn] }));
-  const indexById = new Map<string, number>();
-  nextTasks.forEach((t, idx) => indexById.set(t.id, idx));
-
-  let added = 0;
-  let updated = 0;
-  for (const item of incoming.tasks) {
-    const existingIdx = indexById.get(item.id);
-    if (existingIdx !== undefined) {
-      nextTasks[existingIdx] = { ...item, dependsOn: [...item.dependsOn] };
-      updated += 1;
-    } else {
-      indexById.set(item.id, nextTasks.length);
-      nextTasks.push({ ...item, dependsOn: [...item.dependsOn] });
-      added += 1;
-    }
-  }
-
-  const merged: GanttBoardData = {
-    title: incoming.title.trim() || current.title,
-    note: incoming.note || current.note,
-    tasks: nextTasks,
-  };
-
-  const validationError = validateBoardData(merged);
-  if (validationError) {
-    return { ok: false, error: validationError };
-  }
-
-  return { ok: true, data: merged, added, updated };
-}
-
 export function extractOwnerNames(ownerText: string): string[] {
   const cleaned = ownerText.trim();
   if (!cleaned) return [];
@@ -396,18 +355,9 @@ export function collectBoardOwners(tasks: GanttTask[]): string[] {
   return result;
 }
 
-export function matchesOwnerFilter(
-  task: GanttTask,
-  selectedOwner: string,
-  includeAllTeam: boolean,
-): boolean {
+export function matchesOwnerFilter(task: GanttTask, selectedOwner: string): boolean {
   if (!selectedOwner) return true;
-  const names = extractOwnerNames(task.owner);
-  if (names.includes(selectedOwner)) return true;
-  if (selectedOwner !== "全员" && includeAllTeam && names.includes("全员")) {
-    return true;
-  }
-  return false;
+  return extractOwnerNames(task.owner).includes(selectedOwner);
 }
 
 export function computeTimelineRange(
@@ -446,7 +396,6 @@ export function computeTimelineRange(
       weekdayLabel: WEEKDAY_LABELS[dayOfWeek],
       isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
       isToday,
-      isMonthStart: i === 0 || dayNum === 1,
     });
   }
 
@@ -470,10 +419,7 @@ export function nextTaskId(tasks: GanttTask[]): string {
   return `T${candidateNum}`;
 }
 
-export function formatProgressBroadcast(
-  board: GanttBoardData,
-  groupBy: "status" | "owner",
-): string {
+export function formatProgressBroadcast(board: GanttBoardData): string {
   const total = board.tasks.length;
   const doneCount = board.tasks.filter((t) => t.status === "done").length;
   const lines: string[] = [
@@ -484,51 +430,24 @@ export function formatProgressBroadcast(
   }
   lines.push("");
 
-  if (groupBy === "status") {
-    const displayOrder: GanttTaskStatus[] = [
-      "blocked",
-      "in_progress",
-      "pending",
-      "done",
-    ];
-    for (const status of displayOrder) {
-      const group = board.tasks.filter((t) => t.status === status);
-      if (group.length === 0) continue;
-      lines.push(`## ${STATUS_LABEL[status]}（${group.length}）`);
-      for (const t of group) {
-        const mark = t.milestone ? " ✦里程碑" : "";
-        const ownerPart = t.owner ? ` | ${t.owner}` : "";
-        lines.push(
-          `- [${t.id}] ${t.task}（${formatShortDate(t.start)}–${formatShortDate(t.end)}${ownerPart}）${mark}`,
-        );
-      }
-      lines.push("");
+  const displayOrder: GanttTaskStatus[] = [
+    "blocked",
+    "in_progress",
+    "pending",
+    "done",
+  ];
+  for (const status of displayOrder) {
+    const group = board.tasks.filter((t) => t.status === status);
+    if (group.length === 0) continue;
+    lines.push(`## ${STATUS_LABEL[status]}（${group.length}）`);
+    for (const t of group) {
+      const mark = t.milestone ? " ✦里程碑" : "";
+      const ownerPart = t.owner ? ` | ${t.owner}` : "";
+      lines.push(
+        `- [${t.id}] ${t.task}（${formatShortDate(t.start)}–${formatShortDate(t.end)}${ownerPart}）${mark}`,
+      );
     }
-  } else {
-    const owners = collectBoardOwners(board.tasks);
-    const hasUnassigned = board.tasks.some((t) => extractOwnerNames(t.owner).length === 0);
-    for (const owner of owners) {
-      const group = board.tasks.filter((t) => extractOwnerNames(t.owner).includes(owner));
-      if (group.length === 0) continue;
-      lines.push(`## ${owner}（${group.length}）`);
-      for (const t of group) {
-        const mark = t.milestone ? " ✦里程碑" : "";
-        lines.push(
-          `- [${t.id}][${STATUS_LABEL[t.status]}] ${t.task}（${formatShortDate(t.start)}–${formatShortDate(t.end)}）${mark}`,
-        );
-      }
-      lines.push("");
-    }
-    if (hasUnassigned) {
-      const group = board.tasks.filter((t) => extractOwnerNames(t.owner).length === 0);
-      lines.push(`## 未分配（${group.length}）`);
-      for (const t of group) {
-        lines.push(
-          `- [${t.id}][${STATUS_LABEL[t.status]}] ${t.task}（${formatShortDate(t.start)}–${formatShortDate(t.end)}）`,
-        );
-      }
-      lines.push("");
-    }
+    lines.push("");
   }
 
   return lines.join("\n").trim();
@@ -537,85 +456,52 @@ export function formatProgressBroadcast(
 export function createDemoBoard(anchorDateKey: string = getTodayDateKey()): GanttBoardData {
   const day = (offset: number) => shiftDateKey(anchorDateKey, offset);
   return {
-    title: "春季产品迭代排期（示例）",
-    note: "当前为浏览器本地示例数据；点击「导入 JSON」可覆盖或合并自己的排期。",
+    title: "项目排期示例",
+    note: "",
     tasks: [
       {
         id: "T1",
-        task: "需求边界确认与分工同步",
+        task: "方案确认与分工",
         owner: "成员A",
         start: day(-2),
         end: day(-1),
         status: "done",
         milestone: false,
         dependsOn: [],
-        deliverable: "范围清单与排期基线",
+        deliverable: "范围清单",
       },
       {
         id: "T2",
-        task: "调研提纲与问卷初稿评审",
-        owner: "成员B、成员C",
-        start: day(-1),
-        end: day(1),
-        status: "in_progress",
-        milestone: true,
-        dependsOn: ["T1"],
-        deliverable: "精简版调研问卷定稿",
-      },
-      {
-        id: "T3",
-        task: "核心模块接口联调与部署准备",
-        owner: "成员A（主改）、成员D（运维）",
+        task: "接口联调",
+        owner: "成员A、成员B",
         start: day(0),
         end: day(2),
         status: "in_progress",
         milestone: false,
         dependsOn: ["T1"],
-        deliverable: "测试环境可访问版本",
+        deliverable: "测试环境版本",
       },
       {
-        id: "T4",
-        task: "外部物料授权与版权素材核对",
+        id: "T3",
+        task: "素材授权确认",
         owner: "成员C",
         start: day(1),
         end: day(2),
         status: "blocked",
         milestone: false,
         dependsOn: ["T1"],
-        deliverable: "授权确认记录（待回复）",
+        deliverable: "授权记录",
       },
       {
-        id: "T5",
-        task: "样本回收与基础数据清洗",
+        id: "T4",
+        task: "演练定稿",
         owner: "全员",
-        start: day(2),
-        end: day(4),
-        status: "pending",
-        milestone: false,
-        dependsOn: ["T2"],
-        deliverable: "原始回收数据与清洗表",
-      },
-      {
-        id: "T6",
-        task: "演示文稿合稿与数据图表嵌入",
-        owner: "成员B、成员A",
-        start: day(4),
-        end: day(6),
-        status: "pending",
-        milestone: false,
-        dependsOn: ["T3", "T5"],
-        deliverable: "演示文稿与讲稿初版",
-      },
-      {
-        id: "T7",
-        task: "模拟演练、计时彩排与终版封板",
-        owner: "全员",
-        start: day(7),
-        end: day(7),
+        start: day(3),
+        end: day(3),
         status: "pending",
         milestone: true,
-        dependsOn: ["T4", "T6"],
-        deliverable: "最终演练版材料包",
+        dependsOn: ["T2", "T3"],
+        deliverable: "最终材料包",
       },
     ],
   };

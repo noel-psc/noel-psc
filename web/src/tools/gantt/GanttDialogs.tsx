@@ -4,7 +4,6 @@ import {
   getTodayDateKey,
   MAX_DELIVERABLE_LEN,
   MAX_OWNER_LEN,
-  MAX_TASK_ID_LEN,
   MAX_TITLE_LEN,
   nextTaskId,
   parseBoardJson,
@@ -34,7 +33,6 @@ export function TaskEditorDrawer({
   const isEditing = editingTask !== null;
   const defaultDate = getTodayDateKey();
 
-  const [id, setId] = useState(() => editingTask?.id ?? nextTaskId(board.tasks));
   const [task, setTask] = useState(() => editingTask?.task ?? "");
   const [owner, setOwner] = useState(() => editingTask?.owner ?? "");
   const [start, setStart] = useState(() => editingTask?.start ?? defaultDate);
@@ -69,31 +67,21 @@ export function TaskEditorDrawer({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const taskId = editingTask ? editingTask.id : nextTaskId(board.tasks);
     const candidate: GanttTask = {
-      id: id.trim(),
+      id: taskId,
       task: task.trim(),
       owner: owner.trim(),
       start: start.trim(),
       end: end.trim(),
       status,
       milestone,
-      dependsOn: dependsOn.filter((d) => d !== id.trim()),
+      dependsOn: dependsOn.filter((d) => d !== taskId),
       deliverable: deliverable.trim(),
     };
 
     const nextTasks = isEditing
-      ? board.tasks.map((item) => {
-          if (item.id === editingTask.id) return candidate;
-          if (editingTask.id !== candidate.id) {
-            return {
-              ...item,
-              dependsOn: item.dependsOn.map((d) =>
-                d === editingTask.id ? candidate.id : d,
-              ),
-            };
-          }
-          return item;
-        })
+      ? board.tasks.map((item) => (item.id === editingTask.id ? candidate : item))
       : [...board.tasks, candidate];
 
     const validationError = validateBoardData({ ...board, tasks: nextTasks });
@@ -116,12 +104,10 @@ export function TaskEditorDrawer({
         onClick={onClose}
         aria-hidden="true"
       />
-      <div
-        className="relative flex h-full w-full max-w-md flex-col border-l border-[var(--border-subtle)] bg-[var(--surface-low)] shadow-2xl"
-      >
+      <div className="relative flex h-full w-full max-w-md flex-col border-l border-[var(--border-subtle)] bg-[var(--surface-low)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <h2 id="task-editor-title" className="text-base font-bold text-[var(--ink)]">
-            {isEditing ? `编辑任务 ${editingTask.id}` : "新建任务"}
+            {isEditing ? `编辑 ${editingTask.id}` : "新建任务"}
           </h2>
           <button
             type="button"
@@ -148,19 +134,30 @@ export function TaskEditorDrawer({
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-3">
+          <label className="block space-y-1 text-xs font-medium text-[var(--ink-muted)]">
+            <span>任务标题</span>
+            <input
+              type="text"
+              value={task}
+              onChange={(e) => setTask(e.target.value)}
+              maxLength={MAX_TITLE_LEN}
+              required
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-              <span>编号</span>
+              <span>负责人</span>
               <input
                 type="text"
-                value={id}
-                onChange={(e) => setId(e.target.value)}
-                maxLength={MAX_TASK_ID_LEN}
-                required
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 font-mono text-sm text-[var(--ink)]"
+                value={owner}
+                onChange={(e) => setOwner(e.target.value)}
+                maxLength={MAX_OWNER_LEN}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
               />
             </label>
-            <label className="col-span-2 space-y-1 text-xs font-medium text-[var(--ink-muted)]">
+            <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
               <span>状态</span>
               <select
                 value={status}
@@ -175,31 +172,6 @@ export function TaskEditorDrawer({
               </select>
             </label>
           </div>
-
-          <label className="block space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-            <span>任务标题</span>
-            <input
-              type="text"
-              value={task}
-              onChange={(e) => setTask(e.target.value)}
-              maxLength={MAX_TITLE_LEN}
-              placeholder="例如：问卷初稿设计并评审"
-              required
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
-            />
-          </label>
-
-          <label className="block space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-            <span>负责人（多人用顿号或逗号分隔）</span>
-            <input
-              type="text"
-              value={owner}
-              onChange={(e) => setOwner(e.target.value)}
-              maxLength={MAX_OWNER_LEN}
-              placeholder="例如：成员A（主改）、成员B"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
-            />
-          </label>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
@@ -231,16 +203,13 @@ export function TaskEditorDrawer({
               onChange={(e) => setMilestone(e.target.checked)}
               className="h-4 w-4 accent-[var(--gold)]"
             />
-            <span>设为关键里程碑</span>
-            <span aria-hidden="true" style={{ color: "var(--gold)" }}>
-              ✦
-            </span>
+            <span>设为里程碑</span>
           </label>
 
           {otherTasks.length > 0 && (
             <div className="space-y-2">
               <span className="block text-xs font-medium text-[var(--ink-muted)]">
-                前置依赖（可多选）
+                前置依赖
               </span>
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5">
                 {otherTasks.map((opt) => {
@@ -276,7 +245,6 @@ export function TaskEditorDrawer({
               onChange={(e) => setDeliverable(e.target.value)}
               maxLength={MAX_DELIVERABLE_LEN}
               rows={3}
-              placeholder="简要说明验收物或关键风险"
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
             />
           </label>
@@ -328,12 +296,11 @@ export function TaskEditorDrawer({
 
 interface JsonImportModalProps {
   onClose: () => void;
-  onImport: (data: GanttBoardData, mode: "replace" | "merge") => string | null;
+  onImport: (data: GanttBoardData) => void;
 }
 
 export function JsonImportModal({ onClose, onImport }: JsonImportModalProps) {
   const [rawText, setRawText] = useState("");
-  const [mode, setMode] = useState<"replace" | "merge">("replace");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -364,10 +331,7 @@ export function JsonImportModal({ onClose, onImport }: JsonImportModalProps) {
       setError(parsed.error);
       return;
     }
-    const importError = onImport(parsed.data, mode);
-    if (importError) {
-      setError(importError);
-    }
+    onImport(parsed.data);
   };
 
   return (
@@ -385,7 +349,7 @@ export function JsonImportModal({ onClose, onImport }: JsonImportModalProps) {
       <div className="relative w-full max-w-xl rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-low)] p-5 shadow-2xl sm:p-6">
         <div className="flex items-center justify-between gap-4">
           <h2 id="json-import-title" className="text-base font-bold text-[var(--ink)]">
-            导入 JSON 排期
+            导入 JSON
           </h2>
           <button
             type="button"
@@ -398,40 +362,7 @@ export function JsonImportModal({ onClose, onImport }: JsonImportModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="radiogroup"
-              aria-label="导入方式"
-              className="inline-flex rounded-full bg-[var(--surface-high)] p-1"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={mode === "replace"}
-                onClick={() => setMode("replace")}
-                className="rounded-full px-3 py-1 text-xs font-semibold"
-                style={{
-                  backgroundColor: mode === "replace" ? "var(--primary-soft)" : "transparent",
-                  color: mode === "replace" ? "var(--primary)" : "var(--ink-muted)",
-                }}
-              >
-                覆盖当前看板
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={mode === "merge"}
-                onClick={() => setMode("merge")}
-                className="rounded-full px-3 py-1 text-xs font-semibold"
-                style={{
-                  backgroundColor: mode === "merge" ? "var(--primary-soft)" : "transparent",
-                  color: mode === "merge" ? "var(--primary)" : "var(--ink-muted)",
-                }}
-              >
-                按 ID 合并任务
-              </button>
-            </div>
-
+          <div className="flex justify-end">
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-high)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]">
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               <span>选择 .json 文件</span>
@@ -487,7 +418,7 @@ export function JsonImportModal({ onClose, onImport }: JsonImportModalProps) {
                 color: "var(--primary-ink)",
               }}
             >
-              确认导入
+              导入
             </button>
           </div>
         </form>

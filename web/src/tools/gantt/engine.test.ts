@@ -8,7 +8,6 @@ import {
   formatProgressBroadcast,
   isValidDateKey,
   matchesOwnerFilter,
-  mergeBoardTasks,
   nextTaskId,
   parseBoardJson,
   shiftDateKey,
@@ -148,43 +147,10 @@ describe("gantt engine validation & parsing", () => {
     };
     expect(validateBoardData(tooLong)).toContain("180");
   });
-
-  it("merges incoming tasks by id and validates whole board", () => {
-    const base = createDemoBoard("2026-12-26");
-    const incoming: GanttBoardData = {
-      title: "更新标题",
-      note: "",
-      tasks: [
-        {
-          ...base.tasks[0],
-          task: "已修订的任务一",
-          status: "in_progress",
-        },
-        {
-          id: "T99",
-          task: "新增收尾任务",
-          owner: "成员E",
-          start: "2027-01-03",
-          end: "2027-01-04",
-          status: "pending",
-          milestone: false,
-          dependsOn: ["T7"],
-          deliverable: "归档清单",
-        },
-      ],
-    };
-    const merged = mergeBoardTasks(base, incoming);
-    expect(merged.ok).toBe(true);
-    if (!merged.ok) return;
-    expect(merged.updated).toBe(1);
-    expect(merged.added).toBe(1);
-    expect(merged.data.tasks[0].task).toBe("已修订的任务一");
-    expect(merged.data.tasks.find((t) => t.id === "T99")?.owner).toBe("成员E");
-  });
 });
 
 describe("gantt engine owners, timeline & broadcast", () => {
-  it("extracts owner names stripping parenthetical roles and filters cleanly", () => {
+  it("extracts owner names stripping parenthetical roles and filters directly", () => {
     expect(extractOwnerNames("成员A（主改）、成员B, 成员C（运维）/成员A")).toEqual([
       "成员A",
       "成员B",
@@ -195,31 +161,27 @@ describe("gantt engine owners, timeline & broadcast", () => {
     const owners = collectBoardOwners(board.tasks);
     expect(owners[owners.length - 1]).toBe("全员");
 
-    const allTeamTask = board.tasks.find((t) => t.owner === "全员")!;
-    expect(matchesOwnerFilter(allTeamTask, "成员A", true)).toBe(true);
-    expect(matchesOwnerFilter(allTeamTask, "成员A", false)).toBe(false);
-    expect(matchesOwnerFilter(board.tasks[2], "成员A", false)).toBe(true);
+    expect(matchesOwnerFilter(board.tasks[1], "成员A")).toBe(true);
+    expect(matchesOwnerFilter(board.tasks[1], "成员C")).toBe(false);
+    expect(matchesOwnerFilter(board.tasks[3], "成员A")).toBe(false);
+    expect(matchesOwnerFilter(board.tasks[3], "全员")).toBe(true);
   });
 
   it("computes timeline range and today index", () => {
     const board = createDemoBoard("2026-12-26");
     const range = computeTimelineRange(board.tasks, "2026-12-26");
     expect(range.startDate).toBe("2026-12-24");
-    expect(range.endDate).toBe("2027-01-02");
+    expect(range.endDate).toBe("2026-12-29");
     expect(range.todayIndex).toBe(2);
     expect(range.days[range.todayIndex].isToday).toBe(true);
-    expect(nextTaskId(board.tasks)).toBe("T8");
+    expect(nextTaskId(board.tasks)).toBe("T5");
   });
 
-  it("formats status and owner broadcast summaries", () => {
+  it("formats status-grouped broadcast summary", () => {
     const board = createDemoBoard("2026-12-26");
-    const byStatus = formatProgressBroadcast(board, "status");
-    expect(byStatus).toContain("已完成 1/7");
-    expect(byStatus).toContain("## 阻塞（1）");
-    expect(byStatus).toContain("✦里程碑");
-
-    const byOwner = formatProgressBroadcast(board, "owner");
-    expect(byOwner).toContain("## 成员A（");
-    expect(byOwner).toContain("## 全员（");
+    const summary = formatProgressBroadcast(board);
+    expect(summary).toContain("已完成 1/4");
+    expect(summary).toContain("## 阻塞（1）");
+    expect(summary).toContain("✦里程碑");
   });
 });
