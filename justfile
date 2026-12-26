@@ -21,10 +21,7 @@ build:
 
 # 编译真实单二进制并运行 Playwright 端到端测试（含多浏览器实时联机）
 test-e2e: build
-  rm -rf /tmp/noel-psc-e2e-data && mkdir -p /tmp/noel-psc-e2e-data
-  cp bin/noel-psc /tmp/noel-psc-e2e
   cd web && pnpm run test:e2e
-  rm -rf /tmp/noel-psc-e2e /tmp/noel-psc-e2e-data
 
 # 本地启动后端开发服务
 dev-server:

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/store"
 )
@@ -55,28 +56,29 @@ func newError(status int, code, message string) error {
 
 // CreatePollRequest matches OpenAPI CreateSchedulePollRequest.
 type CreatePollRequest struct {
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	DateMode    string   `json:"dateMode"`
-	Dates       []string `json:"dates"`
-	StartMinute int      `json:"startMinute"`
-	EndMinute   int      `json:"endMinute"`
-	SlotMinutes int      `json:"slotMinutes"`
-	Timezone    string   `json:"timezone"`
+	Access      *access.Options `json:"access"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	DateMode    string          `json:"dateMode"`
+	Dates       []string        `json:"dates"`
+	StartMinute int             `json:"startMinute"`
+	EndMinute   int             `json:"endMinute"`
+	SlotMinutes int             `json:"slotMinutes"`
+	Timezone    string          `json:"timezone"`
 }
 
 // CreatePollResponse matches OpenAPI CreateSchedulePollResponse.
 type CreatePollResponse struct {
 	Poll        Poll   `json:"poll"`
-	ManageToken string `json:"manageToken"`
+	ManageToken string `json:"manageToken,omitempty"`
 }
 
 // UpdatePollRequest matches OpenAPI UpdateSchedulePollRequest.
 type UpdatePollRequest struct {
-	Title         *string                                `json:"title"`
-	Description   *string                                `json:"description"`
+	Title         *string                               `json:"title"`
+	Description   *string                               `json:"description"`
 	FinalizedSlot httpx.OptionalNullable[FinalizedSlot] `json:"finalizedSlot"`
-	Archived      *bool                                  `json:"archived"`
+	Archived      *bool                                 `json:"archived"`
 }
 
 // AvailabilityEntry matches OpenAPI AvailabilityEntry.
@@ -206,7 +208,7 @@ func (s *Service) CreatePoll(ctx context.Context, req CreatePollRequest) (Create
 		return CreatePollResponse{}, newError(http.StatusBadRequest, "INVALID_TIMEZONE", "无效的 IANA 时区标识")
 	}
 
-	manageToken, err := httpx.GenerateToken()
+	creation, err := access.Prepare("schedule", req.Access)
 	if err != nil {
 		return CreatePollResponse{}, err
 	}
@@ -224,26 +226,34 @@ func (s *Service) CreatePoll(ctx context.Context, req CreatePollRequest) (Create
 	nowStr := now.Format(time.RFC3339)
 	expStr := now.Add(ActiveTTL).Format(time.RFC3339)
 
-	q := store.New(s.db)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CreatePollResponse{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := store.New(tx)
 	row, err := q.CreateSchedulePoll(ctx, store.CreateSchedulePollParams{
-		Code:            code,
-		Title:           title,
-		Description:     desc,
-		ManageTokenHash: httpx.HashToken(manageToken),
-		DateMode:        req.DateMode,
-		DatesJson:       string(datesBytes),
-		StartMinute:     int64(req.StartMinute),
-		EndMinute:       int64(req.EndMinute),
-		SlotMinutes:     int64(req.SlotMinutes),
-		Timezone:        tz,
-		FinalizedJson:   sql.NullString{},
-		Archived:        0,
-		CreatedAt:       nowStr,
-		UpdatedAt:       nowStr,
-		ExpiresAt:       expStr,
+		Code:          code,
+		Title:         title,
+		Description:   desc,
+		DateMode:      req.DateMode,
+		DatesJson:     string(datesBytes),
+		StartMinute:   int64(req.StartMinute),
+		EndMinute:     int64(req.EndMinute),
+		SlotMinutes:   int64(req.SlotMinutes),
+		Timezone:      tz,
+		FinalizedJson: sql.NullString{},
+		Archived:      0,
+		CreatedAt:     nowStr,
+		UpdatedAt:     nowStr,
+		ExpiresAt:     expStr,
 	})
 	if err != nil {
 		return CreatePollResponse{}, fmt.Errorf("create schedule poll: %w", err)
+	}
+	if err := creation.Save(ctx, q, code); err != nil {
+		return CreatePollResponse{}, err
 	}
 
 	pollDTO, err := s.assemblePoll(ctx, q, row, true, "")
@@ -251,21 +261,30 @@ func (s *Service) CreatePoll(ctx context.Context, req CreatePollRequest) (Create
 		return CreatePollResponse{}, err
 	}
 
+	if err := tx.Commit(); err != nil {
+		return CreatePollResponse{}, fmt.Errorf("commit create poll: %w", err)
+	}
 	return CreatePollResponse{
 		Poll:        pollDTO,
-		ManageToken: manageToken,
+		ManageToken: creation.ManageToken,
 	}, nil
 }
 
 // GetPoll fetches an active non-expired Schedule Poll and computes Top 3 recommended windows.
 func (s *Service) GetPoll(ctx context.Context, code, manageToken, participantToken string) (Poll, error) {
-	q := store.New(s.db)
-	row, err := s.getActivePoll(ctx, q, code)
+	// Keep the access check, participants and availability in one snapshot.
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Poll{}, err
 	}
-	canManage := httpx.VerifyToken(manageToken, row.ManageTokenHash)
-	return s.assemblePoll(ctx, q, row, canManage, participantToken)
+	defer func() { _ = tx.Rollback() }()
+
+	q := store.New(tx)
+	row, grant, err := s.getActivePoll(ctx, q, code, manageToken)
+	if err != nil {
+		return Poll{}, err
+	}
+	return s.assemblePoll(ctx, q, row, grant.CanManage, participantToken)
 }
 
 // UpsertResponse records or updates a participant's availability while protecting existing nicknames.
@@ -283,7 +302,7 @@ func (s *Service) UpsertResponse(ctx context.Context, code, participantToken, ma
 	defer func() { _ = tx.Rollback() }()
 
 	q := store.New(tx)
-	pollRow, err := s.getActivePoll(ctx, q, code)
+	pollRow, grant, err := s.getActivePoll(ctx, q, code, manageToken)
 	if err != nil {
 		return UpsertResponseResult{}, err
 	}
@@ -298,11 +317,6 @@ func (s *Service) UpsertResponse(ctx context.Context, code, participantToken, ma
 	validatedSlots, err := validateAvailabilitySlots(req.Slots, dates, int(pollRow.StartMinute), int(pollRow.EndMinute), int(pollRow.SlotMinutes))
 	if err != nil {
 		return UpsertResponseResult{}, err
-	}
-
-	isManager := httpx.VerifyToken(manageToken, pollRow.ManageTokenHash)
-	if manageToken != "" && !isManager {
-		return UpsertResponseResult{}, newError(http.StatusForbidden, "INVALID_MANAGE_TOKEN", "管理凭证无效")
 	}
 
 	now := s.now().UTC()
@@ -346,8 +360,7 @@ func (s *Service) UpsertResponse(ctx context.Context, code, participantToken, ma
 		return UpsertResponseResult{}, fmt.Errorf("lookup participant: %w", err)
 
 	default:
-		isSelf := httpx.VerifyToken(participantToken, existing.TokenHash)
-		if !isSelf && !isManager {
+		if !grant.CanManage && !httpx.VerifyToken(participantToken, existing.TokenHash) {
 			return UpsertResponseResult{}, newError(http.StatusConflict, "PARTICIPANT_NAME_TAKEN", "该昵称已被占用，请更换昵称或使用原设备修改")
 		}
 		participantRow, err = q.UpdateScheduleParticipantUpdatedAt(ctx, store.UpdateScheduleParticipantUpdatedAtParams{
@@ -394,7 +407,7 @@ func (s *Service) UpsertResponse(ctx context.Context, code, participantToken, ma
 		effectiveParticipantToken = issuedToken
 	}
 
-	pollDTO, err := s.assemblePoll(ctx, q, pollRow, isManager, effectiveParticipantToken)
+	pollDTO, err := s.assemblePoll(ctx, q, pollRow, grant.CanManage, effectiveParticipantToken)
 	if err != nil {
 		return UpsertResponseResult{}, err
 	}
@@ -419,12 +432,8 @@ func (s *Service) UpsertResponse(ctx context.Context, code, participantToken, ma
 	}, nil
 }
 
-// DeleteParticipant removes a participant when authorized by manager Capability Token or matching participant token.
+// DeleteParticipant lets a manager or the participant remove a response.
 func (s *Service) DeleteParticipant(ctx context.Context, code, manageToken, participantToken string, participantID int64) (Poll, error) {
-	if manageToken == "" && participantToken == "" {
-		return Poll{}, newError(http.StatusUnauthorized, "TOKEN_REQUIRED", "需要管理凭证或本人参与凭证")
-	}
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Poll{}, err
@@ -432,17 +441,15 @@ func (s *Service) DeleteParticipant(ctx context.Context, code, manageToken, part
 	defer func() { _ = tx.Rollback() }()
 
 	q := store.New(tx)
-	pollRow, err := s.getActivePoll(ctx, q, code)
+	pollRow, grant, err := s.getActivePoll(ctx, q, code, manageToken)
 	if err != nil {
 		return Poll{}, err
 	}
+	if !grant.CanManage && participantToken == "" {
+		return Poll{}, newError(http.StatusUnauthorized, "TOKEN_REQUIRED", "需要管理权限或本人参与凭证")
+	}
 	if pollRow.Archived == 1 {
 		return Poll{}, newError(http.StatusConflict, "POLL_ARCHIVED", "约时间活动已归档，无法移除参与者")
-	}
-
-	isManager := httpx.VerifyToken(manageToken, pollRow.ManageTokenHash)
-	if manageToken != "" && !isManager {
-		return Poll{}, newError(http.StatusForbidden, "INVALID_MANAGE_TOKEN", "管理凭证无效")
 	}
 
 	target, err := q.GetScheduleParticipantByID(ctx, store.GetScheduleParticipantByIDParams{
@@ -456,7 +463,7 @@ func (s *Service) DeleteParticipant(ctx context.Context, code, manageToken, part
 		return Poll{}, fmt.Errorf("get participant: %w", err)
 	}
 
-	if !isManager && !httpx.VerifyToken(participantToken, target.TokenHash) {
+	if !grant.CanManage && !httpx.VerifyToken(participantToken, target.TokenHash) {
 		return Poll{}, newError(http.StatusForbidden, "FORBIDDEN", "无权删除他人提交记录")
 	}
 
@@ -484,7 +491,7 @@ func (s *Service) DeleteParticipant(ctx context.Context, code, manageToken, part
 
 	pollRow.UpdatedAt = nowStr
 	pollRow.ExpiresAt = expStr
-	pollDTO, err := s.assemblePoll(ctx, q, pollRow, isManager, participantToken)
+	pollDTO, err := s.assemblePoll(ctx, q, pollRow, grant.CanManage, participantToken)
 	if err != nil {
 		return Poll{}, err
 	}
@@ -497,15 +504,16 @@ func (s *Service) DeleteParticipant(ctx context.Context, code, manageToken, part
 
 // UpdatePoll updates title, description, finalizedSlot (including clearing via null), or archive state.
 func (s *Service) UpdatePoll(ctx context.Context, code, manageToken string, req UpdatePollRequest) (Poll, error) {
-	q := store.New(s.db)
-	pollRow, err := s.requireManagedPoll(ctx, q, code, manageToken)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Poll{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
 
-	var dates []string
-	if err := json.Unmarshal([]byte(pollRow.DatesJson), &dates); err != nil {
-		return Poll{}, fmt.Errorf("decode poll dates: %w", err)
+	q := store.New(tx)
+	pollRow, err := s.requireManagedPoll(ctx, q, code, manageToken)
+	if err != nil {
+		return Poll{}, err
 	}
 
 	title := pollRow.Title
@@ -531,6 +539,10 @@ func (s *Service) UpdatePoll(ctx context.Context, code, manageToken string, req 
 		if req.FinalizedSlot.Null {
 			finalizedJSON = sql.NullString{}
 		} else {
+			var dates []string
+			if err := json.Unmarshal([]byte(pollRow.DatesJson), &dates); err != nil {
+				return Poll{}, fmt.Errorf("decode poll dates: %w", err)
+			}
 			fs := req.FinalizedSlot.Value
 			fs.Note = strings.TrimSpace(fs.Note)
 			if err := validateFinalizedSlot(fs, dates, int(pollRow.StartMinute), int(pollRow.EndMinute), int(pollRow.SlotMinutes)); err != nil {
@@ -568,7 +580,14 @@ func (s *Service) UpdatePoll(ctx context.Context, code, manageToken string, req 
 		return Poll{}, fmt.Errorf("update schedule poll: %w", err)
 	}
 
-	return s.assemblePoll(ctx, q, updated, true, "")
+	poll, err := s.assemblePoll(ctx, q, updated, true, "")
+	if err != nil {
+		return Poll{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Poll{}, fmt.Errorf("commit update poll: %w", err)
+	}
+	return poll, nil
 }
 
 // DeleteExpired removes expired Schedule Polls past their TTL.
@@ -576,35 +595,47 @@ func (s *Service) DeleteExpired(ctx context.Context) (int64, error) {
 	return store.New(s.db).DeleteExpiredSchedulePolls(ctx, s.now().UTC().Format(time.RFC3339))
 }
 
-func (s *Service) getActivePoll(ctx context.Context, q *store.Queries, code string) (store.SchedulePoll, error) {
-	if strings.TrimSpace(code) == "" {
-		return store.SchedulePoll{}, newError(http.StatusNotFound, "POLL_NOT_FOUND", "约时间活动不存在或已过期")
-	}
+func (s *Service) getActivePoll(ctx context.Context, q *store.Queries, code, manageToken string) (store.SchedulePoll, access.Grant, error) {
 	row, err := q.GetSchedulePollByCode(ctx, store.GetSchedulePollByCodeParams{
 		Code:      code,
 		ExpiresAt: s.now().UTC().Format(time.RFC3339),
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.SchedulePoll{}, newError(http.StatusNotFound, "POLL_NOT_FOUND", "约时间活动不存在或已过期")
+			return store.SchedulePoll{}, access.Grant{}, newError(http.StatusNotFound, "POLL_NOT_FOUND", "约时间活动不存在或已过期")
 		}
-		return store.SchedulePoll{}, fmt.Errorf("get schedule poll: %w", err)
+		return store.SchedulePoll{}, access.Grant{}, fmt.Errorf("get schedule poll: %w", err)
+	}
+	grant, err := access.Check(ctx, q, "schedule", row.Code, manageToken)
+	if err != nil {
+		return store.SchedulePoll{}, access.Grant{}, err
+	}
+	return row, grant, nil
+}
+
+func (s *Service) requireManagedPoll(ctx context.Context, q *store.Queries, code, manageToken string) (store.SchedulePoll, error) {
+	row, grant, err := s.getActivePoll(ctx, q, code, manageToken)
+	if err != nil {
+		return store.SchedulePoll{}, err
+	}
+	if err := grant.RequireManager(); err != nil {
+		return store.SchedulePoll{}, err
+	}
+	if row.Archived == 1 {
+		return store.SchedulePoll{}, newError(http.StatusConflict, "POLL_ARCHIVED", "约时间活动已归档，无法修改")
 	}
 	return row, nil
 }
 
-func (s *Service) requireManagedPoll(ctx context.Context, q *store.Queries, code, manageToken string) (store.SchedulePoll, error) {
-	row, err := s.getActivePoll(ctx, q, code)
-	if err != nil {
-		return store.SchedulePoll{}, err
+func decodeFinalizedSlot(raw sql.NullString) (*FinalizedSlot, error) {
+	if !raw.Valid || raw.String == "" {
+		return nil, nil
 	}
-	if manageToken == "" {
-		return store.SchedulePoll{}, newError(http.StatusUnauthorized, "MANAGE_TOKEN_REQUIRED", "需要提供管理凭证")
+	var slot FinalizedSlot
+	if err := json.Unmarshal([]byte(raw.String), &slot); err != nil {
+		return nil, fmt.Errorf("decode finalized slot: %w", err)
 	}
-	if !httpx.VerifyToken(manageToken, row.ManageTokenHash) {
-		return store.SchedulePoll{}, newError(http.StatusForbidden, "INVALID_MANAGE_TOKEN", "管理凭证无效")
-	}
-	return row, nil
+	return &slot, nil
 }
 
 func (s *Service) assemblePoll(ctx context.Context, q *store.Queries, row store.SchedulePoll, canManage bool, participantToken string) (Poll, error) {
@@ -613,13 +644,9 @@ func (s *Service) assemblePoll(ctx context.Context, q *store.Queries, row store.
 		return Poll{}, fmt.Errorf("decode dates: %w", err)
 	}
 
-	var finalized *FinalizedSlot
-	if row.FinalizedJson.Valid && row.FinalizedJson.String != "" {
-		var fs FinalizedSlot
-		if err := json.Unmarshal([]byte(row.FinalizedJson.String), &fs); err != nil {
-			return Poll{}, fmt.Errorf("decode finalized slot: %w", err)
-		}
-		finalized = &fs
+	finalized, err := decodeFinalizedSlot(row.FinalizedJson)
+	if err != nil {
+		return Poll{}, err
 	}
 
 	pRows, err := q.ListScheduleParticipants(ctx, row.ID)

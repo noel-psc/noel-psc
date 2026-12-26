@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/noel-psc/noel-psc/server/internal/httpx"
 )
 
 const (
@@ -61,10 +63,15 @@ func ganttRequest(t *testing.T, client *http.Client, method, url string, body an
 
 func createGantt(t *testing.T, srv *httptest.Server) ganttFixture {
 	t.Helper()
+	return createGanttWithAccess(t, srv, map[string]string{"mode": "password", "passphrase": testPassphrase})
+}
+
+func createGanttWithAccess(t *testing.T, srv *httptest.Server, policy map[string]string) ganttFixture {
+	t.Helper()
 	srv.Client().Timeout = 10 * time.Second
 	start := time.Now().Unix()
 	_, raw := ganttRequest(t, srv.Client(), "POST", srv.URL+boardsPath, map[string]any{
-		"data": ganttData("虚构计划"), "passphrase": testPassphrase,
+		"data": ganttData("虚构计划"), "access": policy,
 	}, nil, 201)
 	var f ganttFixture
 	if err := json.Unmarshal(raw, &f); err != nil || len(f.Board.Code) != 10 || !f.Board.CanManage || f.ManageToken == "" || f.Board.Revision != 1 {
@@ -90,34 +97,69 @@ func (f ganttFixture) viewer(t *testing.T, resp *http.Response) map[string]strin
 	return map[string]string{"Cookie": c.Name + "=" + c.Value}
 }
 
+func expectGanttAccess(t *testing.T, raw []byte, role string, version int) {
+	t.Helper()
+	var info struct {
+		Mode, Role               string
+		Owned, HasManagementLink *bool
+		Version                  int
+	}
+	if err := json.Unmarshal(raw, &info); err != nil || info.Mode != "password" || info.Role != role || info.Version != version {
+		t.Fatalf("expected password access for %s at version %d: %v", role, version, err)
+	}
+	if info.Owned == nil || *info.Owned || info.HasManagementLink == nil || (role == "manager" && !*info.HasManagementLink) {
+		t.Fatal("invalid ownership or management link status for guest-created board")
+	}
+	if bytes.Contains(raw, []byte(`"data"`)) || bytes.Contains(raw, []byte("测试备注")) {
+		t.Fatal("access response disclosed a snapshot")
+	}
+}
+
+func (f ganttFixture) managerView(t *testing.T, client *http.Client) map[string]string {
+	t.Helper()
+	resp, raw := ganttRequest(t, client, "GET", f.url+"/access", nil, f.manager(), 200)
+	expectGanttAccess(t, raw, "manager", 1)
+	return f.viewer(t, resp)
+}
+
 func TestGanttPrivateAccess(t *testing.T) {
-	srv, _ := newTestServer(t, 0, 0)
+	srv, a := newTestServer(t, 0, 0)
 	client := srv.Client()
 	first, second := createGantt(t, srv), createGantt(t, srv)
-	for _, path := range []string{"", "/events"} {
+	for _, path := range []string{"", "/access", "/events"} {
 		ganttRequest(t, client, "GET", first.url+path, nil, nil, 401)
 		forged := &http.Cookie{Name: "gantt_view", Value: first.ManageToken}
 		ganttRequest(t, client, "GET", first.url+path, nil, map[string]string{"Cookie": forged.String()}, 403)
 	}
 	ganttRequest(t, client, "GET", first.url+"/events", nil, first.manager(), 401)
+	ganttRequest(t, client, "GET", first.url+"/events", nil, second.manager(), 403)
 	ganttRequest(t, client, "POST", first.url+"/session", map[string]string{"passphrase": "虚构看板错误口令"}, nil, 403)
 	resp, raw := ganttRequest(t, client, "POST", first.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 200)
 	viewer := first.viewer(t, resp)
-	if !bytes.Contains(raw, []byte(`"canManage":false`)) || !bytes.Contains(raw, []byte("测试备注")) {
-		t.Fatal("unlock did not return a read-only snapshot")
+	expectGanttAccess(t, raw, "member", 1)
+	var stored string
+	if err := a.db.QueryRow(`SELECT token_hash FROM item_sessions WHERE tool = 'gantt' AND code = ?`, first.Board.Code).Scan(&stored); err != nil || !httpx.VerifyToken(resp.Cookies()[0].Value, stored) {
+		t.Fatal("session credential was not stored as a digest")
 	}
-	resp, _ = ganttRequest(t, client, "GET", first.url, nil, viewer, 200)
+	resp, raw = ganttRequest(t, client, "GET", first.url, nil, viewer, 200)
+	if !bytes.Contains(raw, []byte(`"canManage":false`)) || !bytes.Contains(raw, []byte("测试备注")) {
+		t.Fatal("expected a read-only snapshot for the unlocked member")
+	}
 	if len(resp.Cookies()) != 0 {
 		t.Fatal("reading extended a viewer session")
 	}
-	for _, path := range []string{"", "/events"} {
+	for _, path := range []string{"", "/access", "/events"} {
 		ganttRequest(t, client, "GET", second.url+path, nil, viewer, 403)
 	}
 	archive := map[string]any{"revision": 1, "archived": true}
 	ganttRequest(t, client, "PATCH", first.url, archive, viewer, 401)
 	wrong := second.manager()
 	wrong["Cookie"] = viewer["Cookie"]
-	ganttRequest(t, client, "GET", first.url, nil, wrong, 403)
+	_, raw = ganttRequest(t, client, "GET", first.url, nil, wrong, 403)
+	if !bytes.Contains(raw, []byte(`"INVALID_MANAGER"`)) {
+		t.Fatal("invalid management header was mistaken for a member credential")
+	}
+	ganttRequest(t, client, "GET", first.url+"/access", nil, wrong, 403)
 	ganttRequest(t, client, "PATCH", first.url, archive, wrong, 403)
 	ganttRequest(t, client, "GET", first.url+"/events", nil, wrong, 403)
 	wrong["X-Manage-Token"] = ""
@@ -126,13 +168,18 @@ func TestGanttPrivateAccess(t *testing.T) {
 	if !bytes.Contains(raw, []byte(`"canManage":true`)) {
 		t.Fatal("manager lost write access")
 	}
-	managerView := first.viewer(t, resp)
+	if len(resp.Cookies()) != 0 {
+		t.Fatal("reading a board issued a session cookie")
+	}
+	managerView := first.managerView(t, client)
 	ganttRequest(t, client, "PATCH", first.url, archive, managerView, 401)
 	both := first.manager()
 	both["Cookie"] = managerView["Cookie"]
-	resp, _ = ganttRequest(t, client, "GET", first.url, nil, both, 200)
-	if len(resp.Cookies()) != 0 {
-		t.Fatal("manager GET reissued an active session")
+	for _, path := range []string{"", "/access"} {
+		resp, _ = ganttRequest(t, client, "GET", first.url+path, nil, both, 200)
+		if len(resp.Cookies()) != 0 {
+			t.Fatal("manager GET reissued an active session")
+		}
 	}
 	ganttRequest(t, client, "DELETE", second.url+"/session", nil, viewer, 204)
 	ganttRequest(t, client, "GET", first.url, nil, viewer, 200)
@@ -151,8 +198,7 @@ func TestGanttConcurrentEdits(t *testing.T) {
 	if _, err := a.db.Exec(`UPDATE gantt_boards SET expires_at = ?`, nearExpiry); err != nil {
 		t.Fatal(err)
 	}
-	resp, _ := ganttRequest(t, srv.Client(), "GET", f.url, nil, f.manager(), 200)
-	viewer := f.viewer(t, resp)
+	viewer := f.managerView(t, srv.Client())
 	_, before := ganttRequest(t, srv.Client(), "GET", f.url, nil, viewer, 200)
 	var current struct{ ExpiresAt time.Time }
 	if err := json.Unmarshal(before, &current); err != nil || current.ExpiresAt.Unix() != nearExpiry {
@@ -206,7 +252,7 @@ func TestGanttConcurrentEdits(t *testing.T) {
 func TestGanttSecureCookieBehindProxy(t *testing.T) {
 	srv, _ := newTestServer(t, 0, 0)
 	f := createGantt(t, srv)
-	req, err := http.NewRequest("GET", f.url, nil)
+	req, err := http.NewRequest("GET", f.url+"/access", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,14 +270,13 @@ func TestGanttSecureCookieBehindProxy(t *testing.T) {
 
 func TestGanttArchiveAndExpiry(t *testing.T) {
 	srv, a := newTestServer(t, 0, 0)
-	f := createGantt(t, srv)
+	f := createGanttWithAccess(t, srv, map[string]string{"mode": "link"})
 	client := srv.Client()
-	resp, _ := ganttRequest(t, client, "GET", f.url, nil, f.manager(), 200)
-	viewer := f.viewer(t, resp)
 	archive := map[string]any{"revision": 1, "archived": true}
+	ganttRequest(t, client, "PATCH", f.url, archive, nil, 401)
 	before := time.Now().Unix()
 	_, raw := ganttRequest(t, client, "PATCH", f.url, archive, f.manager(), 200)
-	var archived struct {
+	var archived, current struct {
 		Archived  bool
 		Revision  int
 		ExpiresAt time.Time
@@ -242,12 +287,24 @@ func TestGanttArchiveAndExpiry(t *testing.T) {
 	if at := archived.ExpiresAt.Add(-90 * 24 * time.Hour).Unix(); at < before || at > time.Now().Unix() {
 		t.Fatal("archived board must expire after 90 days")
 	}
-	for key, value := range map[string]any{"data": ganttData("改写"), "passphrase": "另一个虚构口令值", "archived": true} {
+	for key, value := range map[string]any{"data": ganttData("改写"), "archived": true} {
 		ganttRequest(t, client, "PATCH", f.url, map[string]any{"revision": 2, key: value}, f.manager(), 409)
 	}
+	_, raw = ganttRequest(t, client, "GET", f.url, nil, nil, 200)
+	if !bytes.Contains(raw, []byte(`"canManage":false`)) {
+		t.Fatal("a member link granted write access")
+	}
+	_, raw = ganttRequest(t, client, "PATCH", f.url+"/access", map[string]any{"mode": "password", "version": 1, "passphrase": testPassphrase}, f.manager(), 200)
+	expectGanttAccess(t, raw, "manager", 2)
 	ganttRequest(t, client, "GET", f.url, nil, nil, 401)
-	ganttRequest(t, client, "GET", f.url, nil, viewer, 200)
-	if _, err := a.db.Exec(`UPDATE gantt_sessions SET expires_at = ?`, time.Now().Unix()); err != nil {
+	resp, raw := ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 200)
+	expectGanttAccess(t, raw, "member", 2)
+	viewer := f.viewer(t, resp)
+	_, raw = ganttRequest(t, client, "GET", f.url, nil, viewer, 200)
+	if err := json.Unmarshal(raw, &current); err != nil || current != archived {
+		t.Fatal("access change modified the archived board or its expiry")
+	}
+	if _, err := a.db.Exec(`UPDATE item_sessions SET expires_at = ? WHERE tool = 'gantt' AND code = ?`, time.Now().Unix(), f.Board.Code); err != nil {
 		t.Fatal(err)
 	}
 	ganttRequest(t, client, "GET", f.url, nil, viewer, 403)
@@ -256,7 +313,7 @@ func TestGanttArchiveAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := a.db.QueryRow(`SELECT count(*) FROM gantt_sessions`).Scan(&count); err != nil || count != 0 {
+	if err := a.db.QueryRow(`SELECT count(*) FROM item_sessions WHERE tool = 'gantt'`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("expired viewer sessions remained: %v", err)
 	}
 	resp, _ = ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 200)
@@ -265,14 +322,18 @@ func TestGanttArchiveAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	ganttRequest(t, client, "GET", f.url, nil, f.manager(), 404)
+	ganttRequest(t, client, "GET", f.url, nil, nil, 404)
+	ganttRequest(t, client, "GET", f.url+"/access", nil, f.manager(), 404)
 	ganttRequest(t, client, "GET", f.url+"/events", nil, viewer, 404)
 	ganttRequest(t, client, "PATCH", f.url, archive, f.manager(), 404)
 	ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 404)
 	if err := a.RunCleanupOnce(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.db.QueryRow(`SELECT (SELECT count(*) FROM gantt_boards) + (SELECT count(*) FROM gantt_sessions)`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("expired board or its sessions remained: %v", err)
+	if err := a.db.QueryRow(`SELECT (SELECT count(*) FROM gantt_boards)
+		+ (SELECT count(*) FROM item_access WHERE tool = 'gantt')
+		+ (SELECT count(*) FROM item_sessions WHERE tool = 'gantt')`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expired board, access policy or sessions remained: %v", err)
 	}
 }
 
@@ -292,34 +353,34 @@ func (f ganttFixture) stream(t *testing.T, client *http.Client, viewer map[strin
 		t.Fatalf("expected private SSE stream, status %d", resp.StatusCode)
 	}
 	r := bufio.NewReader(resp.Body)
-	if line, err := r.ReadString('\n'); err != nil || line != "event: presence\n" {
-		t.Fatalf("missing initial presence: %v", err)
-	}
+	expectGanttEvent(t, r, "presence")
 	return r
 }
 
-func expectBoardUpdate(t *testing.T, r *bufio.Reader, closed bool) {
+func expectGanttEvent(t *testing.T, r *bufio.Reader, want string) {
 	t.Helper()
-	updated := false
-	for {
-		line, err := r.ReadString('\n')
-		if err != nil {
-			t.Fatalf("missing board_updated: %v", err)
-		}
-		if strings.Contains(line, "测试备注") || strings.Contains(line, "虚构计划") || strings.Contains(line, "manageToken") {
-			t.Fatal("SSE leaked a snapshot")
-		}
-		if line == "event: board_updated\n" {
-			updated = true
-		}
-		if updated && line == "\n" {
-			break
+	if line, err := r.ReadString('\n'); err != nil || line != "event: "+want+"\n" {
+		t.Fatalf("expected %s as the next event: %v", want, err)
+	}
+	data, err := r.ReadString('\n')
+	if err != nil || !strings.HasPrefix(data, "data: ") {
+		t.Fatalf("missing %s data: %v", want, err)
+	}
+	for _, secret := range []string{"测试备注", "虚构计划", "manageToken", "passphrase", testPassphrase, "新新新"} {
+		if strings.Contains(data, secret) {
+			t.Fatal("SSE leaked board data or credentials")
 		}
 	}
-	if closed {
-		if _, err := r.ReadByte(); err != io.EOF {
-			t.Fatalf("expected revoked stream to terminate: %v", err)
-		}
+	if line, err := r.ReadString('\n'); err != nil || line != "\n" {
+		t.Fatalf("unexpected %s frame: %v", want, err)
+	}
+}
+
+func expectGanttRevocation(t *testing.T, r *bufio.Reader) {
+	t.Helper()
+	expectGanttEvent(t, r, "access_changed")
+	if _, err := r.ReadByte(); err != io.EOF {
+		t.Fatalf("expected revoked stream to terminate: %v", err)
 	}
 }
 
@@ -327,31 +388,39 @@ func TestGanttLiveRevocation(t *testing.T) {
 	srv, _ := newTestServer(t, 0, 0)
 	f := createGantt(t, srv)
 	client := srv.Client()
-	resp, _ := ganttRequest(t, client, "GET", f.url, nil, f.manager(), 200)
-	managerView := f.viewer(t, resp)
-	resp, _ = ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 200)
+	managerView := f.managerView(t, client)
+	resp, _ := ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 200)
 	viewer := f.viewer(t, resp)
 	stream := f.stream(t, client, viewer)
 	ganttRequest(t, client, "PATCH", f.url, map[string]any{"revision": 1, "data": ganttData("虚构计划二")}, f.manager(), 200)
-	expectBoardUpdate(t, stream, false)
+	expectGanttEvent(t, stream, "board_updated")
 	newPassphrase := strings.Repeat("新", 64)
-	ganttRequest(t, client, "PATCH", f.url, map[string]any{"revision": 1, "passphrase": newPassphrase}, f.manager(), 409)
+	change := map[string]any{"mode": "password", "version": 2, "passphrase": newPassphrase}
+	ganttRequest(t, client, "PATCH", f.url+"/access", change, f.manager(), 409)
 	ganttRequest(t, client, "GET", f.url, nil, viewer, 200)
-	ganttRequest(t, client, "PATCH", f.url, map[string]any{"revision": 2, "passphrase": newPassphrase}, f.manager(), 200)
-	expectBoardUpdate(t, stream, true)
+	change["version"] = 1
+	_, raw := ganttRequest(t, client, "PATCH", f.url+"/access", change, f.manager(), 200)
+	expectGanttAccess(t, raw, "manager", 2)
+	expectGanttRevocation(t, stream)
 	for _, old := range []map[string]string{viewer, managerView} {
 		ganttRequest(t, client, "GET", f.url, nil, old, 403)
 		ganttRequest(t, client, "GET", f.url+"/events", nil, old, 403)
 	}
 	managerView["X-Manage-Token"] = f.ManageToken
-	resp, _ = ganttRequest(t, client, "GET", f.url, nil, managerView, 200)
+	resp, raw = ganttRequest(t, client, "GET", f.url, nil, managerView, 200)
+	if len(resp.Cookies()) != 0 || !bytes.Contains(raw, []byte(`"revision":2`)) || !bytes.Contains(raw, []byte("虚构计划二")) {
+		t.Fatal("rotating access changed the board or reading it refreshed the revoked session")
+	}
+	resp, raw = ganttRequest(t, client, "GET", f.url+"/access", nil, managerView, 200)
+	expectGanttAccess(t, raw, "manager", 2)
 	renewed := f.viewer(t, resp)
 	ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 403)
-	resp, _ = ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": newPassphrase}, nil, 200)
+	resp, raw = ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": newPassphrase}, nil, 200)
+	expectGanttAccess(t, raw, "member", 2)
 	viewer = f.viewer(t, resp)
 	stream = f.stream(t, client, viewer)
 	ganttRequest(t, client, "DELETE", f.url+"/session", nil, viewer, 204)
-	expectBoardUpdate(t, stream, true)
+	expectGanttRevocation(t, stream)
 	ganttRequest(t, client, "GET", f.url+"/events", nil, viewer, 403)
 	ganttRequest(t, client, "GET", f.url, nil, renewed, 200)
 }
@@ -359,12 +428,11 @@ func TestGanttLiveRevocation(t *testing.T) {
 func TestGanttIdleStreamExpires(t *testing.T) {
 	srv, a := newTestServer(t, 0, 0)
 	f := createGantt(t, srv)
-	resp, _ := ganttRequest(t, srv.Client(), "GET", f.url, nil, f.manager(), 200)
-	viewer := f.viewer(t, resp)
-	if _, err := a.db.Exec(`UPDATE gantt_sessions SET expires_at = ?`, time.Now().Unix()+2); err != nil {
+	viewer := f.managerView(t, srv.Client())
+	if _, err := a.db.Exec(`UPDATE item_sessions SET expires_at = ? WHERE tool = 'gantt' AND code = ?`, time.Now().Unix()+2, f.Board.Code); err != nil {
 		t.Fatal(err)
 	}
-	expectBoardUpdate(t, f.stream(t, srv.Client(), viewer), true)
+	expectGanttRevocation(t, f.stream(t, srv.Client(), viewer))
 	ganttRequest(t, srv.Client(), "GET", f.url, nil, viewer, 403)
 }
 
@@ -421,14 +489,25 @@ func TestGanttRejectsMalformedRequests(t *testing.T) {
 	for _, body := range []map[string]any{
 		{"revision": 1}, {"archived": true}, {"revision": 0, "archived": true},
 		{"revision": 1, "archived": false}, {"revision": 1, "archived": true, "data": ganttData("示例")},
+		{"revision": 1, "passphrase": testPassphrase}, {"revision": 1, "access": map[string]string{"mode": "link"}},
 		{"revision": 1, "data": map[string]any{"title": "示例", "tasks": []any{}}},
 		{"revision": 1, "data": map[string]any{"title": "示例", "note": "", "tasks": nil}},
 	} {
 		ganttRequest(t, client, "PATCH", f.url, body, f.manager(), 400)
 	}
+	for _, body := range []map[string]any{
+		{"data": ganttData("示例")},
+		{"data": ganttData("示例"), "access": nil},
+		{"data": ganttData("示例"), "passphrase": testPassphrase},
+		{"data": ganttData("示例"), "access": map[string]string{"mode": "link", "extra": "unknown"}},
+	} {
+		ganttRequest(t, client, "POST", srv.URL+boardsPath, body, nil, 400)
+	}
 	for _, value := range []string{"", "短口令", strings.Repeat("字", 65), "        ", " " + testPassphrase, testPassphrase + "\u3000"} {
-		ganttRequest(t, client, "POST", srv.URL+boardsPath, map[string]any{"passphrase": value, "data": ganttData("示例")}, nil, 400)
-		ganttRequest(t, client, "PATCH", f.url, map[string]any{"revision": 1, "passphrase": value}, f.manager(), 400)
+		policy := map[string]any{"mode": "password", "passphrase": value}
+		ganttRequest(t, client, "POST", srv.URL+boardsPath, map[string]any{"access": policy, "data": ganttData("示例")}, nil, 400)
+		policy["version"] = 1
+		ganttRequest(t, client, "PATCH", f.url+"/access", policy, f.manager(), 400)
 		ganttRequest(t, client, "POST", f.url+"/session", map[string]any{"passphrase": value}, nil, 400)
 	}
 	ganttRequest(t, client, "PATCH", f.url, map[string]any{"revision": 1, "data": ganttData("合法修改")}, f.manager(), 200)

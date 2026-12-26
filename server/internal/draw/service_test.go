@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/db"
 )
 
@@ -32,6 +33,14 @@ func assertDomainStatus(t *testing.T, err error, wantStatus int, wantCode string
 	}
 	if de.Status != wantStatus || de.Code != wantCode {
 		t.Fatalf("got %d/%s, want %d/%s (%s)", de.Status, de.Code, wantStatus, wantCode, de.Message)
+	}
+}
+
+func assertAccessStatus(t *testing.T, err error, status int, code string) {
+	t.Helper()
+	var ae *access.Error
+	if !errors.As(err, &ae) || ae.Status != status || ae.Code != code {
+		t.Fatalf("expected access error %d/%s, got %v", status, code, err)
 	}
 }
 
@@ -69,6 +78,40 @@ func TestCreateRoomDeduplicatesAndIssuesManageToken(t *testing.T) {
 	}
 }
 
+func TestRoomCreationWithoutWorkspaceSessionRollsBack(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.CreateRoom(context.Background(), CreateRoomRequest{
+		Title: "工作台抽签", Candidates: []string{"A"},
+		Access: &access.Options{Mode: "private", Workspace: true},
+	})
+	assertAccessStatus(t, err, http.StatusUnauthorized, "WORKSPACE_LOCKED")
+	var count int
+	if err := svc.db.QueryRow(`SELECT (SELECT count(*) FROM draw_rooms) + (SELECT count(*) FROM draw_candidates) + (SELECT count(*) FROM item_access)`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("failed workspace creation left %d rows: %v", count, err)
+	}
+}
+
+func TestPasswordRoomRequiresAccessBeforeSelfJoin(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+	created, err := svc.CreateRoom(ctx, CreateRoomRequest{
+		Title: "抽签", AllowSelfJoin: true,
+		Access: &access.Options{Mode: "password", Passphrase: "test-room-passphrase"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := created.Room.Code
+	_, err = svc.GetRoom(ctx, code, "")
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	_, err = svc.AddCandidates(ctx, code, "", AddCandidatesRequest{Names: []string{"A"}})
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	room, err := svc.GetRoom(ctx, code, created.ManageToken)
+	if err != nil || !room.CanManage || len(room.Candidates) != 0 {
+		t.Fatalf("manager view after rejected join: %+v, err=%v", room, err)
+	}
+}
+
 func TestSelfJoinLockAndCapabilityAuth(t *testing.T) {
 	ctx := context.Background()
 	svc := newTestService(t)
@@ -82,6 +125,12 @@ func TestSelfJoinLockAndCapabilityAuth(t *testing.T) {
 		t.Fatalf("CreateRoom failed: %v", err)
 	}
 
+	// A bad management link cannot silently fall back to a public read or join.
+	_, err = svc.GetRoom(ctx, created.Room.Code, "wrong-token")
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
+	_, err = svc.AddCandidates(ctx, created.Room.Code, "wrong-token", AddCandidatesRequest{Names: []string{"Mina"}})
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
+
 	// Self-join 1 person succeeds without manage token
 	added, err := svc.AddCandidates(ctx, created.Room.Code, "", AddCandidatesRequest{Names: []string{"Mina"}})
 	if err != nil {
@@ -93,15 +142,15 @@ func TestSelfJoinLockAndCapabilityAuth(t *testing.T) {
 
 	// Batch self-join without token rejected
 	_, err = svc.AddCandidates(ctx, created.Room.Code, "", AddCandidatesRequest{Names: []string{"A", "B"}})
-	assertDomainStatus(t, err, http.StatusForbidden, "MANAGE_TOKEN_REQUIRED")
+	assertAccessStatus(t, err, http.StatusUnauthorized, "MANAGE_TOKEN_REQUIRED")
 
-	// Lock candidates requires valid token
+	// Only managers may lock the candidate list.
 	locked := true
 	_, err = svc.UpdateRoom(ctx, created.Room.Code, "", UpdateRoomRequest{CandidatesLocked: &locked})
-	assertDomainStatus(t, err, http.StatusUnauthorized, "MANAGE_TOKEN_REQUIRED")
+	assertAccessStatus(t, err, http.StatusUnauthorized, "MANAGE_TOKEN_REQUIRED")
 
 	_, err = svc.UpdateRoom(ctx, created.Room.Code, "wrong-token", UpdateRoomRequest{CandidatesLocked: &locked})
-	assertDomainStatus(t, err, http.StatusForbidden, "INVALID_MANAGE_TOKEN")
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
 
 	_, err = svc.UpdateRoom(ctx, created.Room.Code, created.ManageToken, UpdateRoomRequest{CandidatesLocked: &locked})
 	if err != nil {
@@ -226,6 +275,9 @@ func TestDrawModesWithoutReplacementResetAndArchive(t *testing.T) {
 		t.Fatalf("archive failed: %v", err)
 	}
 	_, err = svc.ExecuteRound(ctx, created.Room.Code, created.ManageToken, ExecuteRoundRequest{Mode: "order"})
+	assertDomainStatus(t, err, http.StatusConflict, "ROOM_ARCHIVED")
+	archived = false
+	_, err = svc.UpdateRoom(ctx, created.Room.Code, created.ManageToken, UpdateRoomRequest{Archived: &archived})
 	assertDomainStatus(t, err, http.StatusConflict, "ROOM_ARCHIVED")
 }
 

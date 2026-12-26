@@ -15,7 +15,7 @@ import {
   type GanttTask,
   type GanttTaskStatus,
 } from "./engine";
-import { GanttModal } from "./GanttModal";
+import { Modal } from "../../components/Modal";
 import "./Editor.css";
 
 type SaveBoard = (data: GanttBoardData) => Promise<void>;
@@ -112,7 +112,7 @@ export function TaskEditorDrawer({ board, editingTask, onClose, onSave }: TaskEd
   if (deleting && editingTask) {
     const affected = board.tasks.filter((task) => task.dependsOn.includes(editingTask.id));
     return (
-      <GanttModal title="删除任务" onClose={onClose} busy={busy}>
+      <Modal title="删除任务" onClose={onClose} busy={busy}>
         <fieldset className="gantt-editor" disabled={busy}>
           <p role="alert">确定删除「{editingTask.task}」？删除后无法撤销。</p>
           {affected.length > 0 && (
@@ -135,14 +135,14 @@ export function TaskEditorDrawer({ board, editingTask, onClose, onSave }: TaskEd
             </button>
           </div>
         </fieldset>
-      </GanttModal>
+      </Modal>
     );
   }
 
   const duration = diffDays(draft.start, draft.end) + 1;
   const others = board.tasks.filter((item) => item.id !== editingTask?.id);
   return (
-    <GanttModal title={editingTask ? "编辑任务" : "新建任务"} onClose={onClose} busy={busy} wide>
+    <Modal title={editingTask ? "编辑任务" : "新建任务"} onClose={onClose} busy={busy} wide>
       <form onSubmit={submit}>
         <fieldset className="gantt-editor" disabled={busy}>
           <div className="gantt-editor-title">
@@ -233,7 +233,7 @@ export function TaskEditorDrawer({ board, editingTask, onClose, onSave }: TaskEd
           </div>
         </fieldset>
       </form>
-    </GanttModal>
+    </Modal>
   );
 }
 
@@ -284,7 +284,7 @@ export function JsonImportModal({ board, onClose, onImport }: JsonImportModalPro
   }
 
   return (
-    <GanttModal title="导入 JSON" onClose={onClose} busy={busy} wide>
+    <Modal title="导入 JSON" onClose={onClose} busy={busy} wide>
       <form onSubmit={submit}>
         <fieldset className="gantt-editor" disabled={busy}>
           <div className="gantt-editor-modes" role="radiogroup" aria-label="导入方式">
@@ -347,7 +347,7 @@ export function JsonImportModal({ board, onClose, onImport }: JsonImportModalPro
           </div>
         </fieldset>
       </form>
-    </GanttModal>
+    </Modal>
   );
 }
 

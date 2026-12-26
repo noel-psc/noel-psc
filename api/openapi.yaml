@@ -4,7 +4,12 @@ info:
   version: 0.1.0
   description: >
     Single source of truth for the noel-psc modular monolith backend, covering
-    health checks, Team Draw rooms, Schedule Polls and private Gantt boards.
+    health checks, the private workspace, Team Draw, Schedule and Gantt.
+    Every item, event stream, calendar and participation request uses the same
+    project policy: private requires its owner, link permits anonymous access,
+    password requires the project's viewer cookie. Owner and valid management
+    capabilities can additionally manage the item. Participant tokens only
+    identify individual responses. No project credential grants workspace access.
 servers:
   - url: /
     description: Same-origin modular monolith server
@@ -29,6 +34,153 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/workspace/session:
+    get:
+      operationId: workspaceStatus
+      summary: Check configuration and this browser's owner session without listing items
+      responses:
+        '200': { $ref: '#/components/responses/WorkspaceStatus' }
+    post:
+      operationId: unlockWorkspace
+      summary: Start a 12-hour owner session on this device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [passphrase]
+              properties:
+                passphrase: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
+      responses:
+        '200': { $ref: '#/components/responses/WorkspaceStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { description: Owner access is not configured }
+    delete:
+      operationId: lockWorkspace
+      summary: Invalidate this owner session, including active private subscriptions
+      responses:
+        '204': { description: Locked }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/items:
+    get:
+      operationId: listWorkspaceItems
+      summary: List unexpired items created in or claimed into the workspace, most recently opened first
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: Private project index
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WorkspaceItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/{tool}/{collection}/{code}/access:
+    parameters: &itemParams
+      - $ref: '#/components/parameters/ToolParam'
+      - $ref: '#/components/parameters/CollectionParam'
+      - $ref: '#/components/parameters/CodeParam'
+      - $ref: '#/components/parameters/ManageTokenHeader'
+    get:
+      operationId: getProjectAccess
+      summary: Resolve access before showing content; establish a viewer session for a password project manager
+      responses:
+        '200': { $ref: '#/components/responses/AccessInfo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: changeProjectAccess
+      summary: Change scope or rotate a password and revoke existing viewer sessions
+      security: [{ Workspace: [] }, { Manager: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessChange' }
+      responses: &accessMutation
+        '200': { $ref: '#/components/responses/AccessInfo' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/{tool}/{collection}/{code}/session:
+    parameters: *itemParams
+    post:
+      operationId: unlockProject
+      summary: Exchange the project password for a path-scoped 24-hour member cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              additionalProperties: false
+              properties:
+                passphrase: { $ref: '#/components/schemas/ProjectPassphrase' }
+      responses: *accessMutation
+    delete:
+      operationId: leaveProject
+      summary: Invalidate this browser's project session
+      responses:
+        '204': { description: Signed out }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/{tool}/{collection}/{code}/claim:
+    parameters: *itemParams
+    post:
+      operationId: claimProject
+      summary: Transfer a guest project to the workspace and retire its management link
+      security: [{ Workspace: [], Manager: [] }]
+      requestBody: &versionBody
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses: *accessMutation
+
+  /api/v1/{tool}/{collection}/{code}/management-link:
+    parameters: *itemParams
+    post:
+      operationId: issueManagementLink
+      summary: Replace any independent manager credential on a shareable workspace project
+      security: [{ Workspace: [] }]
+      requestBody: *versionBody
+      responses:
+        '200':
+          description: One-time capability disclosure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagementLink'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: revokeManagementLink
+      summary: Withdraw the current management link
+      security: [{ Workspace: [] }]
+      requestBody: *versionBody
+      responses: *accessMutation
+
   /api/v1/draw/rooms:
     post:
       operationId: createDrawRoom
@@ -47,6 +199,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateDrawRoomResponse"
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "429":
@@ -58,6 +212,7 @@ paths:
     get:
       operationId: getDrawRoom
       summary: Fetch a Draw Room with candidates and round history
+      security: [{}, { Workspace: [] }, { DrawSession: [] }, { Manager: [] }]
       tags: [draw]
       parameters:
         - $ref: "#/components/parameters/ManageTokenHeader"
@@ -68,6 +223,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DrawRoom"
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "404":
           $ref: "#/components/responses/NotFound"
     patch:
@@ -75,7 +232,8 @@ paths:
       summary: Update Draw Room settings or archive status
       tags: [draw]
       parameters:
-        - $ref: "#/components/parameters/ManageTokenRequiredHeader"
+        - $ref: "#/components/parameters/ManageTokenHeader"
+      security: [{ Workspace: [] }, { Manager: [] }]
       requestBody:
         required: true
         content:
@@ -89,6 +247,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DrawRoom"
+        '409': { $ref: '#/components/responses/Conflict' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -104,6 +263,7 @@ paths:
     post:
       operationId: addDrawCandidates
       summary: Add one self-join candidate or batch import candidates
+      security: [{}, { Workspace: [] }, { DrawSession: [] }, { Manager: [] }]
       tags: [draw]
       parameters:
         - $ref: "#/components/parameters/ManageTokenHeader"
@@ -142,7 +302,8 @@ paths:
       summary: Remove a candidate from the Draw Room
       tags: [draw]
       parameters:
-        - $ref: "#/components/parameters/ManageTokenRequiredHeader"
+        - $ref: "#/components/parameters/ManageTokenHeader"
+      security: [{ Workspace: [] }, { Manager: [] }]
       responses:
         "200":
           description: Candidate removed and room state returned
@@ -167,7 +328,8 @@ paths:
       summary: Execute a server-side CSPRNG draw round
       tags: [draw]
       parameters:
-        - $ref: "#/components/parameters/ManageTokenRequiredHeader"
+        - $ref: "#/components/parameters/ManageTokenHeader"
+      security: [{ Workspace: [] }, { Manager: [] }]
       requestBody:
         required: true
         content:
@@ -200,7 +362,8 @@ paths:
       summary: Reset candidate drawn counts so all candidates re-enter the pool
       tags: [draw]
       parameters:
-        - $ref: "#/components/parameters/ManageTokenRequiredHeader"
+        - $ref: "#/components/parameters/ManageTokenHeader"
+      security: [{ Workspace: [] }, { Manager: [] }]
       responses:
         "200":
           description: Pool reset
@@ -223,6 +386,7 @@ paths:
     get:
       operationId: streamDrawRoomEvents
       summary: Subscribe to real-time Draw Room updates and online presence via SSE
+      security: [{}, { Workspace: [] }, { DrawSession: [] }]
       tags: [draw]
       responses:
         "200":
@@ -231,6 +395,8 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -252,6 +418,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateSchedulePollResponse"
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "429":
@@ -263,6 +431,7 @@ paths:
     get:
       operationId: getSchedulePoll
       summary: Fetch a Schedule Poll with participants and Top 3 recommended windows
+      security: [{}, { Workspace: [] }, { ScheduleSession: [] }, { Manager: [] }]
       tags: [schedule]
       parameters:
         - $ref: "#/components/parameters/ManageTokenHeader"
@@ -274,6 +443,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SchedulePoll"
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "404":
           $ref: "#/components/responses/NotFound"
     patch:
@@ -281,7 +452,8 @@ paths:
       summary: Update poll details, finalize a slot, or archive the poll
       tags: [schedule]
       parameters:
-        - $ref: "#/components/parameters/ManageTokenRequiredHeader"
+        - $ref: "#/components/parameters/ManageTokenHeader"
+      security: [{ Workspace: [] }, { Manager: [] }]
       requestBody:
         required: true
         content:
@@ -295,6 +467,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SchedulePoll"
+        '409': { $ref: '#/components/responses/Conflict' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -310,6 +483,7 @@ paths:
     put:
       operationId: upsertScheduleResponse
       summary: Submit or update a participant's availability
+      security: [{}, { Workspace: [] }, { ScheduleSession: [] }, { Manager: [] }]
       tags: [schedule]
       parameters:
         - $ref: "#/components/parameters/ParticipantTokenHeader"
@@ -333,6 +507,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UpsertScheduleResponseResult"
+        '401': { $ref: '#/components/responses/Unauthorized' }
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -351,6 +526,7 @@ paths:
     delete:
       operationId: deleteScheduleParticipant
       summary: Delete a participant's availability entry
+      security: [{}, { Workspace: [] }, { ScheduleSession: [] }, { Manager: [] }]
       tags: [schedule]
       parameters:
         - $ref: "#/components/parameters/ManageTokenHeader"
@@ -377,6 +553,9 @@ paths:
     get:
       operationId: exportScheduleICS
       summary: Export finalized slot as an RFC 5545 iCalendar file
+      security: [{}, { Workspace: [] }, { ScheduleSession: [] }, { Manager: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ManageTokenHeader'
       tags: [schedule]
       responses:
         "200":
@@ -385,6 +564,8 @@ paths:
             text/calendar:
               schema:
                 type: string
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -396,6 +577,7 @@ paths:
     get:
       operationId: streamSchedulePollEvents
       summary: Subscribe to real-time Schedule Poll updates and online presence via SSE
+      security: [{}, { Workspace: [] }, { ScheduleSession: [] }]
       tags: [schedule]
       responses:
         "200":
@@ -404,6 +586,8 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -411,7 +595,7 @@ paths:
     post:
       operationId: createGanttBoard
       tags: [gantt]
-      summary: Publish a local schedule with a private viewing passphrase
+      summary: Publish a local schedule with an explicit access policy
       requestBody:
         required: true
         content:
@@ -423,6 +607,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreateGanttBoardResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
@@ -435,7 +621,7 @@ paths:
       summary: Read with a viewing session or a management capability
       parameters:
         - $ref: '#/components/parameters/ManageTokenHeader'
-      security: [{ GanttSession: [] }, { GanttManager: [] }]
+      security: [{}, { Workspace: [] }, { GanttSession: [] }, { Manager: [] }]
       responses:
         '200': { $ref: '#/components/responses/GanttSnapshot' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -444,10 +630,10 @@ paths:
     patch:
       operationId: updateGanttBoard
       tags: [gantt]
-      summary: Apply one revision-checked edit, passphrase rotation or permanent archive
+      summary: Apply a revision-checked edit or permanent archive
       parameters:
-        - $ref: '#/components/parameters/ManageTokenRequiredHeader'
-      security: [{ GanttManager: [] }]
+        - $ref: '#/components/parameters/ManageTokenHeader'
+      security: [{ Workspace: [] }, { Manager: [] }]
       requestBody:
         required: true
         content:
@@ -462,41 +648,14 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
-  /api/v1/gantt/boards/{code}/session:
-    parameters:
-      - $ref: '#/components/parameters/CodeParam'
-    post:
-      operationId: unlockGanttBoard
-      tags: [gantt]
-      summary: Exchange the viewing passphrase for a board-scoped read-only session
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/UnlockGanttBoardRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/GanttSnapshot' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-    delete:
-      operationId: leaveGanttBoard
-      tags: [gantt]
-      summary: Revoke this browser's viewing session and clear its cookie
-      security: [{ GanttSession: [] }]
-      responses:
-        '204': { description: Signed out }
-        '429': { $ref: '#/components/responses/RateLimited' }
-
   /api/v1/gantt/boards/{code}/events:
     parameters:
       - $ref: '#/components/parameters/CodeParam'
     get:
       operationId: streamGanttEvents
       tags: [gantt]
-      summary: Subscribe after authorization. Refresh the snapshot on board_updated.
-      security: [{ GanttSession: [] }]
+      summary: Subscribe after authorization. Refresh the snapshot on board_updated and recheck access on access_changed.
+      security: [{}, { Workspace: [] }, { GanttSession: [] }]
       responses:
         '200':
           description: Private SSE stream of presence and board_updated notifications, including revocation
@@ -509,9 +668,23 @@ paths:
 
 components:
   securitySchemes:
-    GanttManager: { type: apiKey, in: header, name: X-Manage-Token }
+    Manager: { type: apiKey, in: header, name: X-Manage-Token }
+    Workspace: { type: apiKey, in: cookie, name: workspace_session }
+    DrawSession: { type: apiKey, in: cookie, name: draw_view }
+    ScheduleSession: { type: apiKey, in: cookie, name: schedule_view }
     GanttSession: { type: apiKey, in: cookie, name: gantt_view }
   parameters:
+    ToolParam:
+      name: tool
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ToolId' }
+    CollectionParam:
+      name: collection
+      in: path
+      required: true
+      description: Only draw/rooms, schedule/polls and gantt/boards are valid pairs.
+      schema: { type: string, enum: [rooms, polls, boards] }
     CodeParam:
       name: code
       in: path
@@ -545,13 +718,6 @@ components:
       description: Optional 256-bit Capability Token for creator privileges
       schema:
         type: string
-    ManageTokenRequiredHeader:
-      name: X-Manage-Token
-      in: header
-      required: true
-      description: Required 256-bit Capability Token for creator privileges
-      schema:
-        type: string
     ParticipantTokenHeader:
       name: X-Participant-Token
       in: header
@@ -561,12 +727,22 @@ components:
         type: string
 
   responses:
-    GanttSnapshot:
-      description: Private board. Unlock and manager access establish a 24-hour viewer cookie for SSE.
+    WorkspaceStatus:
+      description: Owner session state. Unlock sets an HttpOnly SameSite=Strict workspace_session cookie.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/WorkspaceStatus' }
+    AccessInfo:
+      description: Project-scoped authorization, never the project's contents or credentials.
       headers:
         Set-Cookie:
           schema: { type: string }
-          description: HttpOnly SameSite=Strict gantt_view restricted to this board's API path
+          description: HttpOnly SameSite=Strict tool_view cookie scoped to this item for password-protected projects.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AccessInfo' }
+    GanttSnapshot:
+      description: Authorized Gantt board snapshot
       content:
         application/json:
           schema: { $ref: '#/components/schemas/GanttBoard' }
@@ -608,6 +784,61 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
+    ToolId: { type: string, enum: [draw, schedule, gantt] }
+    AccessMode: { type: string, enum: [private, link, password] }
+    ProjectPassphrase: { type: string, minLength: 8, maxLength: 64, writeOnly: true }
+    CreateAccess:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      description: Workspace requires an owner session. Private requires workspace; only password accepts and requires a passphrase.
+      properties:
+        mode: { $ref: '#/components/schemas/AccessMode' }
+        workspace: { type: boolean, default: false }
+        passphrase: { $ref: '#/components/schemas/ProjectPassphrase' }
+    AccessChange:
+      type: object
+      additionalProperties: false
+      required: [mode, version]
+      properties:
+        mode: { $ref: '#/components/schemas/AccessMode' }
+        version: { type: integer, minimum: 1 }
+        passphrase: { $ref: '#/components/schemas/ProjectPassphrase' }
+    AccessInfo:
+      type: object
+      additionalProperties: false
+      required: [mode, role, owned, version, hasManagementLink]
+      properties:
+        mode: { $ref: '#/components/schemas/AccessMode' }
+        role: { type: string, enum: [owner, manager, member] }
+        owned: { type: boolean }
+        version: { type: integer, minimum: 1 }
+        hasManagementLink: { type: boolean }
+    ManagementLink:
+      type: object
+      required: [access, manageToken]
+      properties:
+        access: { $ref: '#/components/schemas/AccessInfo' }
+        manageToken: { type: string }
+    WorkspaceStatus:
+      type: object
+      required: [configured, unlocked]
+      properties:
+        configured: { type: boolean }
+        unlocked: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+    WorkspaceItem:
+      type: object
+      required: [tool, code, title, mode, ownership, archived, openedAt, expiresAt]
+      properties:
+        tool: { $ref: '#/components/schemas/ToolId' }
+        code: { type: string }
+        title: { type: string }
+        mode: { $ref: '#/components/schemas/AccessMode' }
+        ownership: { type: string, enum: [created, claimed] }
+        archived: { type: boolean }
+        openedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
     GanttTask:
       type: object
       additionalProperties: false
@@ -649,27 +880,20 @@ components:
         archived: { type: boolean }
         revision: { type: integer, minimum: 1 }
         expiresAt: { type: string, format: date-time }
-    GanttPassphrase: { type: string, minLength: 8, maxLength: 64, writeOnly: true }
     CreateGanttBoardRequest:
       type: object
       additionalProperties: false
-      required: [data, passphrase]
+      required: [data, access]
       properties:
         data: { $ref: '#/components/schemas/GanttBoardData' }
-        passphrase: { $ref: '#/components/schemas/GanttPassphrase' }
+        access: { $ref: '#/components/schemas/CreateAccess' }
     CreateGanttBoardResponse:
       type: object
       additionalProperties: false
-      required: [board, manageToken]
+      required: [board]
       properties:
         board: { $ref: '#/components/schemas/GanttBoard' }
         manageToken: { type: string }
-    UnlockGanttBoardRequest:
-      type: object
-      additionalProperties: false
-      required: [passphrase]
-      properties:
-        passphrase: { $ref: '#/components/schemas/GanttPassphrase' }
     UpdateGanttBoardRequest:
       type: object
       additionalProperties: false
@@ -677,11 +901,9 @@ components:
       properties:
         revision: { type: integer, minimum: 1 }
         data: { $ref: '#/components/schemas/GanttBoardData' }
-        passphrase: { $ref: '#/components/schemas/GanttPassphrase' }
         archived: { type: boolean, const: true }
       oneOf:
         - required: [data]
-        - required: [passphrase]
         - required: [archived]
     HealthResponse:
       type: object
@@ -720,6 +942,7 @@ components:
       additionalProperties: false
       required: [title, allowSelfJoin]
       properties:
+        access: { $ref: '#/components/schemas/CreateAccess' }
         title:
           type: string
           minLength: 1
@@ -737,7 +960,7 @@ components:
     CreateDrawRoomResponse:
       type: object
       additionalProperties: false
-      required: [room, manageToken]
+      required: [room]
       properties:
         room:
           $ref: "#/components/schemas/DrawRoom"
@@ -942,6 +1165,7 @@ components:
         - slotMinutes
         - timezone
       properties:
+        access: { $ref: '#/components/schemas/CreateAccess' }
         title:
           type: string
           minLength: 1
@@ -978,7 +1202,7 @@ components:
     CreateSchedulePollResponse:
       type: object
       additionalProperties: false
-      required: [poll, manageToken]
+      required: [poll]
       properties:
         poll:
           $ref: "#/components/schemas/SchedulePoll"

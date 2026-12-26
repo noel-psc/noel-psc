@@ -24,17 +24,22 @@ var weekdayToRFC5545 = map[string]struct {
 }
 
 // ExportICS renders the poll's FinalizedSlot as an RFC 5545 iCalendar payload.
-func (s *Service) ExportICS(ctx context.Context, code string) (string, error) {
-	q := store.New(s.db)
-	row, err := s.getActivePoll(ctx, q, code)
+func (s *Service) ExportICS(ctx context.Context, code, manageToken string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
-	poll, err := s.assemblePoll(ctx, q, row, false, "")
+	defer func() { _ = tx.Rollback() }()
+
+	poll, _, err := s.getActivePoll(ctx, store.New(tx), code, manageToken)
 	if err != nil {
 		return "", err
 	}
-	if poll.FinalizedSlot == nil {
+	fs, err := decodeFinalizedSlot(poll.FinalizedJson)
+	if err != nil {
+		return "", err
+	}
+	if fs == nil {
 		return "", newError(http.StatusConflict, "NOT_FINALIZED", "发起人尚未敲定最终时间，暂不可导出日历")
 	}
 
@@ -43,7 +48,6 @@ func (s *Service) ExportICS(ctx context.Context, code string) (string, error) {
 		return "", fmt.Errorf("load poll timezone: %w", err)
 	}
 
-	fs := poll.FinalizedSlot
 	var baseDate time.Time
 	var rruleLine string
 

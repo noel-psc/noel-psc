@@ -1,140 +1,110 @@
-import type { ReactNode } from "react";
-import { NavLink, Link, useLocation } from "react-router";
-import { Moon, Sun, Dices, CalendarClock, ChartGantt, Compass } from "lucide-react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { Link, NavLink, useLocation, useNavigationType } from "react-router";
+import { BriefcaseBusiness, House, LayoutGrid, LockKeyhole, Moon, Sun } from "lucide-react";
+import { useWorkspace } from "../access/WorkspaceSession";
+import { ApiError } from "../lib/api";
 import { useTheme } from "../lib/theme";
-
-interface AppShellProps {
-  children: ReactNode;
-}
+import "../styles/site.css";
 
 const NAV_ITEMS = [
-  { to: "/", label: "首页", icon: Compass, end: true },
-  { to: "/tools/draw", label: "团队抽签", icon: Dices, end: false },
-  { to: "/tools/schedule", label: "约时间", icon: CalendarClock, end: false },
-  { to: "/tools/gantt", label: "项目进度", icon: ChartGantt, end: false },
+  { to: "/", label: "首页", icon: House },
+  { to: "/tools", label: "工具箱", icon: LayoutGrid },
+  { to: "/workspace", label: "工作台", icon: BriefcaseBusiness },
 ];
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children }: { children: ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const { pathname } = useLocation();
+  const navigation = useNavigationType();
+  useLayoutEffect(() => {
+    if (navigation === "PUSH") window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+  }, [navigation, pathname]);
+  const { status, lock } = useWorkspace();
+  const [locking, setLocking] = useState(false);
+  const [lockError, setLockError] = useState("");
   const isDark = theme === "dark";
-  const shellWidth =
-    pathname === "/" || pathname === "/tools/schedule"
-      ? "max-w-[820px]"
-      : "max-w-[1160px]";
+  const shellWidth = ["/", "/tools", "/workspace", "/tools/schedule"].includes(pathname)
+    ? "max-w-[820px]"
+    : "max-w-[1160px]";
 
+  async function lockWorkspace() {
+    setLocking(true);
+    setLockError("");
+    try {
+      await lock();
+    } catch (cause) {
+      setLockError(cause instanceof ApiError && cause.status === 429
+        ? "操作过于频繁，请稍后再锁定工作台。"
+        : "未能确认工作台已锁定，请检查网络后重试。");
+    } finally {
+      setLocking(false);
+    }
+  }
+
+  if (lockError && status?.unlocked === false) setLockError("");
   return (
-    <div className="min-h-dvh flex flex-col">
+    <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 px-4 pt-3 sm:px-6">
-        <div
-          className={`mx-auto flex ${shellWidth} items-center justify-between gap-3 rounded-full border px-3 py-2 sm:px-4`}
-          style={{
-            backgroundColor: "color-mix(in oklab, var(--surface-low) 90%, transparent)",
-            backdropFilter: "blur(12px)",
-            borderColor: "var(--border-subtle)",
-            boxShadow: "var(--shadow-capsule)",
-          }}
-        >
+        <div className={`site-bar mx-auto ${shellWidth}`}>
           <Link
             to="/"
-            className="rounded-full px-2.5 py-1 text-sm font-bold tracking-tight text-[var(--ink)] transition-colors hover:text-[var(--primary)]"
+            className="inline-flex min-h-11 items-center justify-self-start rounded-full px-2 text-sm font-bold tracking-tight hover:text-[var(--primary)]"
           >
             noel-psc
           </Link>
-
-          <nav
-            aria-label="主导航"
-            className="hidden items-center gap-1 rounded-full p-1 md:flex"
-            style={{ backgroundColor: "var(--surface-high)" }}
-          >
-            {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className="spring-ease rounded-full px-4 py-1.5 text-sm font-medium transition-colors hover:text-[var(--ink)]"
-                style={({ isActive }) => ({
-                  backgroundColor: isActive ? "var(--primary-soft)" : "transparent",
-                  color: isActive ? "var(--primary)" : "var(--ink-muted)",
-                })}
-              >
-                {item.label}
+          <nav aria-label="主导航" className="site-nav">
+            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              <NavLink key={to} to={to} end={to === "/"}>
+                <Icon className="size-4 md:hidden" aria-hidden="true" />
+                {label}
               </NavLink>
             ))}
           </nav>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? "切换为白昼主题" : "切换为 DMS 夜幕主题"}
-            className="spring-ease inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-high)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)]"
-          >
-            {isDark ? (
-              <>
-                <Sun className="h-3.5 w-3.5" style={{ color: "var(--gold)" }} aria-hidden="true" />
-                <span className="hidden sm:inline">白昼</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-3.5 w-3.5" style={{ color: "var(--primary)" }} aria-hidden="true" />
-                <span className="hidden sm:inline">夜幕</span>
-              </>
+          <div className="flex items-center justify-self-end gap-1">
+            {(status?.unlocked || locking || lockError) && (
+              <button type="button" className="site-control px-2.5" onClick={lockWorkspace} disabled={locking}>
+                <LockKeyhole className="size-4" aria-hidden="true" />
+                {locking ? "锁定中…" : "锁定工作台"}
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "切换为白昼主题" : "切换为 DMS 夜幕主题"}
+              className="site-control w-11 bg-[var(--surface-high)]"
+            >
+              {isDark ? (
+                <Sun className="size-[18px] text-[var(--gold)]" aria-hidden="true" />
+              ) : (
+                <Moon className="size-[18px] text-[var(--primary)]" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
+        {lockError && (
+          <p role="alert" className={`mx-auto mt-2 ${shellWidth} rounded-xl bg-[var(--danger-soft)] px-4 py-2 text-sm`}>
+            {lockError}
+          </p>
+        )}
       </header>
 
-      <main className={`mx-auto w-full ${shellWidth} flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-14 md:pt-8`}>
+      <main className={`mx-auto w-full ${shellWidth} flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pb-14`}>
         {children}
       </main>
 
-      <footer
-        className={`mx-auto hidden w-full ${shellWidth} items-center justify-between border-t px-6 py-6 text-xs md:flex`}
-        style={{
-          borderColor: "var(--border-subtle)",
-          color: "var(--ink-muted)",
-        }}
-      >
-        <span>noel-psc.cn</span>
-        <a
-          href="https://github.com/noel-psc"
-          target="_blank"
-          rel="noreferrer"
-          className="hover:underline"
-        >
-          GitHub
-        </a>
-      </footer>
-
-      <nav
-        aria-label="移动端底部导航"
-        className="fixed inset-x-4 bottom-3 z-40 flex items-center justify-around rounded-full border p-1.5 md:hidden"
-        style={{
-          backgroundColor: "color-mix(in oklab, var(--surface-low) 94%, transparent)",
-          backdropFilter: "blur(12px)",
-          borderColor: "var(--border-subtle)",
-          boxShadow: "var(--shadow-capsule)",
-        }}
-      >
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className="flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-1 py-2 text-xs font-medium transition-colors"
-              style={({ isActive }) => ({
-                backgroundColor: isActive ? "var(--primary-soft)" : "transparent",
-                color: isActive ? "var(--primary)" : "var(--ink-muted)",
-              })}
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{item.label}</span>
-            </NavLink>
-          );
-        })}
-      </nav>
+      {pathname !== "/" && (
+        <footer className={`mx-auto hidden w-full ${shellWidth} items-center justify-between border-t border-[var(--border-subtle)] px-6 py-4 text-xs text-[var(--ink-muted)] md:flex`}>
+          <span>noel-psc.cn</span>
+          <a
+            href="https://github.com/noel-psc"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center hover:underline"
+          >
+            GitHub
+          </a>
+        </footer>
+      )}
     </div>
   );
 }

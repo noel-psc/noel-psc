@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useProjectAccess } from "../access/ProjectAccess";
 
 export type RealtimeStatus = "idle" | "connecting" | "live" | "reconnecting";
 
@@ -6,11 +7,11 @@ interface UseRoomEventsOptions {
   eventName: string;
   onEvent: (payload: Record<string, unknown>) => void;
   onOpen?: () => void;
-  onDisconnect?: (closed: boolean) => void;
 }
 
 export function useRoomEvents(url: string | null, options: UseRoomEventsOptions) {
   const { eventName } = options;
+  const { refresh, info } = useProjectAccess("optional");
   const [status, setStatus] = useState<RealtimeStatus>(() => (url ? "connecting" : "idle"));
   const [onlineCount, setOnlineCount] = useState(1);
 
@@ -60,15 +61,16 @@ export function useRoomEvents(url: string | null, options: UseRoomEventsOptions)
       }
     });
 
+    es.addEventListener("access_changed", () => void refresh?.());
     es.onerror = () => {
       setStatus("reconnecting");
-      callbacks.current.onDisconnect?.(es.readyState === EventSource.CLOSED);
+      void refresh?.();
     };
 
     return () => {
       es.close();
     };
-  }, [url, eventName]);
+  }, [url, eventName, refresh, info?.version, info?.role]);
 
   return { status, onlineCount };
 }

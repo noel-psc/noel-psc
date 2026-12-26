@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,6 +36,9 @@ function resolveLocalExecutable(): string | undefined {
 }
 
 const executablePath = resolveLocalExecutable();
+const binary = path.resolve(import.meta.dirname, "../bin/noel-psc");
+const testPassphrase = process.env.NOEL_E2E_OWNER ??= randomUUID();
+const verifier = execFileSync(binary, ["hash-workspace-passphrase"], { input: testPassphrase, encoding: "utf8" }).trim();
 
 export default defineConfig({
   testDir: "./e2e",
@@ -47,8 +52,13 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command:
-      "sh -c 'rm -rf /tmp/noel-psc-e2e-data && mkdir -p /tmp/noel-psc-e2e-data && LISTEN_ADDR=127.0.0.1:18099 DATA_DIR=/tmp/noel-psc-e2e-data RATE_LIMIT_RPM=0 /tmp/noel-psc-e2e'",
+    command: "../bin/noel-psc",
+    env: {
+      LISTEN_ADDR: "127.0.0.1:18099",
+      DATA_DIR: ":memory:",
+      RATE_LIMIT_RPM: "0",
+      WORKSPACE_PASSPHRASE_HASH: verifier,
+    },
     url: "http://127.0.0.1:18099/healthz",
     reuseExistingServer: false,
     timeout: 30_000,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { STATUS_LABEL, validateBoardData, type GanttBoardData, type GanttTask } from "./engine";
-import { GanttModal } from "./GanttModal";
+import { Modal } from "../../components/Modal";
 import { errorText } from "./GanttAccess";
 
 export function TaskDetails({ task, board, onClose, onSelect, onEdit }: {
@@ -20,7 +20,7 @@ export function TaskDetails({ task, board, onClose, onSelect, onEdit }: {
     ))}</dd>
   </div>;
   return (
-    <GanttModal title={task.task} onClose={onClose}>
+    <Modal title={task.task} onClose={onClose}>
       <dl className="gantt-details">
         <div><dt>状态</dt><dd>{STATUS_LABEL[task.status]}{task.milestone && " · 里程碑"}</dd></div>
         <div><dt>负责人</dt><dd>{task.owner || "未分配"}</dd></div>
@@ -32,7 +32,7 @@ export function TaskDetails({ task, board, onClose, onSelect, onEdit }: {
       {onEdit && <div className="mt-5 flex justify-end">
         <button className="gantt-btn primary" onClick={onEdit}><Pencil size={15} />编辑任务</button>
       </div>}
-    </GanttModal>
+    </Modal>
   );
 }
 
@@ -44,7 +44,7 @@ export function BoardDetails({ board, onClose, onSave }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <GanttModal title="编辑看板" busy={busy} onClose={onClose}>
+    <Modal title="编辑看板" busy={busy} onClose={onClose}>
       <form className="gantt-form" onSubmit={async (e) => {
         e.preventDefault();
         const raw = new FormData(e.currentTarget);
@@ -65,6 +65,6 @@ export function BoardDetails({ board, onClose, onSave }: {
         {error && <p role="alert" className="gantt-error">{error}</p>}
         <button className="gantt-btn primary" disabled={busy}>{busy ? "正在保存…" : "保存"}</button>
       </form>
-    </GanttModal>
+    </Modal>
   );
 }

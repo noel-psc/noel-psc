@@ -4,13 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/realtime"
 )
 
-// Handler exposes HTTP endpoints and SSE real-time streams for the Team Draw module.
+// Handler exposes Team Draw endpoints and publishes room changes.
 type Handler struct {
 	svc    *Service
 	broker *realtime.Broker
@@ -25,7 +25,6 @@ func NewHandler(svc *Service, broker *realtime.Broker) *Handler {
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/draw/rooms", h.createRoom)
 	mux.HandleFunc("GET /api/v1/draw/rooms/{code}", h.getRoom)
-	mux.HandleFunc("GET /api/v1/draw/rooms/{code}/events", h.streamEvents)
 	mux.HandleFunc("PATCH /api/v1/draw/rooms/{code}", h.updateRoom)
 	mux.HandleFunc("POST /api/v1/draw/rooms/{code}/candidates", h.addCandidates)
 	mux.HandleFunc("DELETE /api/v1/draw/rooms/{code}/candidates/{candidateId}", h.deleteCandidate)
@@ -54,15 +53,6 @@ func (h *Handler) getRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
-}
-
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request) {
-	code := r.PathValue("code")
-	if _, err := h.svc.GetRoom(r.Context(), code, ""); err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
-	realtime.ServeSSE(w, r, h.broker, "draw:"+code, 25*time.Second)
 }
 
 func (h *Handler) updateRoom(w http.ResponseWriter, r *http.Request) {
@@ -146,6 +136,9 @@ func (h *Handler) resetPool(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	if access.WriteError(w, r, err) {
+		return
+	}
 	var de *DomainError
 	if errors.As(err, &de) {
 		httpx.WriteError(w, r, de.Status, de.Code, de.Message)

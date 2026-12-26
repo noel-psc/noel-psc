@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/config"
 	"github.com/noel-psc/noel-psc/server/internal/draw"
 	"github.com/noel-psc/noel-psc/server/internal/gantt"
@@ -26,6 +27,7 @@ type App struct {
 	drawSvc     *draw.Service
 	scheduleSvc *schedule.Service
 	ganttSvc    *gantt.Service
+	accessSvc   *access.Service
 	handler     http.Handler
 }
 
@@ -44,6 +46,10 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	scheduleSvc := schedule.NewService(sqlDB)
 	ganttSvc := gantt.NewService(sqlDB)
 	broker := realtime.NewBroker()
+	accessSvc, err := access.New(sqlDB, broker, cfg.TrustedProxies, cfg.WorkspacePassphraseHash)
+	if err != nil {
+		return nil, err
+	}
 
 	a := &App{
 		db:          sqlDB,
@@ -51,13 +57,15 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 		drawSvc:     drawSvc,
 		scheduleSvc: scheduleSvc,
 		ganttSvc:    ganttSvc,
+		accessSvc:   accessSvc,
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
 	draw.NewHandler(drawSvc, broker).RegisterRoutes(mux)
 	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
-	gantt.NewHandler(ganttSvc, broker, cfg.TrustedProxies).RegisterRoutes(mux)
+	gantt.NewHandler(ganttSvc, broker).RegisterRoutes(mux)
+	accessSvc.RegisterRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	})
@@ -66,6 +74,7 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	limiter := httpx.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.TrustedProxies)
 	var root http.Handler = mux
 	root = limiter.Middleware(root)
+	root = accessSvc.Middleware(root)
 	root = httpx.LoggingMiddleware(logger, cfg.TrustedProxies)(root)
 	root = securityHeadersMiddleware(root)
 	root = httpx.RequestIDMiddleware(root)
@@ -89,7 +98,11 @@ func (a *App) RunCleanupOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ganttDeleted, sessionsDeleted, err := a.ganttSvc.DeleteExpired(ctx)
+	ganttDeleted, err := a.ganttSvc.DeleteExpired(ctx)
+	if err != nil {
+		return err
+	}
+	sessionsDeleted, err := a.accessSvc.DeleteExpired(ctx)
 	if err != nil {
 		return err
 	}
@@ -98,7 +111,7 @@ func (a *App) RunCleanupOnce(ctx context.Context) error {
 			"draw_rooms_deleted", drawDeleted,
 			"schedule_polls_deleted", scheduleDeleted,
 			"gantt_boards_deleted", ganttDeleted,
-			"gantt_sessions_deleted", sessionsDeleted,
+			"access_sessions_deleted", sessionsDeleted,
 		)
 	}
 	return nil
@@ -143,9 +156,6 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
-		if strings.HasPrefix(r.URL.Path, "/api/v1/gantt/") {
-			w.Header().Set("Cache-Control", "no-store, no-transform")
-		}
 		next.ServeHTTP(w, r)
 	})
 }

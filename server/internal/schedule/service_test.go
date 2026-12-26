@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/db"
 )
 
@@ -33,6 +34,28 @@ func assertDomainStatus(t *testing.T, err error, wantStatus int, wantCode string
 	}
 	if de.Status != wantStatus || de.Code != wantCode {
 		t.Fatalf("got %d/%s, want %d/%s (%s)", de.Status, de.Code, wantStatus, wantCode, de.Message)
+	}
+}
+
+func assertAccessStatus(t *testing.T, err error, status int, code string) {
+	t.Helper()
+	var ae *access.Error
+	if !errors.As(err, &ae) || ae.Status != status || ae.Code != code {
+		t.Fatalf("expected access error %d/%s, got %v", status, code, err)
+	}
+}
+
+func TestPollCreationWithoutWorkspaceSessionRollsBack(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.CreatePoll(context.Background(), CreatePollRequest{
+		Title: "工作台活动", DateMode: "weekdays", Dates: []string{"mon"},
+		StartMinute: 600, EndMinute: 660, SlotMinutes: 30, Timezone: "UTC",
+		Access: &access.Options{Mode: "private", Workspace: true},
+	})
+	assertAccessStatus(t, err, http.StatusUnauthorized, "WORKSPACE_LOCKED")
+	var count int
+	if err := svc.db.QueryRow(`SELECT (SELECT count(*) FROM schedule_polls) + (SELECT count(*) FROM item_access)`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("failed workspace creation left %d rows: %v", count, err)
 	}
 }
 
@@ -133,6 +156,14 @@ func TestParticipantOverwriteProtectionAndRecommendations(t *testing.T) {
 		t.Fatalf("unexpected Alice response: %+v", aliceRes)
 	}
 
+	// An invalid management link takes precedence even over a valid participant token.
+	_, err = svc.GetPoll(ctx, code, "wrong-token", aliceRes.ParticipantToken)
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
+	_, err = svc.UpsertResponse(ctx, code, aliceRes.ParticipantToken, "wrong-token", UpsertResponseRequest{Name: "Alice"})
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
+	_, err = svc.DeleteParticipant(ctx, code, "wrong-token", aliceRes.ParticipantToken, aliceRes.Participant.ID)
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
+
 	// Stranger tries to overwrite "alice" without token -> 409
 	_, err = svc.UpsertResponse(ctx, code, "", "", UpsertResponseRequest{
 		Name: " alice ",
@@ -192,6 +223,53 @@ func TestParticipantOverwriteProtectionAndRecommendations(t *testing.T) {
 	if len(afterDel.Participants) != 1 {
 		t.Fatalf("expected 1 participant left, got %d", len(afterDel.Participants))
 	}
+	remaining, err := svc.DeleteParticipant(ctx, code, "", aliceRes.ParticipantToken, aliceRes.Participant.ID)
+	if err != nil || remaining.CanManage || len(remaining.Participants) != 0 {
+		t.Fatalf("participant could not remove own response: %+v, err=%v", remaining, err)
+	}
+}
+
+func TestParticipantTokenCannotUnlockPasswordPoll(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+	created, err := svc.CreatePoll(ctx, CreatePollRequest{
+		Title: "小组讨论", DateMode: "weekdays", Dates: []string{"mon"},
+		StartMinute: 600, EndMinute: 660, SlotMinutes: 30, Timezone: "UTC",
+		Access: &access.Options{Mode: "password", Passphrase: "test-poll-passphrase"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := created.Poll.Code
+	_, err = svc.ExportICS(ctx, code, "")
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	response, err := svc.UpsertResponse(ctx, code, "", created.ManageToken, UpsertResponseRequest{
+		Name: "A", Slots: []AvailabilityEntry{{DateKey: "mon", MinuteOfDay: 600, Status: "available"}},
+	})
+	if err != nil || !response.Poll.CanManage || response.ParticipantToken == "" {
+		t.Fatalf("manager submission failed: %v", err)
+	}
+	token := response.ParticipantToken
+	_, err = svc.GetPoll(ctx, code, "", token)
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	_, err = svc.UpsertResponse(ctx, code, token, "", UpsertResponseRequest{Name: "A"})
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	_, err = svc.DeleteParticipant(ctx, code, "", token, response.Participant.ID)
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+
+	var patch UpdatePollRequest
+	patch.FinalizedSlot.Set = true
+	patch.FinalizedSlot.Value = FinalizedSlot{DateKey: "mon", StartMinute: 600, EndMinute: 630}
+	updated, err := svc.UpdatePoll(ctx, code, created.ManageToken, patch)
+	if err != nil || len(updated.Participants) != 1 || len(updated.Participants[0].Slots) != 1 {
+		t.Fatalf("responses after rejected edits: %+v, err=%v", updated.Participants, err)
+	}
+	_, err = svc.ExportICS(ctx, code, "")
+	assertAccessStatus(t, err, http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	ics, err := svc.ExportICS(ctx, code, created.ManageToken)
+	if err != nil || !strings.Contains(ics, "SUMMARY:小组讨论") {
+		t.Fatalf("manager calendar export failed: %v", err)
+	}
 }
 
 func TestFinalizeClearAndExportICS(t *testing.T) {
@@ -216,7 +294,7 @@ func TestFinalizeClearAndExportICS(t *testing.T) {
 	}
 
 	// Unfinalized ICS returns 409
-	_, err = svc.ExportICS(ctx, created.Poll.Code)
+	_, err = svc.ExportICS(ctx, created.Poll.Code, "")
 	assertDomainStatus(t, err, http.StatusConflict, "NOT_FINALIZED")
 
 	// Finalize 19:00-20:00 Asia/Shanghai => 11:00Z-12:00Z UTC
@@ -224,12 +302,18 @@ func TestFinalizeClearAndExportICS(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"finalizedSlot":{"dateKey":"2026-12-16","startMinute":1140,"endMinute":1200,"note":"腾讯会议"}}`), &patchReq); err != nil {
 		t.Fatalf("unmarshal patch: %v", err)
 	}
+	_, err = svc.UpdatePoll(ctx, created.Poll.Code, "", patchReq)
+	assertAccessStatus(t, err, http.StatusUnauthorized, "MANAGE_TOKEN_REQUIRED")
+	_, err = svc.UpdatePoll(ctx, created.Poll.Code, "wrong-token", patchReq)
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
 	updated, err := svc.UpdatePoll(ctx, created.Poll.Code, created.ManageToken, patchReq)
 	if err != nil || updated.FinalizedSlot == nil {
 		t.Fatalf("finalize failed: %v", err)
 	}
 
-	ics, err := svc.ExportICS(ctx, created.Poll.Code)
+	_, err = svc.ExportICS(ctx, created.Poll.Code, "wrong-token")
+	assertAccessStatus(t, err, http.StatusForbidden, "INVALID_MANAGER")
+	ics, err := svc.ExportICS(ctx, created.Poll.Code, "")
 	if err != nil {
 		t.Fatalf("ExportICS failed: %v", err)
 	}
@@ -276,7 +360,13 @@ func TestFinalizeClearAndExportICS(t *testing.T) {
 	if _, err := svc.UpdatePoll(ctx, weekly.Poll.Code, weekly.ManageToken, weeklyPatch); err != nil {
 		t.Fatalf("finalize weekly failed: %v", err)
 	}
-	weeklyICS, err := svc.ExportICS(ctx, weekly.Poll.Code)
+	archived := true
+	if _, err := svc.UpdatePoll(ctx, weekly.Poll.Code, weekly.ManageToken, UpdatePollRequest{Archived: &archived}); err != nil {
+		t.Fatalf("archive weekly poll: %v", err)
+	}
+	_, err = svc.UpdatePoll(ctx, weekly.Poll.Code, weekly.ManageToken, clearReq)
+	assertDomainStatus(t, err, http.StatusConflict, "POLL_ARCHIVED")
+	weeklyICS, err := svc.ExportICS(ctx, weekly.Poll.Code, "")
 	if err != nil {
 		t.Fatalf("weekly ICS failed: %v", err)
 	}

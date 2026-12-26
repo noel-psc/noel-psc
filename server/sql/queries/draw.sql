@@ -2,7 +2,6 @@
 INSERT INTO draw_rooms (
     code,
     title,
-    manage_token_hash,
     allow_self_join,
     candidates_locked,
     archived,
@@ -10,7 +9,7 @@ INSERT INTO draw_rooms (
     updated_at,
     expires_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 )
 RETURNING *;
 

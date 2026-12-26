@@ -5,39 +5,31 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"net/netip"
-	"net/url"
-	"strings"
-	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/realtime"
 )
 
 const (
 	boardPath    = "/api/v1/gantt/boards"
-	viewerCookie = "gantt_view"
 	manageHeader = "X-Manage-Token"
 	boardUpdated = "board_updated"
 )
 
 type Handler struct {
-	svc            *Service
-	broker         *realtime.Broker
-	trustedProxies []netip.Prefix
+	svc    *Service
+	broker *realtime.Broker
 }
 
-func NewHandler(svc *Service, broker *realtime.Broker, trustedProxies []netip.Prefix) *Handler {
-	return &Handler{svc: svc, broker: broker, trustedProxies: trustedProxies}
+func NewHandler(svc *Service, broker *realtime.Broker) *Handler {
+	return &Handler{svc: svc, broker: broker}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+boardPath, h.createBoard)
 	mux.HandleFunc("GET "+boardPath+"/{code}", h.getBoard)
 	mux.HandleFunc("PATCH "+boardPath+"/{code}", h.updateBoard)
-	mux.HandleFunc("POST "+boardPath+"/{code}/session", h.unlock)
-	mux.HandleFunc("DELETE "+boardPath+"/{code}/session", h.leave)
-	mux.HandleFunc("GET "+boardPath+"/{code}/events", h.streamEvents)
 }
 
 // Enforce item counts while decoding: a small body full of empty objects
@@ -82,39 +74,15 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 }
 
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	if access.WriteError(w, r, err) {
+		return
+	}
 	var de *DomainError
 	if errors.As(err, &de) {
 		httpx.WriteError(w, r, de.Status, de.Code, de.Message)
 		return
 	}
 	httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
-}
-
-func sessionHash(r *http.Request) string {
-	cookie, err := r.Cookie(viewerCookie)
-	if err != nil || cookie.Value == "" {
-		return ""
-	}
-	return httpx.HashToken(cookie.Value)
-}
-
-func setViewerCookie(w http.ResponseWriter, r *http.Request, token string) {
-	host := (&url.URL{Host: r.Host}).Hostname()
-	addr, _ := netip.ParseAddr(host)
-	loopback := addr.IsLoopback() || strings.EqualFold(host, "localhost")
-	cookie := &http.Cookie{
-		Name:     viewerCookie,
-		Value:    token,
-		Path:     boardPath + "/" + url.PathEscape(r.PathValue("code")),
-		MaxAge:   int(sessionTTL / time.Second),
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-		Secure:   r.TLS != nil || !loopback,
-	}
-	if token == "" {
-		cookie.MaxAge = -1
-	}
-	http.SetCookie(w, cookie)
 }
 
 func (h *Handler) createBoard(w http.ResponseWriter, r *http.Request) {
@@ -131,13 +99,10 @@ func (h *Handler) createBoard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getBoard(w http.ResponseWriter, r *http.Request) {
-	board, token, err := h.svc.GetBoard(r.Context(), r.PathValue("code"), r.Header.Values(manageHeader), sessionHash(r))
+	board, err := h.svc.GetBoard(r.Context(), r.PathValue("code"), r.Header.Get(manageHeader))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
-	}
-	if token != "" {
-		setViewerCookie(w, r, token)
 	}
 	httpx.WriteJSON(w, http.StatusOK, board)
 }
@@ -147,41 +112,11 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	board, err := h.svc.UpdateBoard(r.Context(), r.PathValue("code"), r.Header.Values(manageHeader), req)
+	board, err := h.svc.UpdateBoard(r.Context(), r.PathValue("code"), r.Header.Get(manageHeader), req)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
 	h.broker.Publish("gantt:"+board.Code, boardUpdated, struct{}{})
 	httpx.WriteJSON(w, http.StatusOK, board)
-}
-
-func (h *Handler) unlock(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Passphrase string `json:"passphrase"`
-	}
-	if !decode(w, r, &req) {
-		return
-	}
-	board, token, err := h.svc.Unlock(r.Context(), r.PathValue("code"), httpx.ClientIP(r, h.trustedProxies), req.Passphrase)
-	if err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
-	setViewerCookie(w, r, token)
-	httpx.WriteJSON(w, http.StatusOK, board)
-}
-
-func (h *Handler) leave(w http.ResponseWriter, r *http.Request) {
-	code := r.PathValue("code")
-	revoked, err := h.svc.Leave(r.Context(), code, sessionHash(r))
-	if err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
-	if revoked {
-		h.broker.Publish("gantt:"+code, boardUpdated, struct{}{})
-	}
-	setViewerCookie(w, r, "")
-	w.WriteHeader(http.StatusNoContent)
 }

@@ -3,7 +3,6 @@ INSERT INTO schedule_polls (
     code,
     title,
     description,
-    manage_token_hash,
     date_mode,
     dates_json,
     start_minute,
@@ -16,7 +15,7 @@ INSERT INTO schedule_polls (
     updated_at,
     expires_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 RETURNING *;
 

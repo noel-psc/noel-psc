@@ -21,7 +21,6 @@ type DrawRoom struct {
 	ID               int64
 	Code             string
 	Title            string
-	ManageTokenHash  string
 	AllowSelfJoin    int64
 	CandidatesLocked int64
 	Archived         int64
@@ -43,19 +42,37 @@ type DrawRound struct {
 }
 
 type GanttBoard struct {
-	Code            string
-	DataJson        string
-	ManageTokenHash string
-	PassphraseHash  string
-	Revision        int64
-	Archived        int64
-	ExpiresAt       int64
+	Code      string
+	DataJson  string
+	Revision  int64
+	Archived  int64
+	ExpiresAt int64
 }
 
-type GanttSession struct {
+type ItemAccess struct {
+	Tool            string
+	Code            string
+	Ownership       string
+	Mode            string
+	ManageTokenHash string
+	PassphraseHash  string
+	Version         int64
+	OpenedAt        int64
+}
+
+type ItemSession struct {
 	TokenHash string
+	Tool      string
 	Code      string
 	ExpiresAt int64
+}
+
+type ProjectCatalog struct {
+	Tool      string
+	Code      string
+	Title     string
+	Archived  int64
+	ExpiresAt interface{}
 }
 
 type ScheduleAvailability struct {
@@ -76,20 +93,24 @@ type ScheduleParticipant struct {
 }
 
 type SchedulePoll struct {
-	ID              int64
-	Code            string
-	Title           string
-	Description     string
-	ManageTokenHash string
-	DateMode        string
-	DatesJson       string
-	StartMinute     int64
-	EndMinute       int64
-	SlotMinutes     int64
-	Timezone        string
-	FinalizedJson   sql.NullString
-	Archived        int64
-	CreatedAt       string
-	UpdatedAt       string
-	ExpiresAt       string
+	ID            int64
+	Code          string
+	Title         string
+	Description   string
+	DateMode      string
+	DatesJson     string
+	StartMinute   int64
+	EndMinute     int64
+	SlotMinutes   int64
+	Timezone      string
+	FinalizedJson sql.NullString
+	Archived      int64
+	CreatedAt     string
+	UpdatedAt     string
+	ExpiresAt     string
+}
+
+type WorkspaceSession struct {
+	TokenHash string
+	ExpiresAt int64
 }

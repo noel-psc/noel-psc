@@ -10,66 +10,27 @@ import (
 )
 
 const createGanttBoard = `-- name: CreateGanttBoard :one
-INSERT INTO gantt_boards (code, data_json, manage_token_hash, passphrase_hash, expires_at)
-VALUES (?, ?, ?, ?, ?) RETURNING code, data_json, manage_token_hash, passphrase_hash, revision, archived, expires_at
+INSERT INTO gantt_boards (code, data_json, expires_at)
+VALUES (?, ?, ?) RETURNING code, data_json, revision, archived, expires_at
 `
 
 type CreateGanttBoardParams struct {
-	Code            string
-	DataJson        string
-	ManageTokenHash string
-	PassphraseHash  string
-	ExpiresAt       int64
+	Code      string
+	DataJson  string
+	ExpiresAt int64
 }
 
 func (q *Queries) CreateGanttBoard(ctx context.Context, arg CreateGanttBoardParams) (GanttBoard, error) {
-	row := q.db.QueryRowContext(ctx, createGanttBoard,
-		arg.Code,
-		arg.DataJson,
-		arg.ManageTokenHash,
-		arg.PassphraseHash,
-		arg.ExpiresAt,
-	)
+	row := q.db.QueryRowContext(ctx, createGanttBoard, arg.Code, arg.DataJson, arg.ExpiresAt)
 	var i GanttBoard
 	err := row.Scan(
 		&i.Code,
 		&i.DataJson,
-		&i.ManageTokenHash,
-		&i.PassphraseHash,
 		&i.Revision,
 		&i.Archived,
 		&i.ExpiresAt,
 	)
 	return i, err
-}
-
-const createGanttSession = `-- name: CreateGanttSession :execrows
-INSERT INTO gantt_sessions (token_hash, code, expires_at)
-SELECT CAST(?1 AS TEXT), b.code, CAST(?2 AS INTEGER)
-FROM gantt_boards b
-WHERE b.code = ?3 AND b.passphrase_hash = ?4 AND b.expires_at > ?5
-`
-
-type CreateGanttSessionParams struct {
-	TokenHash      string
-	SessionExpiry  int64
-	Code           string
-	PassphraseHash string
-	NowSec         int64
-}
-
-func (q *Queries) CreateGanttSession(ctx context.Context, arg CreateGanttSessionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, createGanttSession,
-		arg.TokenHash,
-		arg.SessionExpiry,
-		arg.Code,
-		arg.PassphraseHash,
-		arg.NowSec,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const deleteExpiredGanttBoards = `-- name: DeleteExpiredGanttBoards :execrows
@@ -84,34 +45,8 @@ func (q *Queries) DeleteExpiredGanttBoards(ctx context.Context, expiresAt int64)
 	return result.RowsAffected()
 }
 
-const deleteExpiredGanttSessions = `-- name: DeleteExpiredGanttSessions :execrows
-DELETE FROM gantt_sessions WHERE expires_at <= ?
-`
-
-func (q *Queries) DeleteExpiredGanttSessions(ctx context.Context, expiresAt int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteExpiredGanttSessions, expiresAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteGanttSession = `-- name: DeleteGanttSession :exec
-DELETE FROM gantt_sessions WHERE token_hash = ? AND code = ?
-`
-
-type DeleteGanttSessionParams struct {
-	TokenHash string
-	Code      string
-}
-
-func (q *Queries) DeleteGanttSession(ctx context.Context, arg DeleteGanttSessionParams) error {
-	_, err := q.db.ExecContext(ctx, deleteGanttSession, arg.TokenHash, arg.Code)
-	return err
-}
-
 const getGanttBoard = `-- name: GetGanttBoard :one
-SELECT code, data_json, manage_token_hash, passphrase_hash, revision, archived, expires_at FROM gantt_boards WHERE code = ? AND expires_at > ?
+SELECT code, data_json, revision, archived, expires_at FROM gantt_boards WHERE code = ? AND expires_at > ?
 `
 
 type GetGanttBoardParams struct {
@@ -125,8 +60,6 @@ func (q *Queries) GetGanttBoard(ctx context.Context, arg GetGanttBoardParams) (G
 	err := row.Scan(
 		&i.Code,
 		&i.DataJson,
-		&i.ManageTokenHash,
-		&i.PassphraseHash,
 		&i.Revision,
 		&i.Archived,
 		&i.ExpiresAt,
@@ -134,54 +67,26 @@ func (q *Queries) GetGanttBoard(ctx context.Context, arg GetGanttBoardParams) (G
 	return i, err
 }
 
-const getGanttSessionExpiry = `-- name: GetGanttSessionExpiry :one
-SELECT expires_at FROM gantt_sessions WHERE token_hash = ? AND code = ? AND expires_at > ?
-`
-
-type GetGanttSessionExpiryParams struct {
-	TokenHash string
-	Code      string
-	ExpiresAt int64
-}
-
-func (q *Queries) GetGanttSessionExpiry(ctx context.Context, arg GetGanttSessionExpiryParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getGanttSessionExpiry, arg.TokenHash, arg.Code, arg.ExpiresAt)
-	var expires_at int64
-	err := row.Scan(&expires_at)
-	return expires_at, err
-}
-
-const revokeGanttSessions = `-- name: RevokeGanttSessions :exec
-DELETE FROM gantt_sessions WHERE code = ?
-`
-
-func (q *Queries) RevokeGanttSessions(ctx context.Context, code string) error {
-	_, err := q.db.ExecContext(ctx, revokeGanttSessions, code)
-	return err
-}
-
 const updateGanttBoard = `-- name: UpdateGanttBoard :one
 UPDATE gantt_boards
-SET data_json = ?1, passphrase_hash = ?2,
-    archived = ?3, expires_at = ?4, revision = revision + 1
-WHERE code = ?5 AND revision = ?6 AND archived = 0 AND expires_at > ?7
-RETURNING code, data_json, manage_token_hash, passphrase_hash, revision, archived, expires_at
+SET data_json = ?1,
+    archived = ?2, expires_at = ?3, revision = revision + 1
+WHERE code = ?4 AND revision = ?5 AND archived = 0 AND expires_at > ?6
+RETURNING code, data_json, revision, archived, expires_at
 `
 
 type UpdateGanttBoardParams struct {
-	DataJson       string
-	PassphraseHash string
-	Archived       int64
-	ExpiresAt      int64
-	Code           string
-	Revision       int64
-	NowSec         int64
+	DataJson  string
+	Archived  int64
+	ExpiresAt int64
+	Code      string
+	Revision  int64
+	NowSec    int64
 }
 
 func (q *Queries) UpdateGanttBoard(ctx context.Context, arg UpdateGanttBoardParams) (GanttBoard, error) {
 	row := q.db.QueryRowContext(ctx, updateGanttBoard,
 		arg.DataJson,
-		arg.PassphraseHash,
 		arg.Archived,
 		arg.ExpiresAt,
 		arg.Code,
@@ -192,8 +97,6 @@ func (q *Queries) UpdateGanttBoard(ctx context.Context, arg UpdateGanttBoardPara
 	err := row.Scan(
 		&i.Code,
 		&i.DataJson,
-		&i.ManageTokenHash,
-		&i.PassphraseHash,
 		&i.Revision,
 		&i.Archived,
 		&i.ExpiresAt,

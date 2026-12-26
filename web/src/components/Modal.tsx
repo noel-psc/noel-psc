@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import "./Modal.css";
 
 interface ModalProps {
   title: string;
@@ -9,7 +10,7 @@ interface ModalProps {
   onClose: () => void;
 }
 
-export function GanttModal({ title, children, busy, wide, onClose }: ModalProps) {
+export function Modal({ title, children, busy, wide, onClose }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useLayoutEffect(() => {
@@ -23,7 +24,7 @@ export function GanttModal({ title, children, busy, wide, onClose }: ModalProps)
       ref={dialog}
       aria-labelledby={heading}
       aria-busy={busy}
-      className={`gantt-modal${wide ? " wide" : ""}`}
+      className={`site-modal${wide ? " wide" : ""}`}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
@@ -31,7 +32,7 @@ export function GanttModal({ title, children, busy, wide, onClose }: ModalProps)
     >
       <header>
         <h2 id={heading}>{title}</h2>
-        <button type="button" className="gantt-icon" aria-label="关闭" disabled={busy} onClick={onClose}>
+        <button type="button" className="site-modal-close" aria-label="关闭" disabled={busy} onClick={onClose}>
           <X size={18} aria-hidden />
         </button>
       </header>

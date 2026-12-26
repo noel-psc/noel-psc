@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { AccessFields, useCreateAccess } from "../../access/CreateAccess";
 import { ApiError, scheduleApi } from "../../lib/api";
-import { saveScheduleManageToken } from "../../lib/storage";
 import {
-  buildUpcomingDates,
-  computeGridCellCount,
-  formatDateHeader,
-  formatMinuteOfDay,
-  getLocalTimezone,
-  WEEKDAY_OPTIONS,
+    buildUpcomingDates,
+    computeGridCellCount,
+    formatDateHeader,
+    formatMinuteOfDay,
+    getLocalTimezone,
+    WEEKDAY_OPTIONS,
 } from "./time";
 
 const TIMEZONE_PRESETS = [
@@ -21,7 +20,7 @@ const TIMEZONE_PRESETS = [
 ];
 
 export function ScheduleCreatePage() {
-  const navigate = useNavigate();
+  const creation = useCreateAccess("schedule");
 
   const upcoming14 = useMemo(() => buildUpcomingDates(14), []);
   const [title, setTitle] = useState("");
@@ -77,6 +76,7 @@ export function ScheduleCreatePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || !creation.ready) return;
     setErrorMsg("");
     if (!title.trim()) {
       setErrorMsg("请填写活动标题");
@@ -98,6 +98,7 @@ export function ScheduleCreatePage() {
     setSubmitting(true);
     try {
       const created = await scheduleApi.createPoll({
+        access: creation.options,
         title: title.trim(),
         description: description.trim(),
         dateMode,
@@ -107,10 +108,7 @@ export function ScheduleCreatePage() {
         slotMinutes,
         timezone,
       });
-      saveScheduleManageToken(created.poll.code, created.manageToken);
-      await navigate(`/tools/schedule/${created.poll.code}`, {
-        state: { justCreatedManageToken: created.manageToken },
-      });
+      creation.complete(created.poll.code, created.manageToken);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "创建活动失败");
     } finally {
@@ -372,6 +370,8 @@ export function ScheduleCreatePage() {
           </div>
         </div>
 
+        <AccessFields creation={creation} />
+
         {errorMsg ? (
           <p
             role="alert"
@@ -384,7 +384,7 @@ export function ScheduleCreatePage() {
 
         <button
           type="submit"
-          disabled={submitting || exceedsGridLimit}
+          disabled={submitting || exceedsGridLimit || !creation.ready}
           className="spring-ease inline-flex w-full items-center justify-center rounded-xl px-6 py-3 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
           style={{
             backgroundColor: "var(--primary)",

@@ -27,7 +27,6 @@ INSERT INTO schedule_polls (
     code,
     title,
     description,
-    manage_token_hash,
     date_mode,
     dates_json,
     start_minute,
@@ -40,27 +39,26 @@ INSERT INTO schedule_polls (
     updated_at,
     expires_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
-RETURNING id, code, title, description, manage_token_hash, date_mode, dates_json, start_minute, end_minute, slot_minutes, timezone, finalized_json, archived, created_at, updated_at, expires_at
+RETURNING id, code, title, description, date_mode, dates_json, start_minute, end_minute, slot_minutes, timezone, finalized_json, archived, created_at, updated_at, expires_at
 `
 
 type CreateSchedulePollParams struct {
-	Code            string
-	Title           string
-	Description     string
-	ManageTokenHash string
-	DateMode        string
-	DatesJson       string
-	StartMinute     int64
-	EndMinute       int64
-	SlotMinutes     int64
-	Timezone        string
-	FinalizedJson   sql.NullString
-	Archived        int64
-	CreatedAt       string
-	UpdatedAt       string
-	ExpiresAt       string
+	Code          string
+	Title         string
+	Description   string
+	DateMode      string
+	DatesJson     string
+	StartMinute   int64
+	EndMinute     int64
+	SlotMinutes   int64
+	Timezone      string
+	FinalizedJson sql.NullString
+	Archived      int64
+	CreatedAt     string
+	UpdatedAt     string
+	ExpiresAt     string
 }
 
 func (q *Queries) CreateSchedulePoll(ctx context.Context, arg CreateSchedulePollParams) (SchedulePoll, error) {
@@ -68,7 +66,6 @@ func (q *Queries) CreateSchedulePoll(ctx context.Context, arg CreateSchedulePoll
 		arg.Code,
 		arg.Title,
 		arg.Description,
-		arg.ManageTokenHash,
 		arg.DateMode,
 		arg.DatesJson,
 		arg.StartMinute,
@@ -87,7 +84,6 @@ func (q *Queries) CreateSchedulePoll(ctx context.Context, arg CreateSchedulePoll
 		&i.Code,
 		&i.Title,
 		&i.Description,
-		&i.ManageTokenHash,
 		&i.DateMode,
 		&i.DatesJson,
 		&i.StartMinute,
@@ -195,7 +191,7 @@ func (q *Queries) GetScheduleParticipantByNormalizedName(ctx context.Context, ar
 }
 
 const getSchedulePollByCode = `-- name: GetSchedulePollByCode :one
-SELECT id, code, title, description, manage_token_hash, date_mode, dates_json, start_minute, end_minute, slot_minutes, timezone, finalized_json, archived, created_at, updated_at, expires_at FROM schedule_polls
+SELECT id, code, title, description, date_mode, dates_json, start_minute, end_minute, slot_minutes, timezone, finalized_json, archived, created_at, updated_at, expires_at FROM schedule_polls
 WHERE code = ? AND expires_at > ?
 `
 
@@ -212,7 +208,6 @@ func (q *Queries) GetSchedulePollByCode(ctx context.Context, arg GetSchedulePoll
 		&i.Code,
 		&i.Title,
 		&i.Description,
-		&i.ManageTokenHash,
 		&i.DateMode,
 		&i.DatesJson,
 		&i.StartMinute,
@@ -429,7 +424,7 @@ SET
     updated_at = ?,
     expires_at = ?
 WHERE id = ?
-RETURNING id, code, title, description, manage_token_hash, date_mode, dates_json, start_minute, end_minute, slot_minutes, timezone, finalized_json, archived, created_at, updated_at, expires_at
+RETURNING id, code, title, description, date_mode, dates_json, start_minute, end_minute, slot_minutes, timezone, finalized_json, archived, created_at, updated_at, expires_at
 `
 
 type UpdateSchedulePollParams struct {
@@ -458,7 +453,6 @@ func (q *Queries) UpdateSchedulePoll(ctx context.Context, arg UpdateSchedulePoll
 		&i.Code,
 		&i.Title,
 		&i.Description,
-		&i.ManageTokenHash,
 		&i.DateMode,
 		&i.DatesJson,
 		&i.StartMinute,

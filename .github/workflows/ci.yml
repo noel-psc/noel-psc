@@ -42,7 +42,7 @@ jobs:
       - name: Build single binary for E2E
         run: |
           cd server
-          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/noel-psc-e2e ./cmd/noel-psc
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../bin/noel-psc ./cmd/noel-psc
 
       - name: Install Playwright Chromium
         working-directory: web

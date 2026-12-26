@@ -1,3 +1,5 @@
+import type { AccessInfo } from "../../lib/api";
+
 export const WEEKDAY_OPTIONS = [
   { key: "mon", label: "周一", short: "一" },
   { key: "tue", label: "周二", short: "二" },
@@ -160,7 +162,9 @@ export function buildGroupNoticeText(options: {
   endMinute: number;
   timezone: string;
   note?: string;
-  shareUrl: string;
+  mode: AccessInfo["mode"] | undefined;
+  code: string;
+  origin: string;
 }): string {
   const header = formatDateHeader(options.dateMode, options.dateKey);
   const dateLabel =
@@ -172,7 +176,9 @@ export function buildGroupNoticeText(options: {
   if (options.note) {
     lines.push(`备注：${options.note}`);
   }
-  lines.push(`详情与日历下载：${options.shareUrl}`);
+  if (options.mode === "link" || options.mode === "password") {
+    lines.push(`详情与日历下载：${options.origin}/tools/schedule/${encodeURIComponent(options.code)}`);
+  }
   return lines.join("\n");
 }
 

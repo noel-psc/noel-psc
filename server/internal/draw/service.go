@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
-	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/store"
 )
@@ -45,15 +45,16 @@ func newError(status int, code, message string) error {
 
 // CreateRoomRequest matches OpenAPI CreateDrawRoomRequest.
 type CreateRoomRequest struct {
-	Title         string   `json:"title"`
-	AllowSelfJoin bool     `json:"allowSelfJoin"`
-	Candidates    []string `json:"candidates"`
+	Access        *access.Options `json:"access"`
+	Title         string          `json:"title"`
+	AllowSelfJoin bool            `json:"allowSelfJoin"`
+	Candidates    []string        `json:"candidates"`
 }
 
 // CreateRoomResponse matches OpenAPI CreateDrawRoomResponse.
 type CreateRoomResponse struct {
 	Room        Room   `json:"room"`
-	ManageToken string `json:"manageToken"`
+	ManageToken string `json:"manageToken,omitempty"`
 }
 
 // UpdateRoomRequest matches OpenAPI UpdateDrawRoomRequest.
@@ -132,7 +133,7 @@ type Room struct {
 	ExpiresAt        string      `json:"expiresAt"`
 }
 
-// Service implements Team Draw room persistence, capability authorization, and CSPRNG rounds.
+// Service implements Team Draw room persistence, project authorization, and CSPRNG rounds.
 type Service struct {
 	db  *sql.DB
 	now func() time.Time
@@ -163,7 +164,7 @@ func (s *Service) CreateRoom(ctx context.Context, req CreateRoomRequest) (Create
 		return CreateRoomResponse{}, newError(http.StatusBadRequest, "TOO_MANY_CANDIDATES", "单房间最多支持 200 名候选人")
 	}
 
-	manageToken, err := httpx.GenerateToken()
+	creation, err := access.Prepare("draw", req.Access)
 	if err != nil {
 		return CreateRoomResponse{}, err
 	}
@@ -186,7 +187,6 @@ func (s *Service) CreateRoom(ctx context.Context, req CreateRoomRequest) (Create
 	roomRow, err := q.CreateDrawRoom(ctx, store.CreateDrawRoomParams{
 		Code:             code,
 		Title:            title,
-		ManageTokenHash:  httpx.HashToken(manageToken),
 		AllowSelfJoin:    boolToInt64(req.AllowSelfJoin),
 		CandidatesLocked: 0,
 		Archived:         0,
@@ -196,6 +196,9 @@ func (s *Service) CreateRoom(ctx context.Context, req CreateRoomRequest) (Create
 	})
 	if err != nil {
 		return CreateRoomResponse{}, fmt.Errorf("create draw room: %w", err)
+	}
+	if err := creation.Save(ctx, q, code); err != nil {
+		return CreateRoomResponse{}, err
 	}
 
 	for _, name := range cleanedNames {
@@ -220,24 +223,36 @@ func (s *Service) CreateRoom(ctx context.Context, req CreateRoomRequest) (Create
 
 	return CreateRoomResponse{
 		Room:        roomDTO,
-		ManageToken: manageToken,
+		ManageToken: creation.ManageToken,
 	}, nil
 }
 
 // GetRoom fetches an active non-expired Draw Room by code.
 func (s *Service) GetRoom(ctx context.Context, code, manageToken string) (Room, error) {
-	q := store.New(s.db)
-	roomRow, err := s.getActiveRoom(ctx, q, code)
+	// Keep the access check, candidates and round history in one snapshot.
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Room{}, err
 	}
-	canManage := httpx.VerifyToken(manageToken, roomRow.ManageTokenHash)
-	return s.assembleRoom(ctx, q, roomRow, canManage)
+	defer func() { _ = tx.Rollback() }()
+
+	q := store.New(tx)
+	roomRow, grant, err := s.getActiveRoom(ctx, q, code, manageToken)
+	if err != nil {
+		return Room{}, err
+	}
+	return s.assembleRoom(ctx, q, roomRow, grant.CanManage)
 }
 
-// UpdateRoom updates title, flags, or archive state when authorized by Capability Token.
+// UpdateRoom lets a manager change settings or archive the room.
 func (s *Service) UpdateRoom(ctx context.Context, code, manageToken string, req UpdateRoomRequest) (Room, error) {
-	q := store.New(s.db)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Room{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := store.New(tx)
 	roomRow, err := s.requireManagedRoom(ctx, q, code, manageToken)
 	if err != nil {
 		return Room{}, err
@@ -286,7 +301,14 @@ func (s *Service) UpdateRoom(ctx context.Context, code, manageToken string, req 
 		return Room{}, fmt.Errorf("update draw room: %w", err)
 	}
 
-	return s.assembleRoom(ctx, q, updated, true)
+	room, err := s.assembleRoom(ctx, q, updated, true)
+	if err != nil {
+		return Room{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Room{}, fmt.Errorf("commit update room: %w", err)
+	}
+	return room, nil
 }
 
 // AddCandidates adds either one self-join candidate or a manager-authorized batch of candidates.
@@ -307,7 +329,7 @@ func (s *Service) AddCandidates(ctx context.Context, code, manageToken string, r
 	defer func() { _ = tx.Rollback() }()
 
 	q := store.New(tx)
-	roomRow, err := s.getActiveRoom(ctx, q, code)
+	roomRow, grant, err := s.getActiveRoom(ctx, q, code, manageToken)
 	if err != nil {
 		return AddCandidatesResponse{}, err
 	}
@@ -315,19 +337,12 @@ func (s *Service) AddCandidates(ctx context.Context, code, manageToken string, r
 		return AddCandidatesResponse{}, newError(http.StatusConflict, "ROOM_ARCHIVED", "抽签房间已归档，无法修改候选人")
 	}
 
-	hasToken := manageToken != ""
-	isManager := httpx.VerifyToken(manageToken, roomRow.ManageTokenHash)
-	if hasToken && !isManager {
-		return AddCandidatesResponse{}, newError(http.StatusForbidden, "INVALID_MANAGE_TOKEN", "管理凭证无效")
-	}
-
-	if !isManager {
-		if roomRow.AllowSelfJoin == 0 || roomRow.CandidatesLocked == 1 {
-			return AddCandidatesResponse{}, newError(http.StatusForbidden, "SELF_JOIN_DISABLED", "当前房间未开放自助报名或名单已锁定")
+	if len(names) != 1 {
+		if err := grant.RequireManager(); err != nil {
+			return AddCandidatesResponse{}, err
 		}
-		if len(names) != 1 {
-			return AddCandidatesResponse{}, newError(http.StatusForbidden, "MANAGE_TOKEN_REQUIRED", "批量导入名单需要管理凭证")
-		}
+	} else if !grant.CanManage && (roomRow.AllowSelfJoin == 0 || roomRow.CandidatesLocked == 1) {
+		return AddCandidatesResponse{}, newError(http.StatusForbidden, "SELF_JOIN_DISABLED", "当前房间未开放自助报名或名单已锁定")
 	}
 
 	existing, err := q.ListDrawCandidates(ctx, roomRow.ID)
@@ -395,7 +410,7 @@ func (s *Service) AddCandidates(ctx context.Context, code, manageToken string, r
 	}, nil
 }
 
-// DeleteCandidate removes a single candidate by ID when authorized by Capability Token.
+// DeleteCandidate lets a manager remove a single candidate by ID.
 func (s *Service) DeleteCandidate(ctx context.Context, code, manageToken string, candidateID int64) (Room, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -407,9 +422,6 @@ func (s *Service) DeleteCandidate(ctx context.Context, code, manageToken string,
 	roomRow, err := s.requireManagedRoom(ctx, q, code, manageToken)
 	if err != nil {
 		return Room{}, err
-	}
-	if roomRow.Archived == 1 {
-		return Room{}, newError(http.StatusConflict, "ROOM_ARCHIVED", "抽签房间已归档，无法移除候选人")
 	}
 
 	affected, err := q.DeleteDrawCandidate(ctx, store.DeleteDrawCandidateParams{
@@ -466,9 +478,6 @@ func (s *Service) ExecuteRound(ctx context.Context, code, manageToken string, re
 	roomRow, err := s.requireManagedRoom(ctx, q, code, manageToken)
 	if err != nil {
 		return ExecuteRoundResponse{}, err
-	}
-	if roomRow.Archived == 1 {
-		return ExecuteRoundResponse{}, newError(http.StatusConflict, "ROOM_ARCHIVED", "抽签房间已归档，无法继续开奖")
 	}
 
 	roundCount, err := q.CountDrawRounds(ctx, roomRow.ID)
@@ -634,9 +643,6 @@ func (s *Service) ResetPool(ctx context.Context, code, manageToken string) (Room
 	if err != nil {
 		return Room{}, err
 	}
-	if roomRow.Archived == 1 {
-		return Room{}, newError(http.StatusConflict, "ROOM_ARCHIVED", "抽签房间已归档，无法重置抽签池")
-	}
 
 	if err := q.ResetDrawRoomPool(ctx, roomRow.ID); err != nil {
 		return Room{}, fmt.Errorf("reset pool: %w", err)
@@ -671,33 +677,34 @@ func (s *Service) DeleteExpired(ctx context.Context) (int64, error) {
 	return store.New(s.db).DeleteExpiredDrawRooms(ctx, s.now().UTC().Format(time.RFC3339))
 }
 
-func (s *Service) getActiveRoom(ctx context.Context, q *store.Queries, code string) (store.DrawRoom, error) {
-	if strings.TrimSpace(code) == "" {
-		return store.DrawRoom{}, newError(http.StatusNotFound, "ROOM_NOT_FOUND", "抽签房间不存在或已过期")
-	}
+func (s *Service) getActiveRoom(ctx context.Context, q *store.Queries, code, manageToken string) (store.DrawRoom, access.Grant, error) {
 	roomRow, err := q.GetDrawRoomByCode(ctx, store.GetDrawRoomByCodeParams{
 		Code:      code,
 		ExpiresAt: s.now().UTC().Format(time.RFC3339),
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.DrawRoom{}, newError(http.StatusNotFound, "ROOM_NOT_FOUND", "抽签房间不存在或已过期")
+			return store.DrawRoom{}, access.Grant{}, newError(http.StatusNotFound, "ROOM_NOT_FOUND", "抽签房间不存在或已过期")
 		}
-		return store.DrawRoom{}, fmt.Errorf("get draw room: %w", err)
+		return store.DrawRoom{}, access.Grant{}, fmt.Errorf("get draw room: %w", err)
 	}
-	return roomRow, nil
+	grant, err := access.Check(ctx, q, "draw", roomRow.Code, manageToken)
+	if err != nil {
+		return store.DrawRoom{}, access.Grant{}, err
+	}
+	return roomRow, grant, nil
 }
 
 func (s *Service) requireManagedRoom(ctx context.Context, q *store.Queries, code, manageToken string) (store.DrawRoom, error) {
-	roomRow, err := s.getActiveRoom(ctx, q, code)
+	roomRow, grant, err := s.getActiveRoom(ctx, q, code, manageToken)
 	if err != nil {
 		return store.DrawRoom{}, err
 	}
-	if manageToken == "" {
-		return store.DrawRoom{}, newError(http.StatusUnauthorized, "MANAGE_TOKEN_REQUIRED", "需要提供管理凭证")
+	if err := grant.RequireManager(); err != nil {
+		return store.DrawRoom{}, err
 	}
-	if !httpx.VerifyToken(manageToken, roomRow.ManageTokenHash) {
-		return store.DrawRoom{}, newError(http.StatusForbidden, "INVALID_MANAGE_TOKEN", "管理凭证无效")
+	if roomRow.Archived == 1 {
+		return store.DrawRoom{}, newError(http.StatusConflict, "ROOM_ARCHIVED", "抽签房间已归档，无法修改")
 	}
 	return roomRow, nil
 }

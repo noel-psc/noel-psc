@@ -21,6 +21,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check configuration and this browser's owner session without listing items */
+        get: operations["workspaceStatus"];
+        put?: never;
+        /** Start a 12-hour owner session on this device */
+        post: operations["unlockWorkspace"];
+        /** Invalidate this owner session, including active private subscriptions */
+        delete: operations["lockWorkspace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List unexpired items created in or claimed into the workspace, most recently opened first */
+        get: operations["listWorkspaceItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{tool}/{collection}/{code}/access": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        /** Resolve access before showing content; establish a viewer session for a password project manager */
+        get: operations["getProjectAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change scope or rotate a password and revoke existing viewer sessions */
+        patch: operations["changeProjectAccess"];
+        trace?: never;
+    };
+    "/api/v1/{tool}/{collection}/{code}/session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange the project password for a path-scoped 24-hour member cookie */
+        post: operations["unlockProject"];
+        /** Invalidate this browser's project session */
+        delete: operations["leaveProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{tool}/{collection}/{code}/claim": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transfer a guest project to the workspace and retire its management link */
+        post: operations["claimProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{tool}/{collection}/{code}/management-link": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace any independent manager credential on a shareable workspace project */
+        post: operations["issueManagementLink"];
+        /** Withdraw the current management link */
+        delete: operations["revokeManagementLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/draw/rooms": {
         parameters: {
             query?: never;
@@ -288,7 +431,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish a local schedule with a private viewing passphrase */
+        /** Publish a local schedule with an explicit access policy */
         post: operations["createGanttBoard"];
         delete?: never;
         options?: never;
@@ -313,29 +456,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Apply one revision-checked edit, passphrase rotation or permanent archive */
+        /** Apply a revision-checked edit or permanent archive */
         patch: operations["updateGanttBoard"];
-        trace?: never;
-    };
-    "/api/v1/gantt/boards/{code}/session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Unguessable 10-character Base32 room or poll code */
-                code: components["parameters"]["CodeParam"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Exchange the viewing passphrase for a board-scoped read-only session */
-        post: operations["unlockGanttBoard"];
-        /** Revoke this browser's viewing session and clear its cookie */
-        delete: operations["leaveGanttBoard"];
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/gantt/boards/{code}/events": {
@@ -348,7 +470,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Subscribe after authorization. Refresh the snapshot on board_updated. */
+        /** Subscribe after authorization. Refresh the snapshot on board_updated and recheck access on access_changed. */
         get: operations["streamGanttEvents"];
         put?: never;
         post?: never;
@@ -362,6 +484,54 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ToolId: "draw" | "schedule" | "gantt";
+        /** @enum {string} */
+        AccessMode: "private" | "link" | "password";
+        ProjectPassphrase: string;
+        /** @description Workspace requires an owner session. Private requires workspace; only password accepts and requires a passphrase. */
+        CreateAccess: {
+            mode: components["schemas"]["AccessMode"];
+            /** @default false */
+            workspace: boolean;
+            passphrase?: components["schemas"]["ProjectPassphrase"];
+        };
+        AccessChange: {
+            mode: components["schemas"]["AccessMode"];
+            version: number;
+            passphrase?: components["schemas"]["ProjectPassphrase"];
+        };
+        AccessInfo: {
+            mode: components["schemas"]["AccessMode"];
+            /** @enum {string} */
+            role: "owner" | "manager" | "member";
+            owned: boolean;
+            version: number;
+            hasManagementLink: boolean;
+        };
+        ManagementLink: {
+            access: components["schemas"]["AccessInfo"];
+            manageToken: string;
+        };
+        WorkspaceStatus: {
+            configured: boolean;
+            unlocked: boolean;
+            /** Format: date-time */
+            expiresAt?: string;
+        };
+        WorkspaceItem: {
+            tool: components["schemas"]["ToolId"];
+            code: string;
+            title: string;
+            mode: components["schemas"]["AccessMode"];
+            /** @enum {string} */
+            ownership: "created" | "claimed";
+            archived: boolean;
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         GanttTask: {
             id: string;
             task: string;
@@ -391,25 +561,20 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
-        GanttPassphrase: string;
         CreateGanttBoardRequest: {
             data: components["schemas"]["GanttBoardData"];
-            passphrase: components["schemas"]["GanttPassphrase"];
+            access: components["schemas"]["CreateAccess"];
         };
         CreateGanttBoardResponse: {
             board: components["schemas"]["GanttBoard"];
-            manageToken: string;
-        };
-        UnlockGanttBoardRequest: {
-            passphrase: components["schemas"]["GanttPassphrase"];
+            manageToken?: string;
         };
         UpdateGanttBoardRequest: {
             revision: number;
             data?: components["schemas"]["GanttBoardData"];
-            passphrase?: components["schemas"]["GanttPassphrase"];
             /** @constant */
             archived?: true;
-        } & (unknown | unknown | unknown);
+        } & (unknown | unknown);
         HealthResponse: {
             /** @enum {string} */
             status: "ok" | "degraded";
@@ -425,13 +590,14 @@ export interface components {
             requestId?: string;
         };
         CreateDrawRoomRequest: {
+            access?: components["schemas"]["CreateAccess"];
             title: string;
             allowSelfJoin: boolean;
             candidates?: string[];
         };
         CreateDrawRoomResponse: {
             room: components["schemas"]["DrawRoom"];
-            manageToken: string;
+            manageToken?: string;
         };
         UpdateDrawRoomRequest: {
             title?: string;
@@ -503,6 +669,7 @@ export interface components {
             expiresAt: string;
         };
         CreateSchedulePollRequest: {
+            access?: components["schemas"]["CreateAccess"];
             title: string;
             /** @default  */
             description: string;
@@ -517,7 +684,7 @@ export interface components {
         };
         CreateSchedulePollResponse: {
             poll: components["schemas"]["SchedulePoll"];
-            manageToken: string;
+            manageToken?: string;
         };
         UpdateSchedulePollRequest: {
             title?: string;
@@ -590,11 +757,29 @@ export interface components {
         };
     };
     responses: {
-        /** @description Private board. Unlock and manager access establish a 24-hour viewer cookie for SSE. */
+        /** @description Owner session state. Unlock sets an HttpOnly SameSite=Strict workspace_session cookie. */
+        WorkspaceStatus: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["WorkspaceStatus"];
+            };
+        };
+        /** @description Project-scoped authorization, never the project's contents or credentials. */
+        AccessInfo: {
+            headers: {
+                /** @description HttpOnly SameSite=Strict tool_view cookie scoped to this item for password-protected projects. */
+                "Set-Cookie"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AccessInfo"];
+            };
+        };
+        /** @description Authorized Gantt board snapshot */
         GanttSnapshot: {
             headers: {
-                /** @description HttpOnly SameSite=Strict gantt_view restricted to this board's API path */
-                "Set-Cookie"?: string;
                 [name: string]: unknown;
             };
             content: {
@@ -657,14 +842,15 @@ export interface components {
         };
     };
     parameters: {
+        ToolParam: components["schemas"]["ToolId"];
+        /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+        CollectionParam: "rooms" | "polls" | "boards";
         /** @description Unguessable 10-character Base32 room or poll code */
         CodeParam: string;
         CandidateIdParam: number;
         ParticipantIdParam: number;
         /** @description Optional 256-bit Capability Token for creator privileges */
         ManageTokenHeader: string;
-        /** @description Required 256-bit Capability Token for creator privileges */
-        ManageTokenRequiredHeader: string;
         /** @description Optional participant token protecting existing teammate edits */
         ParticipantTokenHeader: string;
     };
@@ -703,6 +889,309 @@ export interface operations {
             };
         };
     };
+    workspaceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["WorkspaceStatus"];
+        };
+    };
+    unlockWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    passphrase: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkspaceStatus"];
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            /** @description Owner access is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    lockWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Locked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listWorkspaceItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private project index */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceItem"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getProjectAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AccessInfo"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    changeProjectAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessChange"];
+            };
+        };
+        responses: {
+            200: components["responses"]["AccessInfo"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    unlockProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    passphrase: components["schemas"]["ProjectPassphrase"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["AccessInfo"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    leaveProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    claimProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["AccessInfo"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    issueManagementLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description One-time capability disclosure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    revokeManagementLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                tool: components["parameters"]["ToolParam"];
+                /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
+                collection: components["parameters"]["CollectionParam"];
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["AccessInfo"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     createDrawRoom: {
         parameters: {
             query?: never;
@@ -726,6 +1215,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -753,15 +1244,17 @@ export interface operations {
                     "application/json": components["schemas"]["DrawRoom"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
     updateDrawRoom: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required 256-bit Capability Token for creator privileges */
-                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
             };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
@@ -788,6 +1281,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     addDrawCandidates: {
@@ -829,9 +1323,9 @@ export interface operations {
     deleteDrawCandidate: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required 256-bit Capability Token for creator privileges */
-                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
             };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
@@ -860,9 +1354,9 @@ export interface operations {
     executeDrawRound: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required 256-bit Capability Token for creator privileges */
-                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
             };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
@@ -895,9 +1389,9 @@ export interface operations {
     resetDrawPool: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required 256-bit Capability Token for creator privileges */
-                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
             };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
@@ -943,6 +1437,8 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -969,6 +1465,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -998,15 +1496,17 @@ export interface operations {
                     "application/json": components["schemas"]["SchedulePoll"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
     updateSchedulePoll: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required 256-bit Capability Token for creator privileges */
-                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
             };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
@@ -1033,6 +1533,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     upsertScheduleResponse: {
@@ -1075,6 +1576,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
@@ -1117,7 +1619,10 @@ export interface operations {
     exportScheduleICS: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
                 code: components["parameters"]["CodeParam"];
@@ -1135,6 +1640,8 @@ export interface operations {
                     "text/calendar": string;
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
         };
@@ -1160,6 +1667,8 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -1186,6 +1695,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -1213,9 +1724,9 @@ export interface operations {
     updateGanttBoard: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required 256-bit Capability Token for creator privileges */
-                "X-Manage-Token": components["parameters"]["ManageTokenRequiredHeader"];
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
             };
             path: {
                 /** @description Unguessable 10-character Base32 room or poll code */
@@ -1235,51 +1746,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-        };
-    };
-    unlockGanttBoard: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Unguessable 10-character Base32 room or poll code */
-                code: components["parameters"]["CodeParam"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UnlockGanttBoardRequest"];
-            };
-        };
-        responses: {
-            200: components["responses"]["GanttSnapshot"];
-            400: components["responses"]["BadRequest"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["RateLimited"];
-        };
-    };
-    leaveGanttBoard: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Unguessable 10-character Base32 room or poll code */
-                code: components["parameters"]["CodeParam"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Signed out */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             429: components["responses"]["RateLimited"];
         };
     };

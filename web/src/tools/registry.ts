@@ -1,5 +1,9 @@
+import { CalendarClock, ChartGantt, Dices, type LucideIcon } from "lucide-react";
+import type { ToolId } from "../lib/api";
+
 export interface ToolModuleMeta {
-  id: "draw" | "schedule" | "gantt";
+  id: ToolId;
+  icon: LucideIcon;
   name: string;
   path: string;
   tagline: string;
@@ -8,20 +12,23 @@ export interface ToolModuleMeta {
 export const TOOL_REGISTRY: ToolModuleMeta[] = [
   {
     id: "draw",
+    icon: Dices,
     name: "团队抽签",
     path: "/tools/draw",
-    tagline: "联机抽签 / 随机分组",
+    tagline: "随机点名、分组或排序，支持在线报名。",
   },
   {
     id: "schedule",
+    icon: CalendarClock,
     name: "约时间",
     path: "/tools/schedule",
-    tagline: "多人空闲统计与 .ics 导出",
+    tagline: "找出共同空闲时段，敲定后导出日历。",
   },
   {
     id: "gantt",
+    icon: ChartGantt,
     name: "项目进度",
     path: "/tools/gantt",
-    tagline: "甘特图排期，凭口令分享",
+    tagline: "用甘特图安排任务，跟踪每个人的进度。",
   },
 ];

@@ -36,9 +36,30 @@ describe("schedule time helpers", () => {
       endMinute: 20 * 60,
       timezone: "Asia/Shanghai",
       note: "301室",
-      shareUrl: "https://noel-psc.cn/tools/schedule/abc",
+      mode: "password",
+      code: "example123",
+      origin: "https://example.test",
     });
     expect(notice).toContain("【时间已敲定】产品评审");
     expect(notice).toContain("19:00–20:00");
+    expect(notice).toContain("https://example.test/tools/schedule/example123");
+  });
+
+  it("keeps the date and time but omits the project link from private notices", () => {
+    const notice = buildGroupNoticeText({
+      title: "排练",
+      dateMode: "weekdays",
+      dateKey: "mon",
+      startMinute: 540,
+      endMinute: 600,
+      timezone: "Asia/Shanghai",
+      mode: "private",
+      code: "example123",
+      origin: "https://example.test",
+    });
+    expect(notice).toContain("周一 09:00–10:00");
+    expect(notice).not.toContain("example.test");
+    expect(notice).not.toContain("example123");
+    expect(notice).not.toContain("详情与日历下载");
   });
 });

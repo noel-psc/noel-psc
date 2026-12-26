@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,12 +14,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/app"
 	"github.com/noel-psc/noel-psc/server/internal/config"
 	"github.com/noel-psc/noel-psc/server/internal/db"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "hash-workspace-passphrase" {
+		if err := hashPassphrase(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(runHealthcheck())
 	}
@@ -84,6 +94,24 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+// Read only from stdin: the passphrase must never appear in command history or argv.
+func hashPassphrase(input io.Reader, output io.Writer) error {
+	raw, err := io.ReadAll(io.LimitReader(input, 1024))
+	if err != nil {
+		return err
+	}
+	value := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	if len(raw) == 1024 || strings.ContainsAny(value, "\r\n") {
+		return errors.New("请输入单行站长口令")
+	}
+	hash, err := access.HashWorkspacePassphrase(value)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(output, hash)
+	return err
 }
 
 func runHealthcheck() int {

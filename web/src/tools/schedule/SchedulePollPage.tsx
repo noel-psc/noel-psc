@@ -1,42 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import {
-  Archive,
-  CalendarCheck2,
-  CalendarPlus,
-  Check,
-  Copy,
-  Download,
-  Globe,
-  Share2,
-  ShieldCheck,
-  Trash2,
-  X,
+    Archive,
+    CalendarCheck2,
+    CalendarPlus,
+    Check,
+    Copy,
+    Download,
+    Globe, Trash2,
+    X
 } from "lucide-react";
+import { ProjectActions, useProjectAccess } from "../../access/ProjectAccess";
 import { Toast, type ToastMessage } from "../../components/Toast";
-import { ApiError, scheduleApi, type RecommendedWindow, type SchedulePoll } from "../../lib/api";
+import {
+    ApiError,
+    scheduleApi,
+    type RecommendedWindow,
+    type SchedulePoll,
+    type UpdateSchedulePollRequest,
+} from "../../lib/api";
 import { useRoomEvents } from "../../lib/realtime";
 import {
-  clearScheduleParticipantToken,
-  extractAndStripManageFragment,
-  readScheduleManageToken,
-  readScheduleParticipantToken,
-  saveScheduleManageToken,
-  saveScheduleParticipantToken,
+    clearScheduleParticipantToken, readScheduleParticipantToken, saveScheduleParticipantToken
 } from "../../lib/storage";
 import { entriesToMap, mapToEntries, TimeGrid, type BrushMode, type GridViewMode } from "./TimeGrid";
 import {
-  buildGroupNoticeText,
-  formatDateHeader,
-  formatShiftedSlotLabel,
-  formatSlotRange,
-  getLocalTimezone,
-  getTimezoneDeltaMinutes,
+    buildGroupNoticeText,
+    formatDateHeader,
+    formatShiftedSlotLabel,
+    formatSlotRange,
+    getLocalTimezone,
+    getTimezoneDeltaMinutes,
 } from "./time";
 
 export function SchedulePollPage() {
   const { code } = useParams<{ code: string }>();
-  const location = useLocation();
+  const { manageToken, info, refresh } = useProjectAccess();
   const viewerTimezone = useMemo(() => getLocalTimezone(), []);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -44,32 +43,29 @@ export function SchedulePollPage() {
     setToast({ id: Date.now(), kind, text });
   }, []);
 
-  const navState = location.state as { justCreatedManageToken?: string } | null;
-
   const [poll, setPoll] = useState<SchedulePoll | null>(null);
-  const [loading, setLoading] = useState(Boolean(code));
+  const canEdit = poll?.canManage && !poll.archived;
   const [errorMsg, setErrorMsg] = useState("");
-  const [manageToken] = useState(() => {
-    if (!code) return "";
-    const fragmentToken = extractAndStripManageFragment((t) =>
-      saveScheduleManageToken(code, t),
-    );
-    return fragmentToken || navState?.justCreatedManageToken || readScheduleManageToken(code);
-  });
   const [participantToken, setParticipantToken] = useState(() =>
     code ? readScheduleParticipantToken(code) : "",
   );
-  const [showManageBanner, setShowManageBanner] = useState(() =>
-    Boolean(navState?.justCreatedManageToken),
-  );
 
   // Interactive painting & inspection state
-  const [viewMode, setViewMode] = useState<GridViewMode>("paint");
+  const [selectedView, setViewMode] = useState<GridViewMode>("paint");
+  const viewMode = poll?.archived ? "heatmap" : selectedView;
   const [brush, setBrush] = useState<BrushMode>("available");
   const [mobilePaintEnabled, setMobilePaintEnabled] = useState(false);
-  const [nickname, setNickname] = useState("");
-  const [mySlots, setMySlots] = useState<Map<string, "available" | "maybe">>(() => new Map());
-  const dirtyDraftRef = useRef(false);
+  // Freeze both fields on the first edit, even if a refresh arrives mid-stroke.
+  const [draft, setDraft] = useState<{
+    name: string;
+    slots: Map<string, "available" | "maybe">;
+  } | null>(null);
+  const self = poll?.participants.find((p) => p.isSelf);
+  const nickname = draft?.name ?? self?.name ?? "";
+  const mySlots = useMemo(
+    () => draft?.slots ?? entriesToMap(self?.slots ?? []),
+    [draft?.slots, self?.slots],
+  );
   const [saving, setSaving] = useState(false);
   const [useViewerTimezone, setUseViewerTimezone] = useState(true);
   const [highlightedWindow, setHighlightedWindow] = useState<RecommendedWindow | null>(null);
@@ -88,81 +84,53 @@ export function SchedulePollPage() {
     };
   }, [toast]);
 
-  const hydrateFromPoll = useCallback((fetched: SchedulePoll, preserveDraft = false) => {
+  // The newest request may be an SSE refresh triggered by a different device.
+  const pollRequest = useRef(0);
+  const acceptPoll = useCallback((request: number, fetched: SchedulePoll) => {
+    if (request !== pollRequest.current) return;
     setPoll(fetched);
-    if (!preserveDraft) {
-      const self = fetched.participants.find((p) => p.isSelf);
-      if (self) {
-        setNickname(self.name);
-        setMySlots(entriesToMap(self.slots));
-      }
-      dirtyDraftRef.current = false;
-    }
-    setInspectedCell((prev) => {
-      if (prev) return prev;
-      if (fetched.dates[0]) {
-        return { dateKey: fetched.dates[0], minuteOfDay: fetched.startMinute };
-      }
-      return null;
-    });
+    setErrorMsg("");
+    setInspectedCell((prev) => prev ?? { dateKey: fetched.dates[0], minuteOfDay: fetched.startMinute });
   }, []);
 
-  useEffect(() => {
+  const loadPoll = useCallback(() => {
     if (!code) return;
-    let cancelled = false;
-    scheduleApi
-      .getPoll(code, manageToken, participantToken)
-      .then((fetched) => {
-        if (cancelled) return;
-        hydrateFromPoll(fetched);
-        setErrorMsg("");
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setErrorMsg(err instanceof ApiError ? err.message : "加载活动失败");
+    const request = ++pollRequest.current;
+    return scheduleApi.getPoll(code, manageToken, participantToken).then((poll) => acceptPoll(request, poll), (err) => {
+      if (request !== pollRequest.current) return;
+      if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
         setPoll(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [code, hydrateFromPoll, manageToken, participantToken]);
+        void refresh();
+      }
+      setErrorMsg(err instanceof ApiError ? err.message : "加载活动失败");
+    });
+  }, [acceptPoll, code, manageToken, participantToken, refresh]);
+
+  useEffect(() => {
+    function invalidate() { pollRequest.current++; }
+    void loadPoll();
+    return invalidate;
+  }, [loadPoll]);
 
   const { status: liveStatus, onlineCount } = useRoomEvents(
     code ? `/api/v1/schedule/polls/${encodeURIComponent(code)}/events` : null,
     {
       eventName: "poll_updated",
-      onEvent: () => {
-        if (!code) return;
-        void scheduleApi
-          .getPoll(code, manageToken, participantToken)
-          .then((fetched) => {
-            hydrateFromPoll(fetched, dirtyDraftRef.current);
-            setErrorMsg("");
-          })
-          .catch(() => {
-            // Ignore transient refresh failure; reconnect will resync.
-          });
-      },
+      onOpen: () => void loadPoll(),
+      onEvent: () => void loadPoll(),
     },
   );
 
-  const handleChangeMySlots = useCallback((next: Map<string, "available" | "maybe">) => {
-    dirtyDraftRef.current = true;
-    setMySlots(next);
-  }, []);
-
   const handleSaveAvailability = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code) return;
+    if (!code || saving || poll?.archived) return;
     const cleaned = nickname.trim();
     if (!cleaned) {
       pushToast("error", "请先填写你的显示昵称");
       return;
     }
 
+    const request = ++pollRequest.current;
     setSaving(true);
     try {
       const res = await scheduleApi.upsertResponse(
@@ -174,18 +142,14 @@ export function SchedulePollPage() {
         participantToken,
         manageToken,
       );
-      let nextPToken = participantToken;
       if (res.participantToken) {
-        nextPToken = res.participantToken;
         saveScheduleParticipantToken(code, res.participantToken);
         setParticipantToken(res.participantToken);
       }
-      dirtyDraftRef.current = false;
-      hydrateFromPoll(res.poll, false);
+      setDraft(null);
+      acceptPoll(request, res.poll);
       pushToast("success", "已保存你的空闲时间");
-      if (nextPToken && res.participant.id) {
-        setViewMode("heatmap");
-      }
+      setViewMode("heatmap");
     } catch (err) {
       pushToast("error", err instanceof ApiError ? err.message : "保存失败");
     } finally {
@@ -194,7 +158,8 @@ export function SchedulePollPage() {
   };
 
   const handleDeleteParticipant = async (participantId: number, isSelf: boolean) => {
-    if (!code) return;
+    if (!code || poll?.archived || (!canEdit && !isSelf)) return;
+    const request = ++pollRequest.current;
     setSaving(true);
     try {
       const updated = await scheduleApi.deleteParticipant(
@@ -206,10 +171,9 @@ export function SchedulePollPage() {
       if (isSelf) {
         clearScheduleParticipantToken(code);
         setParticipantToken("");
-        setNickname("");
-        setMySlots(new Map());
+        setDraft(null);
       }
-      hydrateFromPoll(updated);
+      acceptPoll(request, updated);
       pushToast("success", "已删除参与记录");
     } catch (err) {
       pushToast("error", err instanceof ApiError ? err.message : "删除失败");
@@ -218,56 +182,37 @@ export function SchedulePollPage() {
     }
   };
 
-  const handleFinalizeWindow = async (win: RecommendedWindow) => {
-    if (!code || !manageToken) return;
+  const updatePoll = async (patch: UpdateSchedulePollRequest, message: string) => {
+    if (!code || !canEdit) return;
+    const request = ++pollRequest.current;
     setSaving(true);
     try {
-      const updated = await scheduleApi.updatePoll(code, manageToken, {
-        finalizedSlot: {
-          dateKey: win.dateKey,
-          startMinute: win.startMinute,
-          endMinute: win.endMinute,
-          note: finalizeNote.trim() || undefined,
-        },
-      });
-      hydrateFromPoll(updated);
-      pushToast("success", "已敲定最终会议时间");
+      const updated = await scheduleApi.updatePoll(code, manageToken, patch);
+      // PATCH carries no participant token. Keep the participant-aware snapshot from GET.
+      if (request === pollRequest.current) {
+        setPoll((current) => current && {
+          ...current,
+          archived: updated.archived,
+          finalizedSlot: updated.finalizedSlot,
+        });
+      }
+      pushToast("success", message);
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "敲定失败");
+      pushToast("error", err instanceof ApiError ? err.message : "更新活动失败");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleClearFinalized = async () => {
-    if (!code || !manageToken) return;
-    setSaving(true);
-    try {
-      const updated = await scheduleApi.updatePoll(code, manageToken, {
-        finalizedSlot: null,
-      });
-      hydrateFromPoll(updated);
-      pushToast("success", "已取消时间锁定");
-    } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "取消锁定失败");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleArchive = async () => {
-    if (!code || !manageToken) return;
-    setSaving(true);
-    try {
-      const updated = await scheduleApi.updatePoll(code, manageToken, { archived: true });
-      hydrateFromPoll(updated);
-      pushToast("success", "活动已归档");
-    } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "归档失败");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleFinalizeWindow = (win: RecommendedWindow) =>
+    updatePoll({
+      finalizedSlot: {
+        dateKey: win.dateKey,
+        startMinute: win.startMinute,
+        endMinute: win.endMinute,
+        note: finalizeNote.trim() || undefined,
+      },
+    }, "已敲定最终会议时间");
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -303,13 +248,7 @@ export function SchedulePollPage() {
     return { avail, maybe, unavail };
   }, [poll, inspectedCell]);
 
-  const shareUrl = code ? `${window.location.origin}/tools/schedule/${code}` : "";
-  const manageUrl =
-    code && manageToken
-      ? `${window.location.origin}/tools/schedule/${code}#manage=${manageToken}`
-      : "";
-
-  if (loading && !poll) {
+  if (!poll && !errorMsg) {
     return (
       <div
         className="rounded-[22px] border p-10 text-center text-sm"
@@ -324,35 +263,37 @@ export function SchedulePollPage() {
     );
   }
 
-  if (errorMsg || !poll) {
-    return (
-      <div
-        className="space-y-4 rounded-[22px] border p-8 text-center"
-        style={{
-          backgroundColor: "var(--danger-soft)",
-          borderColor: "var(--danger)",
-          color: "var(--danger)",
-        }}
+  const errorBanner = errorMsg ? (
+    <div
+      className="flex flex-wrap items-center justify-center gap-4 rounded-[22px] border p-4"
+      style={{
+        backgroundColor: "var(--danger-soft)",
+        borderColor: "var(--danger)",
+        color: "var(--danger)",
+      }}
+    >
+      <p role="alert" className="text-base font-semibold">{errorMsg}</p>
+      <button
+        type="button"
+        onClick={() => void loadPoll()}
+        className="min-h-11 rounded-full px-4 py-2 text-xs font-semibold"
+        style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
       >
-        <p className="text-base font-semibold">{errorMsg || "活动不存在"}</p>
-        <Link
-          to="/tools/schedule"
-          className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-          style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
-        >
-          发起新的约时间活动
-        </Link>
-      </div>
-    );
-  }
+        重试
+      </button>
+      {!poll ? <Link to="/tools/schedule" className="inline-flex min-h-11 items-center">发起新的约时间活动</Link> : null}
+    </div>
+  ) : null;
+  if (!poll) return errorBanner;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 wrap-anywhere">
+      {errorBanner}
       {/* Header & share actions */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
+            <h1 className="wrap-anywhere text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
               {poll.title}
             </h1>
             <span
@@ -415,39 +356,10 @@ export function SchedulePollPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void copyText(shareUrl, "分享链接")}
-            className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium"
-            style={{
-              backgroundColor: "var(--surface-low)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--ink)",
-            }}
-          >
-            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>复制链接</span>
-          </button>
-
-          {poll.canManage && manageUrl ? (
-            <button
-              type="button"
-              onClick={() => void copyText(manageUrl, "管理链接")}
-              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold"
-              style={{
-                backgroundColor: "var(--gold-soft)",
-                borderColor: "var(--gold)",
-                color: "var(--gold-ink)",
-              }}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>管理链接</span>
-            </button>
-          ) : null}
-
+          <ProjectActions />
           <Link
             to="/tools/schedule"
-            className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium"
+            className="inline-flex min-h-11 items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium"
             style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
           >
             <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -455,36 +367,6 @@ export function SchedulePollPage() {
           </Link>
         </div>
       </div>
-
-      {showManageBanner && manageUrl ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm"
-          style={{
-            backgroundColor: "var(--gold-soft)",
-            borderColor: "var(--gold)",
-            color: "var(--gold-ink)",
-          }}
-        >
-          <span>管理链接已存在本机，换设备前请先复制保存。</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void copyText(manageUrl, "管理链接")}
-              className="rounded-full px-3 py-1 text-xs font-semibold"
-              style={{ backgroundColor: "var(--gold)", color: "var(--primary-ink)" }}
-            >
-              复制
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowManageBanner(false)}
-              className="text-xs underline"
-            >
-              关闭
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {/* Finalized Slot banner */}
       {poll.finalizedSlot ? (
@@ -521,7 +403,7 @@ export function SchedulePollPage() {
             <a
               href={scheduleApi.icsUrl(poll.code)}
               download
-              className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
               style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -540,12 +422,14 @@ export function SchedulePollPage() {
                     endMinute: poll.finalizedSlot!.endMinute,
                     timezone: poll.timezone,
                     note: poll.finalizedSlot!.note,
-                    shareUrl,
+                    mode: info?.mode,
+                    code: poll.code,
+                    origin: window.location.origin,
                   }),
                   "群通知文案",
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold"
               style={{
                 backgroundColor: "var(--surface-low)",
                 borderColor: "var(--border-subtle)",
@@ -556,12 +440,12 @@ export function SchedulePollPage() {
               <span>复制通知</span>
             </button>
 
-            {poll.canManage && !poll.archived ? (
+            {canEdit ? (
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => void handleClearFinalized()}
-                className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-xs font-medium underline"
+                onClick={() => void updatePoll({ finalizedSlot: null }, "已取消时间锁定")}
+                className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-2 text-xs font-medium underline"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>取消锁定</span>
@@ -585,7 +469,7 @@ export function SchedulePollPage() {
             <span className="text-xs font-semibold" style={{ color: "var(--ink)" }}>
               最佳时段
             </span>
-            {poll.canManage && !poll.archived ? (
+            {canEdit ? (
               <input
                 type="text"
                 value={finalizeNote}
@@ -611,7 +495,7 @@ export function SchedulePollPage() {
               return (
                 <div
                   key={`${win.dateKey}-${win.startMinute}-${idx}`}
-                  className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs"
+                  className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs sm:rounded-full"
                   style={{
                     backgroundColor: win.allAvailable ? "var(--gold-soft)" : "var(--surface-high)",
                     borderColor: isSelected || win.allAvailable ? "var(--gold)" : "var(--border-subtle)",
@@ -621,7 +505,7 @@ export function SchedulePollPage() {
                   <button
                     type="button"
                     onClick={() => setHighlightedWindow(isSelected ? null : win)}
-                    className="flex items-center gap-1.5 font-medium"
+                    className="flex min-h-11 flex-wrap items-center gap-1.5 font-medium"
                   >
                     <span className="font-mono">
                       {hdr.primary} {formatSlotRange(win.startMinute, win.endMinute)}
@@ -632,12 +516,12 @@ export function SchedulePollPage() {
                     </span>
                   </button>
 
-                  {poll.canManage && !poll.archived ? (
+                  {canEdit ? (
                     <button
                       type="button"
                       disabled={saving}
                       onClick={() => void handleFinalizeWindow(win)}
-                      className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                      className="min-h-11 min-w-11 rounded-full px-2.5 py-0.5 text-xs font-semibold disabled:opacity-50"
                       style={{
                         backgroundColor: "var(--primary)",
                         color: "var(--primary-ink)",
@@ -654,8 +538,8 @@ export function SchedulePollPage() {
       ) : null}
 
       {/* Main Workspace: Matrix + Inspector */}
-      <div className="grid gap-5 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-8">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="min-w-0 space-y-4 lg:col-span-8">
           {/* Toolbar: View Switch + Participant Submit Form */}
           <div
             className="space-y-4 rounded-[22px] border p-4 sm:p-5"
@@ -674,9 +558,10 @@ export function SchedulePollPage() {
                 <button
                   type="button"
                   role="tab"
+                  disabled={poll.archived}
                   aria-selected={viewMode === "paint"}
                   onClick={() => setViewMode("paint")}
-                  className="rounded-full px-3.5 py-1 text-xs font-semibold"
+                  className="min-h-11 rounded-full px-3.5 py-1 text-xs font-semibold disabled:opacity-50"
                   style={{
                     backgroundColor: viewMode === "paint" ? "var(--primary-soft)" : "transparent",
                     color: viewMode === "paint" ? "var(--primary)" : "var(--ink-muted)",
@@ -689,7 +574,7 @@ export function SchedulePollPage() {
                   role="tab"
                   aria-selected={viewMode === "heatmap"}
                   onClick={() => setViewMode("heatmap")}
-                  className="rounded-full px-3.5 py-1 text-xs font-semibold"
+                  className="min-h-11 rounded-full px-3.5 py-1 text-xs font-semibold disabled:opacity-50"
                   style={{
                     backgroundColor: viewMode === "heatmap" ? "var(--primary-soft)" : "transparent",
                     color: viewMode === "heatmap" ? "var(--primary)" : "var(--ink-muted)",
@@ -713,7 +598,7 @@ export function SchedulePollPage() {
                         key={b}
                         type="button"
                         onClick={() => setBrush(b)}
-                        className="rounded-full px-3 py-1 text-xs font-medium"
+                        className="min-h-11 rounded-full px-3 py-1 text-xs font-medium"
                         style={{
                           backgroundColor: brush === b ? "var(--primary)" : "transparent",
                           color: brush === b ? "var(--primary-ink)" : "var(--ink-muted)",
@@ -727,7 +612,7 @@ export function SchedulePollPage() {
                   <button
                     type="button"
                     onClick={() => setMobilePaintEnabled((v) => !v)}
-                    className="rounded-full border px-3 py-1 text-xs font-medium md:hidden"
+                    className="min-h-11 rounded-full border px-3 py-1 text-xs font-medium md:hidden"
                     style={{
                       backgroundColor: mobilePaintEnabled ? "var(--primary-soft)" : "var(--surface-high)",
                       borderColor: mobilePaintEnabled ? "var(--primary)" : "var(--border-subtle)",
@@ -749,11 +634,12 @@ export function SchedulePollPage() {
                 <input
                   type="text"
                   value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
+                  disabled={saving}
+                  onChange={(e) => setDraft({ name: e.target.value, slots: mySlots })}
                   maxLength={40}
                   placeholder="你的昵称"
                   aria-label="参与者昵称"
-                  className="min-w-[180px] flex-1 rounded-xl border px-3.5 py-2 text-sm"
+                  className="min-h-11 min-w-[180px] flex-1 rounded-xl border px-3.5 py-2 text-sm"
                   style={{
                     backgroundColor: "var(--surface-high)",
                     borderColor: "var(--border-subtle)",
@@ -766,7 +652,7 @@ export function SchedulePollPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold disabled:opacity-50"
                   style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -787,13 +673,13 @@ export function SchedulePollPage() {
             viewMode={viewMode}
             brush={brush}
             mobilePaintEnabled={mobilePaintEnabled}
-            disabled={poll.archived}
+            disabled={poll.archived || saving}
             timezoneDeltaMinutes={timezoneDelta}
             highlightedWindow={highlightedWindow}
             finalizedSlot={poll.finalizedSlot}
             inspectedCell={inspectedCell}
             onInspectCell={setInspectedCell}
-            onChangeMySlots={handleChangeMySlots}
+            onChangeMySlots={(slots) => setDraft({ name: nickname, slots })}
           />
         </div>
 
@@ -894,8 +780,9 @@ export function SchedulePollPage() {
                         <button
                           type="button"
                           aria-label={`删除 ${p.name}`}
+                          disabled={saving}
                           onClick={() => void handleDeleteParticipant(p.id, p.isSelf)}
-                          className="rounded-full p-1 opacity-60 hover:opacity-100"
+                          className="inline-flex size-11 items-center justify-center rounded-full opacity-60 hover:opacity-100 sm:size-6"
                           style={{ color: "var(--danger)" }}
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -907,13 +794,13 @@ export function SchedulePollPage() {
               </ul>
             )}
 
-            {poll.canManage && !poll.archived ? (
+            {canEdit ? (
               <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => void handleArchive()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium"
+                  onClick={() => void updatePoll({ archived: true }, "活动已归档")}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
                   style={{
                     backgroundColor: "var(--danger-soft)",
                     borderColor: "var(--danger)",

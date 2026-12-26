@@ -1,20 +1,14 @@
-import { BrowserRouter, Link, Route, Routes, useParams } from "react-router";
+import { BrowserRouter, Link, Route, Routes } from "react-router";
 import { AppShell } from "./components/AppShell";
+import { WorkspaceProvider } from "./access/WorkspaceSession";
+import { ProjectGate } from "./access/ProjectAccess";
+import { ToolsPage } from "./pages/ToolsPage";
+import { WorkspacePage } from "./pages/WorkspacePage";
 import { HomePage } from "./pages/HomePage";
 import { DrawPage } from "./tools/draw/DrawPage";
 import { GanttPage } from "./tools/gantt/GanttPage";
 import { ScheduleCreatePage } from "./tools/schedule/ScheduleCreatePage";
 import { SchedulePollPage } from "./tools/schedule/SchedulePollPage";
-
-function DrawRoute() {
-  const { code } = useParams<{ code: string }>();
-  return <DrawPage key={code ?? "local"} />;
-}
-
-function SchedulePollRoute() {
-  const { code } = useParams<{ code: string }>();
-  return <SchedulePollPage key={code ?? "none"} />;
-}
 
 function NotFoundPage() {
   return (
@@ -48,18 +42,22 @@ function NotFoundPage() {
 export function App() {
   return (
     <BrowserRouter>
-      <AppShell>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/tools/draw" element={<DrawRoute />} />
-          <Route path="/tools/draw/:code" element={<DrawRoute />} />
-          <Route path="/tools/schedule" element={<ScheduleCreatePage />} />
-          <Route path="/tools/schedule/:code" element={<SchedulePollRoute />} />
-          <Route path="/tools/gantt" element={<GanttPage />} />
-          <Route path="/tools/gantt/:code" element={<GanttPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </AppShell>
+      <WorkspaceProvider>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/tools" element={<ToolsPage />} />
+            <Route path="/workspace" element={<WorkspacePage />} />
+            <Route path="/tools/draw" element={<DrawPage />} />
+            <Route path="/tools/draw/:code" element={<ProjectGate tool="draw"><DrawPage /></ProjectGate>} />
+            <Route path="/tools/schedule" element={<ScheduleCreatePage />} />
+            <Route path="/tools/schedule/:code" element={<ProjectGate tool="schedule"><SchedulePollPage /></ProjectGate>} />
+            <Route path="/tools/gantt" element={<GanttPage />} />
+            <Route path="/tools/gantt/:code" element={<ProjectGate tool="gantt"><GanttPage /></ProjectGate>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </AppShell>
+      </WorkspaceProvider>
     </BrowserRouter>
   );
 }

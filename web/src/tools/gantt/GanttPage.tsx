@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import { ganttApi } from "../../lib/api";
-import { readLocalGanttJson, saveGanttManageToken, saveLocalGanttJson } from "../../lib/storage";
+import { useParams } from "react-router";
+import { readLocalGanttJson, saveLocalGanttJson } from "../../lib/storage";
 import { createDemoBoard, parseBoardJson, type GanttBoardData } from "./engine";
 import { ConfirmAction } from "./GanttAccess";
 import { OnlineBoard } from "./OnlineBoard";
@@ -23,7 +22,6 @@ function loadDraft(): Draft {
 }
 
 function LocalBoard() {
-  const navigate = useNavigate();
   const [draft, setDraft] = useState(loadDraft);
   const [clearing, setClearing] = useState(false);
 
@@ -63,24 +61,10 @@ function LocalBoard() {
     );
   }
 
-  async function publish(data: GanttBoardData, passphrase: string) {
-    const { board, manageToken } = await ganttApi.create({ data, passphrase });
-    let target = `/tools/gantt/${board.code}`;
-    try {
-      saveGanttManageToken(board.code, manageToken);
-    } catch {
-      // The destination consumes the fragment in memory when persistent storage is unavailable.
-      target += `#manage=${encodeURIComponent(manageToken)}`;
-    }
-    await navigate(target, { state: { published: true } });
-  }
-
-  return <GanttWorkspace board={draft.data} notice={draft.notice} source={{ kind: "local", save, clear, publish }} />;
+  return <GanttWorkspace board={draft.data} notice={draft.notice} source={{ kind: "local", save, clear }} />;
 }
 
 export function GanttPage() {
   const { code } = useParams<{ code: string }>();
-  if (!code) return <LocalBoard />;
-  if (!/^[a-z0-9]{10}$/.test(code)) return <h1 className="gantt-lock">看板链接无效</h1>;
-  return <OnlineBoard key={code} code={code} />;
+  return code ? <OnlineBoard code={code} /> : <LocalBoard />;
 }

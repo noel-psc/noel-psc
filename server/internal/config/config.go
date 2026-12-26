@@ -12,24 +12,26 @@ import (
 
 // Config holds runtime configuration for the noel-psc server.
 type Config struct {
-	ListenAddr      string
-	DataDir         string
-	TrustedProxies  []netip.Prefix
-	RateLimitRPM    int
-	RateLimitBurst  int
-	CleanupInterval time.Duration
-	LogLevel        slog.Level
+	ListenAddr              string
+	DataDir                 string
+	TrustedProxies          []netip.Prefix
+	RateLimitRPM            int
+	RateLimitBurst          int
+	CleanupInterval         time.Duration
+	LogLevel                slog.Level
+	WorkspacePassphraseHash string
 }
 
 // Load reads server configuration from environment variables with safe defaults.
 func Load() (Config, error) {
 	cfg := Config{
-		ListenAddr:      envOrDefault("LISTEN_ADDR", ":8080"),
-		DataDir:         envOrDefault("DATA_DIR", "./data"),
-		RateLimitRPM:    60,
-		RateLimitBurst:  20,
-		CleanupInterval: time.Hour,
-		LogLevel:        slog.LevelInfo,
+		ListenAddr:              envOrDefault("LISTEN_ADDR", ":8080"),
+		DataDir:                 envOrDefault("DATA_DIR", "./data"),
+		RateLimitRPM:            60,
+		RateLimitBurst:          20,
+		CleanupInterval:         time.Hour,
+		LogLevel:                slog.LevelInfo,
+		WorkspacePassphraseHash: strings.TrimSpace(os.Getenv("WORKSPACE_PASSPHRASE_HASH")),
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); raw != "" {

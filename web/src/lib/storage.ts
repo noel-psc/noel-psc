@@ -1,6 +1,6 @@
+import type { ToolId } from "./api";
+
 const THEME_KEY = "noel_psc:theme";
-const DRAW_MANAGE_PREFIX = "noel_psc:draw:manage:";
-const SCHEDULE_MANAGE_PREFIX = "noel_psc:schedule:manage:";
 const SCHEDULE_PARTICIPANT_PREFIX = "noel_psc:schedule:participant:";
 const GANTT_LOCAL_KEY = "noel_psc:gantt:local:v1";
 
@@ -26,20 +26,18 @@ export function saveStoredTheme(mode: ThemeMode): void {
   }
 }
 
-export function readDrawManageToken(code: string): string {
-  return safeGet(DRAW_MANAGE_PREFIX + code);
+export function managerKey(tool: ToolId, code: string) {
+  return `noel_psc:${tool}:manage:${code}`;
 }
 
-export function saveDrawManageToken(code: string, token: string): void {
-  safeSet(DRAW_MANAGE_PREFIX + code, token);
+export function readManageToken(tool: ToolId, code: string): string {
+  return safeGet(managerKey(tool, code));
 }
 
-export function readScheduleManageToken(code: string): string {
-  return safeGet(SCHEDULE_MANAGE_PREFIX + code);
-}
-
-export function saveScheduleManageToken(code: string, token: string): void {
-  safeSet(SCHEDULE_MANAGE_PREFIX + code, token);
+export function saveManageToken(tool: ToolId, code: string, token: string): void {
+  const key = managerKey(tool, code);
+  if (token) localStorage.setItem(key, token);
+  else localStorage.removeItem(key);
 }
 
 export function readScheduleParticipantToken(code: string): string {
@@ -67,39 +65,21 @@ export function saveLocalGanttJson(raw: string | null): void {
   else localStorage.setItem(GANTT_LOCAL_KEY, raw);
 }
 
-const ganttManageKey = (code: string) => `noel_psc:gantt:manage:${code}`;
-
-export function readGanttManageToken(code: string): string {
-  return safeGet(ganttManageKey(code));
-}
-
-export function saveGanttManageToken(code: string, token: string): void {
-  if (token) localStorage.setItem(ganttManageKey(code), token);
-  else localStorage.removeItem(ganttManageKey(code));
-}
-
-/**
- * Extracts `#manage=<token>` from the current URL fragment, persists it via saveFn,
- * and removes the secret fragment from the browser address bar immediately.
- */
-export function extractAndStripManageFragment(saveFn: (token: string) => void): string {
+// Strip capabilities before any network operation, but only persist a verified one.
+export function extractAndStripManageFragment(): string {
   const hash = window.location.hash;
   if (!hash || !hash.includes("manage=")) {
     return "";
   }
   const params = new URLSearchParams(hash.slice(1));
   const token = (params.get("manage") ?? "").trim();
-  if (!token) {
-    return "";
-  }
-  saveFn(token);
   params.delete("manage");
   const nextHash = params.toString();
   const cleanUrl =
     window.location.pathname +
     window.location.search +
     (nextHash ? `#${nextHash}` : "");
-  window.history.replaceState(null, "", cleanUrl);
+  window.history.replaceState(window.history.state, "", cleanUrl);
   return token;
 }
 

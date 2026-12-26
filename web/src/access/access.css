@@ -1,0 +1,94 @@
+.access-fields, .access-section, .access-gate form fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  color: var(--ink);
+  font: 500 14px/1.55 var(--font-sans);
+}
+.access-row, .access-controls, .access-section h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.access-row { justify-content: space-between; }
+.access-controls { justify-content: flex-end; }
+.access-section h3 { gap: 8px; font-size: 15px; font-weight: 650; }
+.access-section + .access-section {
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+.access-section .access-controls { justify-content: flex-start; gap: 6px 20px; }
+.access-fields .access-hint, .access-hint {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+.access-button, .access-text, .access-password button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  gap: 6px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 999px;
+}
+.access-button {
+  padding: 8px 15px;
+  color: var(--ink);
+  background: var(--surface-low);
+  border: 1px solid var(--border-subtle);
+  transition: background-color 150ms ease;
+}
+.access-button.primary { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
+.access-button:disabled { opacity: .55; cursor: default; }
+.access-text.caution, .access-error, .access-fields .access-error, .access-gate .access-error {
+  color: color-mix(in oklab, var(--danger) 75%, var(--ink));
+  font-size: 14px;
+}
+.access-text { border-radius: 6px; }
+.access-error button, .access-hint a { text-decoration: underline; }
+.access-picker, .access-password input, .access-copy input {
+  font-size: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink);
+  padding: 9px 12px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+.access-picker { cursor: pointer; padding-inline: 12px 22px; }
+.access-password > div { position: relative; }
+.access-password input { width: 100%; padding-right: 48px; }
+.access-password button { position: absolute; inset: 0 0 0 auto; width: 44px; color: var(--ink-muted); }
+.access-password .access-error { display: block; margin-top: 6px; }
+.access-copy label { display: grid; gap: 6px; margin-top: 10px; }
+.access-copy input { width: 100%; min-width: 0; }
+.access-gate {
+  max-width: 396px;
+  margin: clamp(32px, 11vh, 120px) auto 0;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.access-gate > svg { color: var(--primary); }
+.access-gate h1, h1.access-gate { font-size: clamp(24px, 3vw, 30px); font-weight: 700; letter-spacing: -.02em; }
+.access-gate p { color: var(--ink-muted); font-size: 14px; }
+.access-gate form { width: 100%; margin-top: 8px; }
+[data-theme="dark"] :is(.access-picker, .access-password input, .access-copy input) { color-scheme: dark; }
+@media (hover: hover) {
+  .access-button:enabled:not(.primary):hover, a.access-button:hover { background: var(--surface-hover); }
+  .access-button.primary:enabled:hover { background: color-mix(in oklab, var(--primary) 88%, var(--ink)); }
+  .access-text:hover { text-decoration: underline; }
+}
+@media (max-width: 767px) {
+  .access-button, .access-text { min-height: 44px; }
+  .access-button { padding-inline: 12px; }
+  .access-password input, .access-copy input, .access-picker { font-size: 16px; }
+}

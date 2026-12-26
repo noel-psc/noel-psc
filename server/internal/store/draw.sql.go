@@ -37,7 +37,6 @@ const createDrawRoom = `-- name: CreateDrawRoom :one
 INSERT INTO draw_rooms (
     code,
     title,
-    manage_token_hash,
     allow_self_join,
     candidates_locked,
     archived,
@@ -45,15 +44,14 @@ INSERT INTO draw_rooms (
     updated_at,
     expires_at
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 )
-RETURNING id, code, title, manage_token_hash, allow_self_join, candidates_locked, archived, created_at, updated_at, expires_at
+RETURNING id, code, title, allow_self_join, candidates_locked, archived, created_at, updated_at, expires_at
 `
 
 type CreateDrawRoomParams struct {
 	Code             string
 	Title            string
-	ManageTokenHash  string
 	AllowSelfJoin    int64
 	CandidatesLocked int64
 	Archived         int64
@@ -66,7 +64,6 @@ func (q *Queries) CreateDrawRoom(ctx context.Context, arg CreateDrawRoomParams) 
 	row := q.db.QueryRowContext(ctx, createDrawRoom,
 		arg.Code,
 		arg.Title,
-		arg.ManageTokenHash,
 		arg.AllowSelfJoin,
 		arg.CandidatesLocked,
 		arg.Archived,
@@ -79,7 +76,6 @@ func (q *Queries) CreateDrawRoom(ctx context.Context, arg CreateDrawRoomParams) 
 		&i.ID,
 		&i.Code,
 		&i.Title,
-		&i.ManageTokenHash,
 		&i.AllowSelfJoin,
 		&i.CandidatesLocked,
 		&i.Archived,
@@ -122,7 +118,7 @@ func (q *Queries) DeleteExpiredDrawRooms(ctx context.Context, expiresAt string) 
 }
 
 const getDrawRoomByCode = `-- name: GetDrawRoomByCode :one
-SELECT id, code, title, manage_token_hash, allow_self_join, candidates_locked, archived, created_at, updated_at, expires_at FROM draw_rooms
+SELECT id, code, title, allow_self_join, candidates_locked, archived, created_at, updated_at, expires_at FROM draw_rooms
 WHERE code = ? AND expires_at > ?
 `
 
@@ -138,7 +134,6 @@ func (q *Queries) GetDrawRoomByCode(ctx context.Context, arg GetDrawRoomByCodePa
 		&i.ID,
 		&i.Code,
 		&i.Title,
-		&i.ManageTokenHash,
 		&i.AllowSelfJoin,
 		&i.CandidatesLocked,
 		&i.Archived,
@@ -382,7 +377,7 @@ SET
     updated_at = ?,
     expires_at = ?
 WHERE id = ?
-RETURNING id, code, title, manage_token_hash, allow_self_join, candidates_locked, archived, created_at, updated_at, expires_at
+RETURNING id, code, title, allow_self_join, candidates_locked, archived, created_at, updated_at, expires_at
 `
 
 type UpdateDrawRoomParams struct {
@@ -410,7 +405,6 @@ func (q *Queries) UpdateDrawRoom(ctx context.Context, arg UpdateDrawRoomParams) 
 		&i.ID,
 		&i.Code,
 		&i.Title,
-		&i.ManageTokenHash,
 		&i.AllowSelfJoin,
 		&i.CandidatesLocked,
 		&i.Archived,

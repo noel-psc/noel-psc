@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/realtime"
 )
 
-// Handler exposes HTTP endpoints and SSE real-time streams for the Schedule Poll module.
+// Handler exposes Schedule Poll endpoints and publishes poll changes.
 type Handler struct {
 	svc    *Service
 	broker *realtime.Broker
@@ -26,7 +26,6 @@ func NewHandler(svc *Service, broker *realtime.Broker) *Handler {
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/schedule/polls", h.createPoll)
 	mux.HandleFunc("GET /api/v1/schedule/polls/{code}", h.getPoll)
-	mux.HandleFunc("GET /api/v1/schedule/polls/{code}/events", h.streamEvents)
 	mux.HandleFunc("PATCH /api/v1/schedule/polls/{code}", h.updatePoll)
 	mux.HandleFunc("PUT /api/v1/schedule/polls/{code}/responses", h.upsertResponse)
 	mux.HandleFunc("DELETE /api/v1/schedule/polls/{code}/participants/{participantId}", h.deleteParticipant)
@@ -59,15 +58,6 @@ func (h *Handler) getPoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
-}
-
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request) {
-	code := r.PathValue("code")
-	if _, err := h.svc.GetPoll(r.Context(), code, "", ""); err != nil {
-		writeServiceError(w, r, err)
-		return
-	}
-	realtime.ServeSSE(w, r, h.broker, "schedule:"+code, 25*time.Second)
 }
 
 func (h *Handler) updatePoll(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +126,7 @@ func (h *Handler) deleteParticipant(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) exportICS(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
-	ics, err := h.svc.ExportICS(r.Context(), code)
+	ics, err := h.svc.ExportICS(r.Context(), code, r.Header.Get("X-Manage-Token"))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -148,6 +138,9 @@ func (h *Handler) exportICS(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	if access.WriteError(w, r, err) {
+		return
+	}
 	var de *DomainError
 	if errors.As(err, &de) {
 		httpx.WriteError(w, r, de.Status, de.Code, de.Message)

@@ -3,9 +3,10 @@ import { expect, test } from "@playwright/test";
 test.describe("noel-psc end-to-end", () => {
   test("homepage renders verified projects only and persists theme toggle", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Noel", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "工具" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "项目" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "我是 Noel" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "常用工具" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "公开项目" })).toBeVisible();
+    await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["首页", "工具箱", "工作台"]);
 
     for (const name of [
       "程园小二",
@@ -52,6 +53,8 @@ test.describe("noel-psc end-to-end", () => {
     await page.getByRole("button", { name: "创建联机房间" }).click();
     await page.waitForURL(/\/tools\/draw\/[a-z0-9]{10}$/);
     expect(page.url()).not.toContain("#manage=");
+    await expect(page.getByRole("button", { name: "复制管理链接" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText("在线 1 人")).toBeVisible();
 
     const shareUrl = page.url();
@@ -90,6 +93,8 @@ test.describe("noel-psc end-to-end", () => {
 
     await page.waitForURL(/\/tools\/schedule\/[a-z0-9]{10}$/);
     expect(page.url()).not.toContain("#manage=");
+    await expect(page.getByRole("button", { name: "复制管理链接" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText("在线 1 人")).toBeVisible();
     const pollUrl = page.url();
     const code = pollUrl.split("/").pop()!;
@@ -220,7 +225,7 @@ test.describe("noel-psc end-to-end", () => {
       await page.goto("/tools/gantt");
       const title = await page.locator("main h1").innerText();
       await page.getByRole("button", { name: "创建线上看板" }).click();
-      await page.getByLabel("查看口令", { exact: true }).fill(passphrase);
+      await page.getByLabel("项目口令", { exact: true }).fill(passphrase);
       await page.getByRole("button", { name: "创建并分享" }).click();
       await page.waitForURL(/\/tools\/gantt\/[a-z0-9]{10}$/);
       await expect(page.getByRole("button", { name: "复制管理链接" })).toBeVisible();
@@ -230,11 +235,11 @@ test.describe("noel-psc end-to-end", () => {
       await expect(page.getByRole("button", { name: "分享与管理" })).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await member.goto(shareUrl);
-      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await expect(member.getByRole("heading", { name: "输入项目口令" })).toBeVisible();
       await expect(member.getByText(title)).toHaveCount(0);
       const enter = async (value: string) => {
-        await member.getByLabel("查看口令", { exact: true }).fill(value);
-        await member.getByRole("button", { name: "查看看板" }).click();
+        await member.getByLabel("项目口令", { exact: true }).fill(value);
+        await member.getByRole("button", { name: "进入项目" }).click();
       };
       await enter("不是正确的查看口令");
       await expect(member.getByRole("alert")).toBeVisible();
@@ -251,19 +256,19 @@ test.describe("noel-psc end-to-end", () => {
       await expect(member.getByRole("dialog")).toBeVisible();
       await expect(member.getByRole("button", { name: "编辑任务" })).toHaveCount(0);
       await page.getByRole("button", { name: "分享与管理" }).click();
-      await page.getByRole("button", { name: "更换口令" }).click();
-      await page.getByLabel("查看口令", { exact: true }).fill(replacement);
+      await page.getByRole("button", { name: "更改范围或口令" }).click();
+      await page.getByLabel("项目口令", { exact: true }).fill(replacement);
       await page.getByRole("button", { name: "确认更换" }).click();
-      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await expect(member.getByRole("heading", { name: "输入项目口令" })).toBeVisible();
       await expect(member.getByText("校对日程表")).toHaveCount(0);
       await enter(passphrase);
       await expect(member.getByRole("alert")).toBeVisible();
       await enter(replacement);
       await expect(member.getByText("校对日程表")).toBeVisible();
-      await member.getByRole("button", { name: "退出看板" }).click();
-      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await member.getByRole("button", { name: "退出项目" }).click();
+      await expect(member.getByRole("heading", { name: "输入项目口令" })).toBeVisible();
       await member.reload();
-      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await expect(member.getByRole("heading", { name: "输入项目口令" })).toBeVisible();
       await page.getByRole("button", { name: "更多操作" }).click();
       await page.getByRole("button", { name: "归档看板" }).click();
       await page.getByRole("button", { name: "确认归档看板" }).click();
@@ -278,12 +283,36 @@ test.describe("noel-psc end-to-end", () => {
 
   test("mobile viewport has no horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
+    for (const path of ["/", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
       await page.goto(path);
+      await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["首页", "工具箱", "工作台"]);
+      if (path === "/workspace") await expect(page.getByLabel("站长口令")).toBeVisible();
+      if (path === "/tools/draw" || path === "/tools/schedule") await expect(page.getByLabel("访问范围")).toBeVisible();
       const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth,
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );
       expect(overflow).toBe(false);
     }
+  });
+
+  test("mobile schedule scrolls the matrix without moving the share dialog offscreen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/tools/schedule");
+    await page.getByLabel(/活动标题/).fill("小组周会");
+    await page.getByRole("button", { name: "创建", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("table")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    expect(await dialog.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return box.left >= 0 && box.right <= document.documentElement.clientWidth;
+    })).toBe(true);
+    await dialog.getByRole("button", { name: "关闭" }).click();
+    await expect(page.getByRole("heading", { name: "小组周会" })).toBeInViewport();
+    expect(await page.locator("table").evaluate((table) => {
+      const scroller = table.parentElement!;
+      return scroller.scrollWidth > scroller.clientWidth && getComputedStyle(scroller).overflowX === "auto";
+    })).toBe(true);
   });
 });

@@ -86,6 +86,52 @@ async function requestJSON<T>(
   return (await resp.json()) as T;
 }
 
+export type ToolId = components["schemas"]["ToolId"];
+export type AccessMode = components["schemas"]["AccessMode"];
+export type AccessInfo = components["schemas"]["AccessInfo"];
+export type AccessChange = components["schemas"]["AccessChange"];
+export type CreateAccess = components["schemas"]["CreateAccess"];
+export type WorkspaceStatus = components["schemas"]["WorkspaceStatus"];
+export type WorkspaceItem = components["schemas"]["WorkspaceItem"];
+
+export const ACCESS_LABELS: Record<AccessMode, string> = {
+  private: "仅自己", link: "持有链接", password: "需要口令",
+};
+
+const workspacePath = "/api/v1/workspace/session";
+export const workspaceApi = {
+  status: () => requestJSON<WorkspaceStatus>(workspacePath),
+  unlock: (passphrase: string) => requestJSON<WorkspaceStatus>(workspacePath, {
+    method: "POST", body: { passphrase },
+  }),
+  lock: () => requestJSON<void>(workspacePath, { method: "DELETE" }),
+  items: () => requestJSON<WorkspaceItem[]>("/api/v1/workspace/items"),
+};
+
+const collections: Record<ToolId, string> = { draw: "rooms", schedule: "polls", gantt: "boards" };
+export function projectApi(tool: ToolId, code: string) {
+  const path = `/api/v1/${tool}/${collections[tool]}/${encodeURIComponent(code)}`;
+  return {
+    get: (manageToken: string) => requestJSON<AccessInfo>(`${path}/access`, { manageToken }),
+    unlock: (passphrase: string) => requestJSON<AccessInfo>(`${path}/session`, {
+      method: "POST", body: { passphrase },
+    }),
+    leave: () => requestJSON<void>(`${path}/session`, { method: "DELETE" }),
+    update: (manageToken: string, body: AccessChange) => requestJSON<AccessInfo>(`${path}/access`, {
+      method: "PATCH", manageToken, body,
+    }),
+    claim: (manageToken: string, version: number) => requestJSON<AccessInfo>(`${path}/claim`, {
+      method: "POST", manageToken, body: { version },
+    }),
+    issue: (version: number) => requestJSON<components["schemas"]["ManagementLink"]>(`${path}/management-link`, {
+      method: "POST", body: { version },
+    }),
+    revoke: (version: number) => requestJSON<AccessInfo>(`${path}/management-link`, {
+      method: "DELETE", body: { version },
+    }),
+  };
+}
+
 export type GanttBoard = components["schemas"]["GanttBoard"];
 export type UpdateGanttBoardRequest = components["schemas"]["UpdateGanttBoardRequest"];
 const boardsPath = "/api/v1/gantt/boards";
@@ -99,12 +145,6 @@ export const ganttApi = {
   },
   get(code: string, manageToken: string) {
     return requestJSON<GanttBoard>(boardPath(code), { manageToken });
-  },
-  unlock(code: string, body: components["schemas"]["UnlockGanttBoardRequest"]) {
-    return requestJSON<GanttBoard>(`${boardPath(code)}/session`, { method: "POST", body });
-  },
-  leave(code: string) {
-    return requestJSON<void>(`${boardPath(code)}/session`, { method: "DELETE" });
   },
   update(code: string, manageToken: string, body: UpdateGanttBoardRequest) {
     return requestJSON<GanttBoard>(boardPath(code), { method: "PATCH", manageToken, body });

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/db"
 	"github.com/noel-psc/noel-psc/server/internal/gantt"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
@@ -43,7 +44,7 @@ func TestBoardLimits(t *testing.T) {
 	tasks[99].Start, tasks[99].End = "2027-06-29", "2027-06-29"
 	valid := gantt.BoardData{Title: title, Note: &note, Tasks: tasks}
 	create := func(data gantt.BoardData) error {
-		_, err := svc.CreateBoard(t.Context(), gantt.CreateBoardRequest{Data: data, Passphrase: "虚构测试查看口令"})
+		_, err := svc.CreateBoard(t.Context(), gantt.CreateBoardRequest{Data: data, Access: &access.Options{Mode: "link"}})
 		return err
 	}
 	if err := create(valid); err != nil {
@@ -78,8 +79,8 @@ func TestCredentialStorage(t *testing.T) {
 	q := store.New(database)
 	ctx := t.Context()
 	req := gantt.CreateBoardRequest{
-		Data:       gantt.BoardData{Title: "虚构活动", Note: new(""), Tasks: []gantt.Task{}},
-		Passphrase: "请勿使用此测试口令",
+		Data:   gantt.BoardData{Title: "虚构活动", Note: new(""), Tasks: []gantt.Task{}},
+		Access: &access.Options{Mode: "password", Passphrase: "请勿使用此测试口令"},
 	}
 	var firstHash string
 	for range 2 {
@@ -91,20 +92,16 @@ func TestCredentialStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !httpx.VerifyToken(created.ManageToken, row.ManageTokenHash) || strings.Contains(row.DataJson, created.ManageToken) {
-			t.Fatal("manager credential was not stored as a separate digest")
-		}
-		if firstHash == row.PassphraseHash || strings.Contains(row.PassphraseHash, req.Passphrase) || strings.Contains(row.DataJson, req.Passphrase) {
-			t.Fatal("identical passphrases must produce distinct, non-plaintext records")
-		}
-		firstHash = row.PassphraseHash
-		_, token, err := svc.Unlock(ctx, row.Code, "192.0.2.1", req.Passphrase)
+		policy, err := q.GetItemAccess(ctx, store.GetItemAccessParams{Tool: "gantt", Code: row.Code})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var stored string
-		if err := database.QueryRow(`SELECT token_hash FROM gantt_sessions WHERE code = ?`, row.Code).Scan(&stored); err != nil || !httpx.VerifyToken(token, stored) {
-			t.Fatal("session credential was not stored as a digest")
+		if !httpx.VerifyToken(created.ManageToken, policy.ManageTokenHash) || strings.Contains(row.DataJson, created.ManageToken) {
+			t.Fatal("manager credential was not stored as a separate digest")
 		}
+		if firstHash == policy.PassphraseHash || strings.Contains(policy.PassphraseHash, req.Access.Passphrase) || strings.Contains(row.DataJson, req.Access.Passphrase) {
+			t.Fatal("identical passphrases must produce distinct, non-plaintext records")
+		}
+		firstHash = policy.PassphraseHash
 	}
 }
