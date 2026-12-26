@@ -1,22 +1,8 @@
-export type GanttTaskStatus = "pending" | "in_progress" | "done" | "blocked";
+import type { components } from "../../lib/api-schema.d.ts";
 
-export interface GanttTask {
-  id: string;
-  task: string;
-  owner: string;
-  start: string;
-  end: string;
-  status: GanttTaskStatus;
-  milestone: boolean;
-  dependsOn: string[];
-  deliverable: string;
-}
-
-export interface GanttBoardData {
-  title: string;
-  note: string;
-  tasks: GanttTask[];
-}
+export type GanttTask = components["schemas"]["GanttTask"];
+export type GanttBoardData = components["schemas"]["GanttBoardData"];
+export type GanttTaskStatus = GanttTask["status"];
 
 export interface TimelineDay {
   dateKey: string;
@@ -40,7 +26,7 @@ export const MAX_TITLE_LEN = 80;
 export const MAX_NOTE_LEN = 500;
 export const MAX_OWNER_LEN = 60;
 export const MAX_DELIVERABLE_LEN = 300;
-export const MAX_TASK_ID_LEN = 24;
+export const MAX_TASK_ID_LEN = 64;
 
 export const STATUS_ORDER: readonly GanttTaskStatus[] = [
   "pending",
@@ -57,58 +43,30 @@ export const STATUS_LABEL: Record<GanttTaskStatus, string> = {
 };
 
 const VALID_STATUSES = new Set<string>(STATUS_ORDER);
-const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WEEKDAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"];
 const MS_PER_DAY = 86_400_000;
 
-export function getNextStatus(status: GanttTaskStatus): GanttTaskStatus {
-  switch (status) {
-    case "pending":
-      return "in_progress";
-    case "in_progress":
-      return "done";
-    case "done":
-      return "pending";
-    case "blocked":
-      return "in_progress";
-  }
-}
-
 export function isValidDateKey(value: string): boolean {
-  const match = DATE_KEY_RE.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const dt = new Date(Date.UTC(year, month - 1, day));
-  return (
-    dt.getUTCFullYear() === year &&
-    dt.getUTCMonth() === month - 1 &&
-    dt.getUTCDate() === day
-  );
-}
-
-function dateKeyToUtcMs(dateKey: string): number {
-  const match = DATE_KEY_RE.exec(dateKey);
-  if (!match) return NaN;
-  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (!DATE_KEY_RE.test(value) || value.startsWith("0000")) return false;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && utcMsToDateKey(ms) === value;
 }
 
 function utcMsToDateKey(ms: number): string {
   const dt = new Date(ms);
-  const y = dt.getUTCFullYear();
+  const y = String(dt.getUTCFullYear()).padStart(4, "0");
   const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
   const d = String(dt.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
 export function diffDays(start: string, end: string): number {
-  return Math.round((dateKeyToUtcMs(end) - dateKeyToUtcMs(start)) / MS_PER_DAY);
+  return (Date.parse(end) - Date.parse(start)) / MS_PER_DAY;
 }
 
 export function shiftDateKey(dateKey: string, deltaDays: number): string {
-  return utcMsToDateKey(dateKeyToUtcMs(dateKey) + deltaDays * MS_PER_DAY);
+  return utcMsToDateKey(Date.parse(dateKey) + deltaDays * MS_PER_DAY);
 }
 
 export function getTodayDateKey(): string {
@@ -124,44 +82,53 @@ export function formatShortDate(dateKey: string): string {
   return `${dateKey.slice(5, 7)}/${dateKey.slice(8, 10)}`;
 }
 
+// OpenAPI 的 maxLength 按 Unicode 码点计数，字符串的 length 按 UTF-16 码元计数。
+function tooLong(value: string, limit: number): boolean {
+  if (value.length <= limit) return false;
+  let count = 0;
+  for (const _char of value) {
+    if (++count > limit) return true;
+  }
+  return false;
+}
+
+function validateBoardHeader(board: GanttBoardData): string | null {
+  if (!board.title.trim()) return "看板标题不能为空";
+  if (tooLong(board.title, MAX_TITLE_LEN)) return `看板标题不能超过 ${MAX_TITLE_LEN} 字`;
+  if (tooLong(board.note, MAX_NOTE_LEN)) return `看板备注不能超过 ${MAX_NOTE_LEN} 字`;
+  return null;
+}
+
 export function validateBoardData(board: GanttBoardData): string | null {
-  const title = board.title.trim();
-  if (!title) return "看板标题不能为空";
-  if (title.length > MAX_TITLE_LEN) {
-    return `看板标题不能超过 ${MAX_TITLE_LEN} 字`;
-  }
-  if (board.note.length > MAX_NOTE_LEN) {
-    return `看板备注不能超过 ${MAX_NOTE_LEN} 字`;
-  }
+  const headerError = validateBoardHeader(board);
+  if (headerError) return headerError;
   if (board.tasks.length > MAX_GANTT_TASKS) {
     return `单个看板最多支持 ${MAX_GANTT_TASKS} 条任务`;
   }
 
-  const seenIds = new Set<string>();
+  const dependents = new Map<string, string[]>();
   let minStart: string | null = null;
   let maxEnd: string | null = null;
 
   for (let i = 0; i < board.tasks.length; i += 1) {
     const item = board.tasks[i];
     const id = item.id.trim();
-    const label = id || `第 ${i + 1} 条任务`;
-
-    if (!id) return `第 ${i + 1} 条任务缺少 id`;
-    if (id.length > MAX_TASK_ID_LEN) {
-      return `任务 id「${id}」超过 ${MAX_TASK_ID_LEN} 个字符`;
+    if (!id) return `第 ${i + 1} 条任务缺少 ID`;
+    if (tooLong(item.id, MAX_TASK_ID_LEN)) {
+      return `第 ${i + 1} 条任务的 ID 超过 ${MAX_TASK_ID_LEN} 个字符`;
     }
-    if (seenIds.has(id)) return `存在重复的任务 id：${id}`;
-    seenIds.add(id);
+    if (dependents.has(id)) return `存在重复的任务 ID：${id}`;
+    dependents.set(id, []);
 
-    const taskName = item.task.trim();
-    if (!taskName) return `${label} 标题不能为空`;
-    if (taskName.length > MAX_TITLE_LEN) {
+    const label = `任务 ${id}`;
+    if (!item.task.trim()) return `${label} 标题不能为空`;
+    if (tooLong(item.task, MAX_TITLE_LEN)) {
       return `${label} 标题不能超过 ${MAX_TITLE_LEN} 字`;
     }
-    if (item.owner.length > MAX_OWNER_LEN) {
+    if (tooLong(item.owner, MAX_OWNER_LEN)) {
       return `${label} 负责人不能超过 ${MAX_OWNER_LEN} 字`;
     }
-    if (item.deliverable.length > MAX_DELIVERABLE_LEN) {
+    if (tooLong(item.deliverable, MAX_DELIVERABLE_LEN)) {
       return `${label} 交付物/备注不能超过 ${MAX_DELIVERABLE_LEN} 字`;
     }
     if (!VALID_STATUSES.has(item.status)) {
@@ -188,49 +155,38 @@ export function validateBoardData(board: GanttBoardData): string | null {
     }
   }
 
-  const adj = new Map<string, string[]>();
+  const remaining = new Map<string, number>();
+  const queue: string[] = [];
   for (const item of board.tasks) {
     const id = item.id.trim();
-    const deps: string[] = [];
+    const deps = new Set<string>();
     for (const depRaw of item.dependsOn) {
       const dep = depRaw.trim();
-      if (!dep) continue;
+      if (!dep) return `任务 ${id} 的前置依赖 ID 不能为空`;
+      if (tooLong(depRaw, MAX_TASK_ID_LEN)) {
+        return `任务 ${id} 的前置依赖 ID 超过 ${MAX_TASK_ID_LEN} 个字符`;
+      }
       if (dep === id) return `任务 ${id} 不能依赖自身`;
-      if (!seenIds.has(dep)) return `任务 ${id} 引用了不存在的前置依赖：${dep}`;
-      if (!deps.includes(dep)) deps.push(dep);
+      if (deps.has(dep)) return `任务 ${id} 重复引用了前置依赖：${dep}`;
+      const children = dependents.get(dep);
+      if (!children) return `任务 ${id} 引用了不存在的前置依赖：${dep}`;
+      children.push(id);
+      deps.add(dep);
     }
-    adj.set(id, deps);
+    remaining.set(id, deps.size);
+    if (!deps.size) queue.push(id);
   }
 
-  // Kahn's algorithm to detect dependency cycles.
-  const inDegree = new Map<string, number>();
-  const dependents = new Map<string, string[]>();
-  for (const id of seenIds) {
-    inDegree.set(id, 0);
-    dependents.set(id, []);
-  }
-  for (const [id, deps] of adj.entries()) {
-    inDegree.set(id, deps.length);
-    for (const dep of deps) {
-      dependents.get(dep)?.push(id);
+  // 每个前置任务只出队一次。若仍有任务无法入队，依赖链中存在环。
+  for (const current of queue) {
+    for (const next of dependents.get(current)!) {
+      const count = remaining.get(next)! - 1;
+      remaining.set(next, count);
+      if (count === 0) queue.push(next);
     }
   }
-  const queue: string[] = [];
-  for (const [id, deg] of inDegree.entries()) {
-    if (deg === 0) queue.push(id);
-  }
-  let visited = 0;
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    visited += 1;
-    for (const next of dependents.get(current) ?? []) {
-      const nextDeg = (inDegree.get(next) ?? 0) - 1;
-      inDegree.set(next, nextDeg);
-      if (nextDeg === 0) queue.push(next);
-    }
-  }
-  if (visited !== seenIds.size) {
-    return "任务依赖存在循环，请检查 dependsOn 配置";
+  if (queue.length !== board.tasks.length) {
+    return "任务依赖存在循环，请检查前置依赖";
   }
 
   return null;
@@ -241,6 +197,14 @@ export type ParseBoardResult =
   | { ok: false; error: string };
 
 export function parseBoardJson(raw: string): ParseBoardResult {
+  const parsed = prepareBoardImport(raw);
+  return parsed.ok ? { ok: true, data: parsed.data } : parsed;
+}
+
+export function prepareBoardImport(
+  raw: string,
+  mergeInto?: GanttBoardData,
+): { ok: true; data: GanttBoardData; incoming: GanttTask[] } | { ok: false; error: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -261,6 +225,9 @@ export function parseBoardJson(raw: string): ParseBoardResult {
   }
   if (!Array.isArray(obj.tasks)) {
     return { ok: false, error: "缺少数组类型的 tasks 字段" };
+  }
+  if (obj.tasks.length > MAX_GANTT_TASKS) {
+    return { ok: false, error: `单个看板最多支持 ${MAX_GANTT_TASKS} 条任务` };
   }
 
   const tasks: GanttTask[] = [];
@@ -299,7 +266,7 @@ export function parseBoardJson(raw: string): ParseBoardResult {
       if (!Array.isArray(row.dependsOn) || row.dependsOn.some((d) => typeof d !== "string")) {
         return { ok: false, error: `任务 ${row.id || i + 1} 的 dependsOn 必须是字符串数组` };
       }
-      dependsOn = [...new Set(row.dependsOn.map((d) => d.trim()).filter(Boolean))];
+      dependsOn = [...new Set(row.dependsOn.map((d) => d.trim()))];
     }
 
     tasks.push({
@@ -315,25 +282,53 @@ export function parseBoardJson(raw: string): ParseBoardResult {
     });
   }
 
-  const data: GanttBoardData = {
+  let data: GanttBoardData = {
     title: obj.title.trim(),
     note: typeof obj.note === "string" ? obj.note.trim() : "",
     tasks,
   };
 
-  const validationError = validateBoardData(data);
-  if (validationError) {
-    return { ok: false, error: validationError };
+  if (mergeInto) {
+    const headerError = validateBoardHeader(data);
+    if (headerError) return { ok: false, error: headerError };
+    const incoming = new Map<string, GanttTask>();
+    for (const task of tasks) {
+      if (incoming.has(task.id)) return { ok: false, error: `存在重复的任务 ID：${task.id}` };
+      incoming.set(task.id, task);
+    }
+    const merged = mergeInto.tasks.map((original) => {
+      const replacement = incoming.get(original.id);
+      if (!replacement) return original;
+      incoming.delete(original.id);
+      return replacement;
+    });
+    merged.push(...incoming.values());
+    data = { ...mergeInto, tasks: merged };
   }
-  return { ok: true, data };
+
+  // 合并时允许引用原看板中的任务，依赖与跨度必须按最终排期校验。
+  const error = validateBoardData(data);
+  return error ? { ok: false, error } : { ok: true, data, incoming: tasks };
+}
+
+export function removeBoardTask(board: GanttBoardData, id: string): GanttBoardData {
+  const tasks: GanttTask[] = [];
+  for (const task of board.tasks) {
+    if (task.id === id) continue;
+    tasks.push(task.dependsOn.includes(id)
+      ? { ...task, dependsOn: task.dependsOn.filter((dep) => dep !== id) }
+      : task);
+  }
+  return { ...board, tasks };
 }
 
 export function extractOwnerNames(ownerText: string): string[] {
   const cleaned = ownerText.trim();
   if (!cleaned) return [];
   const parts = cleaned
-    .split(/[、,，/;；]+/)
-    .map((part) => part.replace(/\([^)]*\)|（[^）]*）/g, "").trim())
+    .replace(/\([^)]*\)|（[^）]*）/g, "")
+    .split(/[、,，/;；+＋&＆|\n\r]+/)
+    .map((part) => part.trim())
     .filter(Boolean);
   return [...new Set(parts)];
 }
@@ -357,7 +352,8 @@ export function collectBoardOwners(tasks: GanttTask[]): string[] {
 
 export function matchesOwnerFilter(task: GanttTask, selectedOwner: string): boolean {
   if (!selectedOwner) return true;
-  return extractOwnerNames(task.owner).includes(selectedOwner);
+  const names = extractOwnerNames(task.owner);
+  return names.includes(selectedOwner) || names.includes("全员");
 }
 
 export function computeTimelineRange(
@@ -365,7 +361,7 @@ export function computeTimelineRange(
   todayKey: string = getTodayDateKey(),
 ): TimelineRange {
   let startDate = todayKey;
-  let endDate = shiftDateKey(todayKey, 6);
+  let endDate: string;
 
   if (tasks.length > 0) {
     startDate = tasks[0].start;
@@ -374,15 +370,18 @@ export function computeTimelineRange(
       if (tasks[i].start < startDate) startDate = tasks[i].start;
       if (tasks[i].end > endDate) endDate = tasks[i].end;
     }
+  } else {
+    endDate = shiftDateKey(todayKey, 6);
   }
 
-  const totalDays = diffDays(startDate, endDate) + 1;
+  const startMs = Date.parse(startDate);
+  const totalDays = (Date.parse(endDate) - startMs) / MS_PER_DAY + 1;
   const days: TimelineDay[] = [];
   let todayIndex = -1;
 
   for (let i = 0; i < totalDays; i += 1) {
-    const dateKey = shiftDateKey(startDate, i);
-    const dt = new Date(dateKeyToUtcMs(dateKey));
+    const dt = new Date(startMs + i * MS_PER_DAY);
+    const dateKey = dt.toISOString().slice(0, 10);
     const dayOfWeek = dt.getUTCDay();
     const month = dt.getUTCMonth() + 1;
     const dayNum = dt.getUTCDate();
@@ -408,100 +407,119 @@ export function nextTaskId(tasks: GanttTask[]): string {
     const match = /^T(\d+)$/i.exec(task.id.trim());
     if (match) {
       const n = Number(match[1]);
-      if (n > maxNum) maxNum = n;
+      if (Number.isSafeInteger(n) && n > maxNum) maxNum = n;
     }
   }
-  const existing = new Set(tasks.map((t) => t.id.trim()));
-  let candidateNum = maxNum + 1;
-  while (existing.has(`T${candidateNum}`)) {
-    candidateNum += 1;
-  }
-  return `T${candidateNum}`;
+  if (maxNum < Number.MAX_SAFE_INTEGER) return `T${maxNum + 1}`;
+
+  const existing = new Set(tasks.map((task) => task.id.trim()));
+  let free = 1;
+  while (existing.has(`T${free}`)) free += 1;
+  return `T${free}`;
 }
 
-export function formatProgressBroadcast(board: GanttBoardData): string {
-  const total = board.tasks.length;
-  const doneCount = board.tasks.filter((t) => t.status === "done").length;
-  const lines: string[] = [
-    `【${board.title}】进度同步（已完成 ${doneCount}/${total}）`,
+export function formatProgressBroadcast(
+  board: GanttBoardData,
+  format: "text" | "markdown" = "markdown",
+): string {
+  const markdown = format === "markdown";
+  const groups: Record<GanttTaskStatus, GanttTask[]> = {
+    blocked: [], in_progress: [], pending: [], done: [],
+  };
+  for (const task of board.tasks) groups[task.status].push(task);
+  const lines = [
+    `【${board.title}】进度同步（已完成 ${groups.done.length}/${board.tasks.length}）`,
   ];
-  if (board.note) {
-    lines.push(`备注：${board.note}`);
-  }
-  lines.push("");
+  if (board.note) lines.push(`备注：${board.note}`);
 
-  const displayOrder: GanttTaskStatus[] = [
-    "blocked",
-    "in_progress",
-    "pending",
-    "done",
-  ];
-  for (const status of displayOrder) {
-    const group = board.tasks.filter((t) => t.status === status);
-    if (group.length === 0) continue;
-    lines.push(`## ${STATUS_LABEL[status]}（${group.length}）`);
+  for (const status of ["blocked", "in_progress", "pending", "done"] as const) {
+    const group = groups[status];
+    if (!group.length) continue;
+    lines.push("", `${markdown ? "## " : ""}${STATUS_LABEL[status]}（${group.length}）`);
     for (const t of group) {
-      const mark = t.milestone ? " ✦里程碑" : "";
-      const ownerPart = t.owner ? ` | ${t.owner}` : "";
-      lines.push(
-        `- [${t.id}] ${t.task}（${formatShortDate(t.start)}–${formatShortDate(t.end)}${ownerPart}）${mark}`,
-      );
+      const dates = t.start === t.end
+        ? formatShortDate(t.start)
+        : `${formatShortDate(t.start)}–${formatShortDate(t.end)}`;
+      const owner = t.owner ? ` | ${t.owner}` : "";
+      const mark = t.milestone ? " 里程碑" : "";
+      const prefix = markdown ? `- [${t.id}]` : `• ${t.id}`;
+      lines.push(`${prefix} ${t.task}（${dates}${owner}）${mark}`);
     }
-    lines.push("");
   }
-
-  return lines.join("\n").trim();
+  return lines.join("\n");
 }
 
 export function createDemoBoard(anchorDateKey: string = getTodayDateKey()): GanttBoardData {
   const day = (offset: number) => shiftDateKey(anchorDateKey, offset);
   return {
-    title: "项目排期示例",
-    note: "",
+    title: "校园影展筹备",
+    note: "小剧场连映三部学生短片，映后留半小时交流。",
     tasks: [
       {
         id: "T1",
-        task: "方案确认与分工",
-        owner: "成员A",
-        start: day(-2),
-        end: day(-1),
+        task: "敲定片单和场次",
+        owner: "小禾",
+        start: day(-3),
+        end: day(-2),
         status: "done",
         milestone: false,
         dependsOn: [],
-        deliverable: "范围清单",
+        deliverable: "放映顺序、片长及主创名单",
       },
       {
         id: "T2",
-        task: "接口联调",
-        owner: "成员A、成员B",
-        start: day(0),
-        end: day(2),
+        task: "设计海报与节目单",
+        owner: "阿蓝（海报）、小禾（文案）",
+        start: day(-1),
+        end: day(1),
         status: "in_progress",
         milestone: false,
         dependsOn: ["T1"],
-        deliverable: "测试环境版本",
+        deliverable: "竖版海报和双面节目单印刷稿",
       },
       {
         id: "T3",
-        task: "素材授权确认",
-        owner: "成员C",
-        start: day(1),
-        end: day(2),
+        task: "确认短片放映授权",
+        owner: "木舟",
+        start: day(-1),
+        end: day(0),
         status: "blocked",
         milestone: false,
         dependsOn: ["T1"],
-        deliverable: "授权记录",
+        deliverable: "还差一部短片的授权回执，今天向导演确认。",
       },
       {
         id: "T4",
-        task: "演练定稿",
-        owner: "全员",
-        start: day(3),
+        task: "发布预告并开放预约",
+        owner: "阿蓝",
+        start: day(1),
+        end: day(2),
+        status: "pending",
+        milestone: false,
+        dependsOn: ["T2", "T3"],
+        deliverable: "附预约入口的预告和入场须知",
+      },
+      {
+        id: "T5",
+        task: "试放母带与校对字幕",
+        owner: "木舟、小禾",
+        start: day(2),
         end: day(3),
         status: "pending",
+        milestone: false,
+        dependsOn: ["T3"],
+        deliverable: "逐片核对字幕、声音和画面比例",
+      },
+      {
+        id: "T6",
+        task: "小剧场首映",
+        owner: "全员",
+        start: day(4),
+        end: day(4),
+        status: "pending",
         milestone: true,
-        dependsOn: ["T2", "T3"],
-        deliverable: "最终材料包",
+        dependsOn: ["T4", "T5"],
+        deliverable: "18:30 检票，19:00 开场，映后主持主创交流。",
       },
     ],
   };

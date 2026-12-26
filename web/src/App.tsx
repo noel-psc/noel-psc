@@ -56,6 +56,7 @@ export function App() {
           <Route path="/tools/schedule" element={<ScheduleCreatePage />} />
           <Route path="/tools/schedule/:code" element={<SchedulePollRoute />} />
           <Route path="/tools/gantt" element={<GanttPage />} />
+          <Route path="/tools/gantt/:code" element={<GanttPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AppShell>

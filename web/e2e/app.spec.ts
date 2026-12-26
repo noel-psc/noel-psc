@@ -141,11 +141,11 @@ test.describe("noel-psc end-to-end", () => {
     expect(icsText).toContain("SUMMARY:15分钟评审会");
   });
 
-  test("local gantt board imports JSON, filters by owner, cycles status, and persists", async ({
+  test("local gantt imports JSON, includes team tasks, and persists edits", async ({
     page,
   }) => {
     await page.goto("/tools/gantt");
-    await expect(page.getByRole("heading", { name: "项目排期示例" })).toBeVisible();
+    await page.getByRole("button", { name: "更多操作" }).click();
 
     const imported = JSON.stringify({
       title: "端到端验收排期",
@@ -189,25 +189,91 @@ test.describe("noel-psc end-to-end", () => {
 
     await page.getByRole("button", { name: "导入 JSON" }).click();
     await page.getByLabel("排期 JSON 内容").fill(imported);
-    await page.getByRole("button", { name: "导入", exact: true }).click();
+    await page.getByRole("button", { name: "预览导入" }).click();
+    await page.getByRole("button", { name: "确认覆盖" }).click();
 
     await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
     await expect(page.getByText("方案对齐")).toBeVisible();
 
-    // Filter by owner (exact match only)
-    await page.getByRole("group", { name: "按负责人筛选" }).getByRole("button", { name: "测试乙" }).click();
+    await page.getByLabel("按负责人筛选").selectOption({ label: "测试乙" });
     await expect(page.getByText("原型评审")).toBeVisible();
     await expect(page.getByText("方案对齐")).toHaveCount(0);
-    await expect(page.getByText("全员彩排")).toHaveCount(0);
-
-    // Cycle T2 status pending -> in_progress
-    await page.getByRole("button", { name: /切换 T2 状态/ }).click();
-    await expect(page.getByRole("button", { name: /切换 T2 状态（当前：进行中）/ })).toBeVisible();
-
-    // Reload and verify localStorage persistence
+    await expect(page.getByText("全员彩排")).toBeVisible();
+    await page.getByRole("button", { name: "查看 T2 原型评审" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/方案对齐/)).toBeVisible();
+    await page.keyboard.press("Tab");
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.getByLabel("修改 T2 状态").selectOption("in_progress");
     await page.reload();
     await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /切换 T2 状态（当前：进行中）/ })).toBeVisible();
+    await expect(page.getByLabel("修改 T2 状态")).toHaveValue("in_progress");
+  });
+
+  test("gantt shared link stays private, syncs read-only and locks again on rotation", async ({ page, browser }) => {
+    const peer = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const member = await peer.newPage();
+    const passphrase = "共享排期仅限小组查看";
+    const replacement = "本周排期已重新分享";
+    try {
+      await page.goto("/tools/gantt");
+      const title = await page.locator("main h1").innerText();
+      await page.getByRole("button", { name: "创建线上看板" }).click();
+      await page.getByLabel("查看口令", { exact: true }).fill(passphrase);
+      await page.getByRole("button", { name: "创建并分享" }).click();
+      await page.waitForURL(/\/tools\/gantt\/[a-z0-9]{10}$/);
+      await expect(page.getByRole("button", { name: "复制管理链接" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      const shareUrl = page.url();
+      await page.reload();
+      await expect(page.getByRole("button", { name: "分享与管理" })).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await member.goto(shareUrl);
+      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await expect(member.getByText(title)).toHaveCount(0);
+      const enter = async (value: string) => {
+        await member.getByLabel("查看口令", { exact: true }).fill(value);
+        await member.getByRole("button", { name: "查看看板" }).click();
+      };
+      await enter("不是正确的查看口令");
+      await expect(member.getByRole("alert")).toBeVisible();
+      await enter(passphrase);
+      await expect(member.getByRole("heading", { name: title })).toBeVisible();
+      await expect(member.getByRole("button", { name: "新建任务" })).toHaveCount(0);
+      await member.reload();
+      await expect(member.getByRole("heading", { name: title })).toBeVisible();
+      await page.getByRole("button", { name: "新建任务" }).click();
+      await page.getByLabel("任务标题").fill("校对日程表");
+      await page.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(member.getByText("校对日程表")).toBeVisible();
+      await member.getByText("校对日程表").click();
+      await expect(member.getByRole("dialog")).toBeVisible();
+      await expect(member.getByRole("button", { name: "编辑任务" })).toHaveCount(0);
+      await page.getByRole("button", { name: "分享与管理" }).click();
+      await page.getByRole("button", { name: "更换口令" }).click();
+      await page.getByLabel("查看口令", { exact: true }).fill(replacement);
+      await page.getByRole("button", { name: "确认更换" }).click();
+      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await expect(member.getByText("校对日程表")).toHaveCount(0);
+      await enter(passphrase);
+      await expect(member.getByRole("alert")).toBeVisible();
+      await enter(replacement);
+      await expect(member.getByText("校对日程表")).toBeVisible();
+      await member.getByRole("button", { name: "退出看板" }).click();
+      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await member.reload();
+      await expect(member.getByRole("heading", { name: "输入查看口令" })).toBeVisible();
+      await page.getByRole("button", { name: "更多操作" }).click();
+      await page.getByRole("button", { name: "归档看板" }).click();
+      await page.getByRole("button", { name: "确认归档看板" }).click();
+      await expect(page.getByText("已归档", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "新建任务" })).toHaveCount(0);
+      await enter(replacement);
+      await expect(member.getByText("已归档", { exact: true })).toBeVisible();
+    } finally {
+      await peer.close();
+    }
   });
 
   test("mobile viewport has no horizontal overflow", async ({ page }) => {

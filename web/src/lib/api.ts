@@ -82,8 +82,37 @@ async function requestJSON<T>(
     throw new ApiError(resp.status, "HTTP_ERROR", `请求失败 (${resp.status})`);
   }
 
+  if (resp.status === 204) return undefined as T;
   return (await resp.json()) as T;
 }
+
+export type GanttBoard = components["schemas"]["GanttBoard"];
+export type UpdateGanttBoardRequest = components["schemas"]["UpdateGanttBoardRequest"];
+const boardsPath = "/api/v1/gantt/boards";
+const boardPath = (code: string) => `${boardsPath}/${encodeURIComponent(code)}`;
+
+export const ganttApi = {
+  create(body: components["schemas"]["CreateGanttBoardRequest"]) {
+    return requestJSON<components["schemas"]["CreateGanttBoardResponse"]>(boardsPath, {
+      method: "POST", body,
+    });
+  },
+  get(code: string, manageToken: string) {
+    return requestJSON<GanttBoard>(boardPath(code), { manageToken });
+  },
+  unlock(code: string, body: components["schemas"]["UnlockGanttBoardRequest"]) {
+    return requestJSON<GanttBoard>(`${boardPath(code)}/session`, { method: "POST", body });
+  },
+  leave(code: string) {
+    return requestJSON<void>(`${boardPath(code)}/session`, { method: "DELETE" });
+  },
+  update(code: string, manageToken: string, body: UpdateGanttBoardRequest) {
+    return requestJSON<GanttBoard>(boardPath(code), { method: "PATCH", manageToken, body });
+  },
+  events(code: string) {
+    return `${boardPath(code)}/events`;
+  },
+};
 
 export const drawApi = {
   createRoom(body: CreateDrawRoomRequest) {

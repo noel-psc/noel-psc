@@ -1,0 +1,522 @@
+.gtl-scroll,
+.gtl-agenda,
+.gtl-empty {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--surface-low);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  border-radius: 20px;
+}
+
+.gtl-empty {
+  padding: 44px 16px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+
+.gtl-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+/* Task identity and actions are shared by the agenda and chart. */
+.gtl-row,
+.gtl-agenda li {
+  --gtl-tone: var(--surface-high);
+  --gtl-text: var(--ink-muted);
+  --gtl-fill: var(--gtl-tone);
+  --gtl-fill-text: var(--ink);
+  --gtl-stroke: color-mix(in oklab, var(--ink-muted) 42%, var(--surface-high));
+}
+
+:is(.gtl-row, .gtl-agenda li)[data-status="in_progress"] {
+  --gtl-tone: var(--primary-soft);
+  --gtl-text: var(--primary);
+  --gtl-fill: var(--primary);
+  --gtl-fill-text: var(--primary-ink);
+  --gtl-stroke: var(--primary);
+}
+
+:is(.gtl-row, .gtl-agenda li)[data-status="done"] {
+  --gtl-tone: var(--success-soft);
+  --gtl-text: var(--success-ink);
+  --gtl-fill: var(--success);
+  --gtl-fill-text: var(--primary-ink);
+  --gtl-stroke: var(--success);
+}
+
+:is(.gtl-row, .gtl-agenda li)[data-status="blocked"] {
+  --gtl-tone: var(--danger-soft);
+  --gtl-text: var(--gantt-danger-ink);
+  --gtl-fill-text: var(--gantt-danger-ink);
+  --gtl-stroke: var(--danger);
+}
+
+.gtl-info,
+.gtl-corner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--gtl-status-width);
+  align-items: center;
+  column-gap: 12px;
+}
+
+.gtl-task {
+  display: grid;
+  gap: 4px;
+  min-height: 44px;
+  align-content: center;
+  padding-block: 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.gtl-name {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.gtl-id {
+  display: inline-block;
+  vertical-align: baseline;
+  max-width: 5.5em;
+  margin-right: 9px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.gtl-task:is(:hover, :focus-visible) .gtl-name {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.gtl-task:active {
+  background-color: var(--surface-hover);
+}
+
+.gtl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.gtl-owner,
+.gtl-milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gtl-owner svg {
+  flex: none;
+}
+
+.gtl-milestone {
+  color: var(--gold-ink);
+  font-weight: 600;
+}
+
+.gtl-milestone::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-inline: 2px;
+  transform: rotate(45deg);
+  background: var(--gold);
+}
+
+.gtl-picker {
+  position: relative;
+  color: var(--gtl-text);
+}
+
+.gtl-picker select.gantt-field {
+  width: 100%;
+  min-height: 36px;
+  appearance: none;
+  padding: 6px 26px 6px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, currentColor 23%, transparent);
+  background-color: var(--gtl-tone);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  cursor: pointer;
+}
+
+.gtl-picker select.blocked-hatch,
+.gtl-status.blocked-hatch {
+  background-repeat: no-repeat;
+  background-size: 9px 100%;
+}
+
+.gtl-picker option {
+  background: var(--surface-low);
+  color: var(--ink);
+}
+
+.gtl-picker svg {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.gtl-picker select:enabled:is(:hover, :focus-visible) {
+  border-color: currentColor;
+}
+
+.gtl-picker select:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.gtl-status {
+  text-align: center;
+  color: var(--gtl-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* The scroller is the width reference for the frozen column, even at 180 days. */
+.gtl-scroll {
+  --gtl-status-width: 86px;
+  --gtl-columns: repeat(var(--gtl-days), minmax(0, 1fr));
+  container-type: inline-size;
+  max-height: max(320px, 70dvh);
+  overflow: auto;
+  isolation: isolate;
+  border: 1px solid var(--border-subtle);
+  scroll-padding-block-start: 86px;
+}
+
+.gtl-canvas {
+  --gtl-left: clamp(328px, 37cqi, 412px);
+  min-width: calc(var(--gtl-left) + var(--gtl-days) * 44px);
+}
+
+.gtl-header,
+.gtl-body {
+  display: grid;
+  grid-template-columns: var(--gtl-left) minmax(0, 1fr);
+}
+
+.gtl-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface-low);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gtl-corner,
+.gtl-row .gtl-info {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  padding-inline: 16px 12px;
+  background: var(--surface-low);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.gtl-corner {
+  grid-template-rows: 1fr 1fr;
+  color: var(--ink-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.gtl-corner > span:last-child {
+  text-align: center;
+}
+
+.gtl-range {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.gtl-range .gantt-btn {
+  min-height: 32px;
+  padding: 3px 10px;
+  font-size: 13px;
+}
+
+.gtl-axis,
+.gtl-columns {
+  display: grid;
+  grid-template-columns: var(--gtl-columns);
+}
+
+.gtl-axis {
+  grid-template-rows: 32px minmax(50px, 1fr);
+}
+
+.gtl-month {
+  display: flex;
+  align-items: center;
+  background: color-mix(in oklab, var(--surface-high) 60%, var(--surface-low));
+  box-shadow: inset -1px -1px var(--border-subtle);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gtl-month time {
+  position: sticky;
+  left: var(--gtl-left);
+  container: gtl-month / inline-size;
+  width: min(100%, 104px);
+  text-align: center;
+  white-space: nowrap;
+}
+
+@container gtl-month (width < 90px) {
+  .gtl-month time span {
+    display: none;
+  }
+}
+
+.gtl-day,
+.gtl-columns > div {
+  box-shadow: inset -1px 0 color-mix(in oklab, var(--border-subtle) 78%, transparent);
+}
+
+.gtl-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  scroll-margin-inline-start: var(--gtl-left);
+}
+
+.gtl-day strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.gtl-day[data-weekend],
+.gtl-columns > [data-weekend] {
+  background-color: color-mix(in oklab, var(--surface-high) 58%, transparent);
+}
+
+.gtl-day[aria-current] {
+  background-color: var(--primary);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+
+.gtl-day[aria-current] strong {
+  color: inherit;
+}
+
+.gtl-body {
+  position: relative;
+}
+
+.gtl-columns {
+  position: absolute;
+  inset: 0 0 0 var(--gtl-left);
+  pointer-events: none;
+}
+
+.gtl-columns > [data-month-start] {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.gtl-columns > [data-today] {
+  position: relative;
+  background-color: color-mix(in oklab, var(--primary-soft) 38%, transparent);
+}
+
+.gtl-columns > [data-today]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(50% - 1px);
+  width: 2px;
+  background: var(--primary);
+  opacity: 0.65;
+}
+
+.gtl-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--gtl-left) var(--gtl-columns);
+  min-height: 76px;
+}
+
+.gtl-row ~ .gtl-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gtl-row[data-active],
+.gtl-row[data-relation] {
+  background: color-mix(in oklab, var(--primary-soft) 28%, transparent);
+}
+
+.gtl-row[data-active] .gtl-info,
+.gtl-row[data-relation] .gtl-info {
+  background: color-mix(in oklab, var(--primary-soft) 46%, var(--surface-low));
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.gtl-relation {
+  position: absolute;
+  right: 12px;
+  bottom: 1px;
+  width: var(--gtl-status-width);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--primary);
+}
+
+.gtl-link {
+  position: absolute;
+  grid-column: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--primary);
+  stroke-opacity: 0.75;
+}
+
+.gtl-bar {
+  position: relative;
+  z-index: 1;
+  align-self: center;
+  height: 44px;
+  border-radius: 10px;
+  scroll-margin-inline-start: var(--gtl-left);
+  cursor: pointer;
+}
+
+.gtl-bar:focus-visible {
+  outline-offset: -2px;
+}
+
+.gtl-band {
+  display: block;
+  margin-inline: 4px;
+  border-radius: 8px;
+  background-color: var(--gtl-fill);
+  box-shadow: inset 0 0 0 1px var(--gtl-stroke);
+  color: var(--gtl-fill-text);
+}
+
+.gtl-band > span {
+  display: flex;
+  justify-content: center;
+}
+
+.gtl-duration {
+  position: sticky;
+  left: calc(var(--gtl-left) + 8px);
+  right: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 30px;
+  white-space: nowrap;
+}
+
+.gtl-diamond {
+  position: absolute;
+  top: 50%;
+  width: 21px;
+  height: 21px;
+  transform: translate(50%, -50%) rotate(45deg);
+  background: var(--gold);
+  border: 2px solid var(--surface-low);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--gold-ink);
+}
+
+.gtl-bar:is(:hover, :active, :focus-visible) :is(.gtl-band, .gtl-diamond) {
+  outline: 2px solid var(--gtl-text);
+  outline-offset: 1px;
+}
+
+/* One continuous agenda, with date rules instead of cards around each task. */
+.gtl-agenda {
+  --gtl-status-width: 94px;
+  padding: 0 14px 6px;
+}
+
+.gtl-agenda-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 15px 0 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.gtl-agenda-heading time {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink-muted);
+}
+
+.gtl-agenda [data-period="今日"] .gtl-agenda-heading {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.gtl-agenda [data-period="逾期"] .gtl-agenda-heading,
+.gtl-agenda [data-period="逾期"] time {
+  color: var(--gantt-danger-ink);
+}
+
+.gtl-agenda li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gtl-agenda .gtl-task {
+  padding-block: 14px;
+  gap: 6px;
+}
+
+.gtl-agenda .gtl-name,
+.gtl-agenda .gtl-picker select.gantt-field {
+  font-size: 16px;
+}
+
+.gtl-agenda .gtl-meta {
+  font-size: 14px;
+  gap: 4px 10px;
+}
+
+.gtl-agenda .gtl-picker select.gantt-field {
+  min-height: 44px;
+}

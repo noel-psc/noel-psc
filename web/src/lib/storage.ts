@@ -58,20 +58,24 @@ export function clearScheduleParticipantToken(code: string): void {
   }
 }
 
-export function readLocalGanttJson(): string {
-  return safeGet(GANTT_LOCAL_KEY);
+export function readLocalGanttJson(): string | null {
+  return localStorage.getItem(GANTT_LOCAL_KEY);
 }
 
-export function saveLocalGanttJson(raw: string): void {
-  safeSet(GANTT_LOCAL_KEY, raw);
+export function saveLocalGanttJson(raw: string | null): void {
+  if (raw === null) localStorage.removeItem(GANTT_LOCAL_KEY);
+  else localStorage.setItem(GANTT_LOCAL_KEY, raw);
 }
 
-export function clearLocalGanttJson(): void {
-  try {
-    localStorage.removeItem(GANTT_LOCAL_KEY);
-  } catch {
-    // Ignore storage failures.
-  }
+const ganttManageKey = (code: string) => `noel_psc:gantt:manage:${code}`;
+
+export function readGanttManageToken(code: string): string {
+  return safeGet(ganttManageKey(code));
+}
+
+export function saveGanttManageToken(code: string, token: string): void {
+  if (token) localStorage.setItem(ganttManageKey(code), token);
+  else localStorage.removeItem(ganttManageKey(code));
 }
 
 /**

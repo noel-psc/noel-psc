@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
-import { Trash2, Upload, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Trash2, Upload } from "lucide-react";
 import {
+  diffDays,
   getTodayDateKey,
-  MAX_DELIVERABLE_LEN,
-  MAX_OWNER_LEN,
-  MAX_TITLE_LEN,
+  isValidDateKey,
   nextTaskId,
-  parseBoardJson,
+  prepareBoardImport,
+  removeBoardTask,
+  shiftDateKey,
   STATUS_LABEL,
   STATUS_ORDER,
   validateBoardData,
@@ -14,415 +15,379 @@ import {
   type GanttTask,
   type GanttTaskStatus,
 } from "./engine";
+import { GanttModal } from "./GanttModal";
+import "./Editor.css";
+
+type SaveBoard = (data: GanttBoardData) => Promise<void>;
+
+function useBoardSave(onSave: SaveBoard) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(data: GanttBoardData) {
+    if (busy) return;
+    const problem = validateBoardData(data);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      await onSave(data);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "保存失败，请重试");
+      setBusy(false);
+    }
+  }
+
+  return { busy, error, setError, save };
+}
 
 interface TaskEditorDrawerProps {
   board: GanttBoardData;
   editingTask: GanttTask | null;
   onClose: () => void;
-  onSave: (task: GanttTask, originalId: string | null) => void;
-  onDelete: (taskId: string) => void;
+  onSave: SaveBoard;
 }
 
-export function TaskEditorDrawer({
-  board,
-  editingTask,
-  onClose,
-  onSave,
-  onDelete,
-}: TaskEditorDrawerProps) {
-  const isEditing = editingTask !== null;
-  const defaultDate = getTodayDateKey();
-
-  const [task, setTask] = useState(() => editingTask?.task ?? "");
-  const [owner, setOwner] = useState(() => editingTask?.owner ?? "");
-  const [start, setStart] = useState(() => editingTask?.start ?? defaultDate);
-  const [end, setEnd] = useState(() => editingTask?.end ?? defaultDate);
-  const [status, setStatus] = useState<GanttTaskStatus>(
-    () => editingTask?.status ?? "pending",
-  );
-  const [milestone, setMilestone] = useState(() => editingTask?.milestone ?? false);
-  const [dependsOn, setDependsOn] = useState<string[]>(
-    () => editingTask?.dependsOn ?? [],
-  );
-  const [deliverable, setDeliverable] = useState(
-    () => editingTask?.deliverable ?? "",
-  );
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+export function TaskEditorDrawer({ board, editingTask, onClose, onSave }: TaskEditorDrawerProps) {
+  const { busy, error, setError, save } = useBoardSave(onSave);
+  const [deleting, setDeleting] = useState(false);
+  const [step, setStep] = useState("1");
+  const [draft, setDraft] = useState<GanttTask>(() => {
+    if (editingTask) return editingTask;
+    const today = getTodayDateKey();
+    return {
+      id: nextTaskId(board.tasks),
+      task: "",
+      owner: "",
+      start: today,
+      end: today,
+      status: "pending",
+      milestone: false,
+      dependsOn: [],
+      deliverable: "",
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  });
 
-  const otherTasks = board.tasks.filter((t) => t.id !== editingTask?.id);
+  function update(fields: Partial<GanttTask>) {
+    setDraft({ ...draft, ...fields });
+    setError("");
+  }
 
-  const toggleDependency = (depId: string) => {
-    setDependsOn((prev) =>
-      prev.includes(depId) ? prev.filter((item) => item !== depId) : [...prev, depId],
-    );
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const taskId = editingTask ? editingTask.id : nextTaskId(board.tasks);
-    const candidate: GanttTask = {
-      id: taskId,
-      task: task.trim(),
-      owner: owner.trim(),
-      start: start.trim(),
-      end: end.trim(),
-      status,
-      milestone,
-      dependsOn: dependsOn.filter((d) => d !== taskId),
-      deliverable: deliverable.trim(),
-    };
-
-    const nextTasks = isEditing
-      ? board.tasks.map((item) => (item.id === editingTask.id ? candidate : item))
-      : [...board.tasks, candidate];
-
-    const validationError = validateBoardData({ ...board, tasks: nextTasks });
-    if (validationError) {
-      setError(validationError);
+  function shift(direction: number) {
+    if (!/^\d+$/.test(step) || Number(step) < 1) {
+      setError("移动天数请填写正整数");
       return;
     }
-    onSave(candidate, isEditing ? editingTask.id : null);
-  };
+    if (!isValidDateKey(draft.start) || !isValidDateKey(draft.end)) {
+      setError("请先填写有效的开始和结束日期");
+      return;
+    }
+    const days = direction * Number(step);
+    const start = shiftDateKey(draft.start, days);
+    const end = shiftDateKey(draft.end, days);
+    if (!isValidDateKey(start) || !isValidDateKey(end)) {
+      setError("移动后的日期超出范围，请减少移动天数");
+      return;
+    }
+    update({ start, end });
+  }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="task-editor-title"
-    >
-      <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div className="relative flex h-full w-full max-w-md flex-col border-l border-[var(--border-subtle)] bg-[var(--surface-low)] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
-          <h2 id="task-editor-title" className="text-base font-bold text-[var(--ink)]">
-            {isEditing ? `编辑 ${editingTask.id}` : "新建任务"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭抽屉"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-high)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const task = {
+      ...draft,
+      task: draft.task.trim(),
+      owner: draft.owner.trim(),
+      deliverable: draft.deliverable.trim(),
+    };
+    const tasks = editingTask
+      ? board.tasks.map((item) => item.id === editingTask.id ? task : item)
+      : [...board.tasks, task];
+    void save({ ...board, tasks });
+  }
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl border px-3.5 py-2.5 text-xs font-medium"
-              style={{
-                backgroundColor: "var(--danger-soft)",
-                borderColor: "color-mix(in oklab, var(--danger) 40%, transparent)",
-                color: "var(--danger)",
-              }}
-            >
-              {error}
+  if (deleting && editingTask) {
+    const affected = board.tasks.filter((task) => task.dependsOn.includes(editingTask.id));
+    return (
+      <GanttModal title="删除任务" onClose={onClose} busy={busy}>
+        <fieldset className="gantt-editor" disabled={busy}>
+          <p role="alert">确定删除「{editingTask.task}」？删除后无法撤销。</p>
+          {affected.length > 0 && (
+            <div>
+              <p>以下 {affected.length} 项任务会解除对它的依赖，排期不变。</p>
+              <ul className="gantt-editor-list">
+                {affected.map((task) => <li key={task.id}>{task.id}　{task.task}</li>)}
+              </ul>
             </div>
           )}
+          {error && <p className="gantt-error" role="alert">{error}</p>}
+          <div className="gantt-editor-actions">
+            <button type="button" className="gantt-btn" onClick={() => {
+              setDeleting(false);
+              setError("");
+            }}>返回编辑</button>
+            <button type="button" className="gantt-btn danger"
+              onClick={() => save(removeBoardTask(board, editingTask.id))}>
+              {busy ? "删除中…" : "确认删除"}
+            </button>
+          </div>
+        </fieldset>
+      </GanttModal>
+    );
+  }
 
-          <label className="block space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-            <span>任务标题</span>
-            <input
-              type="text"
-              value={task}
-              onChange={(e) => setTask(e.target.value)}
-              maxLength={MAX_TITLE_LEN}
-              required
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-              <span>负责人</span>
-              <input
-                type="text"
-                value={owner}
-                onChange={(e) => setOwner(e.target.value)}
-                maxLength={MAX_OWNER_LEN}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
-              />
+  const duration = diffDays(draft.start, draft.end) + 1;
+  const others = board.tasks.filter((item) => item.id !== editingTask?.id);
+  return (
+    <GanttModal title={editingTask ? "编辑任务" : "新建任务"} onClose={onClose} busy={busy} wide>
+      <form onSubmit={submit}>
+        <fieldset className="gantt-editor" disabled={busy}>
+          <div className="gantt-editor-title">
+            <label className="gantt-editor-field">
+              任务标题
+              <input className="gantt-field" required value={draft.task}
+                onChange={(e) => update({ task: e.target.value })} />
             </label>
-            <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-              <span>状态</span>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as GanttTaskStatus)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
-              >
-                {STATUS_ORDER.map((item) => (
-                  <option key={item} value={item}>
-                    {STATUS_LABEL[item]}
-                  </option>
+            <label className="gantt-editor-choice">
+              <input type="checkbox" checked={draft.milestone}
+                onChange={(e) => update({ milestone: e.target.checked })} />
+              设为里程碑
+            </label>
+          </div>
+          <div className="gantt-editor-people">
+            <label className="gantt-editor-field">
+              负责人
+              <input className="gantt-field" value={draft.owner} placeholder="多人用顿号分隔，或填全员"
+                onChange={(e) => update({ owner: e.target.value })} />
+            </label>
+            <label className="gantt-editor-field">
+              状态
+              <select className="gantt-field" value={draft.status}
+                onChange={(e) => update({ status: e.target.value as GanttTaskStatus })}>
+                {STATUS_ORDER.map((status) => (
+                  <option key={status} value={status}>{STATUS_LABEL[status]}</option>
                 ))}
               </select>
             </label>
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-              <span>开始日期</span>
-              <input
-                type="date"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-                required
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 font-mono text-sm text-[var(--ink)]"
-              />
+          <div className="gantt-editor-dates">
+            <label className="gantt-editor-field">
+              开始日期
+              <input className="gantt-field" type="date" required value={draft.start}
+                onChange={(e) => update({ start: e.target.value })} />
             </label>
-            <label className="space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-              <span>结束日期</span>
-              <input
-                type="date"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-                required
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 font-mono text-sm text-[var(--ink)]"
-              />
+            <label className="gantt-editor-field">
+              结束日期
+              <input className="gantt-field" type="date" required value={draft.end}
+                onChange={(e) => update({ end: e.target.value })} />
             </label>
           </div>
-
-          <label className="flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)]">
-            <input
-              type="checkbox"
-              checked={milestone}
-              onChange={(e) => setMilestone(e.target.checked)}
-              className="h-4 w-4 accent-[var(--gold)]"
-            />
-            <span>设为里程碑</span>
-          </label>
-
-          {otherTasks.length > 0 && (
-            <div className="space-y-2">
-              <span className="block text-xs font-medium text-[var(--ink-muted)]">
-                前置依赖
-              </span>
-              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-2.5">
-                {otherTasks.map((opt) => {
-                  const active = dependsOn.includes(opt.id);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => toggleDependency(opt.id)}
-                      className="spring-ease rounded-full border px-2.5 py-1 text-xs font-medium"
-                      style={{
-                        backgroundColor: active
-                          ? "var(--primary-soft)"
-                          : "var(--surface-low)",
-                        borderColor: active
-                          ? "var(--primary)"
-                          : "var(--border-subtle)",
-                        color: active ? "var(--primary)" : "var(--ink-muted)",
-                      }}
-                    >
-                      <span className="font-mono">{opt.id}</span>
-                    </button>
-                  );
-                })}
+          <div className="gantt-editor-shift">
+            <span aria-live="polite">{duration > 0 && `共 ${duration} 天`}</span>
+            <button type="button" className="gantt-btn" onClick={() => shift(-1)}>提前</button>
+            <label>
+              <input className="gantt-field" inputMode="numeric" value={step} aria-label="移动天数"
+                onChange={(e) => { setStep(e.target.value); setError(""); }} />
+              天
+            </label>
+            <button type="button" className="gantt-btn" onClick={() => shift(1)}>推迟</button>
+          </div>
+          {others.length > 0 && (
+            <fieldset className="gantt-editor-deps">
+              <legend>前置依赖{draft.dependsOn.length > 0 && `（已选 ${draft.dependsOn.length} 项）`}</legend>
+              <div className="gantt-editor-options">
+                {others.map((item) => (
+                  <label key={item.id} className="gantt-editor-choice">
+                    <input type="checkbox" checked={draft.dependsOn.includes(item.id)}
+                      onChange={(e) => update({
+                        dependsOn: e.target.checked
+                          ? [...draft.dependsOn, item.id]
+                          : draft.dependsOn.filter((id) => id !== item.id),
+                      })} />
+                    <span>{item.task} <small>{item.id}</small></span>
+                  </label>
+                ))}
               </div>
-            </div>
+            </fieldset>
           )}
-
-          <label className="block space-y-1 text-xs font-medium text-[var(--ink-muted)]">
-            <span>交付物 / 备注</span>
-            <textarea
-              value={deliverable}
-              onChange={(e) => setDeliverable(e.target.value)}
-              maxLength={MAX_DELIVERABLE_LEN}
-              rows={3}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
-            />
+          <label className="gantt-editor-field">
+            交付物 / 备注
+            <textarea className="gantt-field" rows={2} value={draft.deliverable}
+              onChange={(e) => update({ deliverable: e.target.value })} />
           </label>
-
-          <div className="flex items-center justify-between gap-3 pt-2">
-            {isEditing ? (
-              <button
-                type="button"
-                onClick={() => onDelete(editingTask.id)}
-                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold"
-                style={{
-                  borderColor: "color-mix(in oklab, var(--danger) 40%, transparent)",
-                  backgroundColor: "var(--danger-soft)",
-                  color: "var(--danger)",
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                删除
+          {error && <p className="gantt-error" role="alert">{error}</p>}
+          <div className="gantt-editor-actions">
+            {editingTask && (
+              <button type="button" className="gantt-btn danger gantt-editor-remove" onClick={() => {
+                setError("");
+                setDeleting(true);
+              }}>
+                <Trash2 size={15} aria-hidden />删除任务
               </button>
-            ) : (
-              <span />
             )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-high)] px-4 py-2 text-xs font-semibold text-[var(--ink)]"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                className="rounded-full px-5 py-2 text-xs font-semibold"
-                style={{
-                  backgroundColor: "var(--primary)",
-                  color: "var(--primary-ink)",
-                }}
-              >
-                保存
-              </button>
-            </div>
+            <button type="button" className="gantt-btn" onClick={onClose}>取消</button>
+            <button type="submit" className="gantt-btn primary">{busy ? "保存中…" : "保存"}</button>
           </div>
-        </form>
-      </div>
-    </div>
+        </fieldset>
+      </form>
+    </GanttModal>
   );
 }
 
 interface JsonImportModalProps {
+  board: GanttBoardData;
   onClose: () => void;
-  onImport: (data: GanttBoardData) => void;
+  onImport: SaveBoard;
 }
 
-export function JsonImportModal({ onClose, onImport }: JsonImportModalProps) {
-  const [rawText, setRawText] = useState("");
-  const [error, setError] = useState("");
+export function JsonImportModal({ board, onClose, onImport }: JsonImportModalProps) {
+  const { busy: saving, error, setError, save } = useBoardSave(onImport);
+  const [reading, setReading] = useState(false);
+  const [raw, setRaw] = useState("");
+  const [merge, setMerge] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const busy = saving || reading;
+  const preview = useMemo(
+    () => previewing ? prepareBoardImport(raw, merge ? board : undefined) : null,
+    [previewing, raw, merge, board],
+  );
+  const problem = preview && !preview.ok ? preview.error : error;
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setRawText(reader.result);
-        setError("");
-      }
-    };
-    reader.readAsText(file, "utf-8");
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsed = parseBoardJson(rawText);
-    if (!parsed.ok) {
-      setError(parsed.error);
-      return;
+  async function readFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || busy) return;
+    event.target.value = "";
+    setReading(true);
+    setPreviewing(false);
+    setError("");
+    try {
+      setRaw(await file.text());
+    } catch {
+      setError("文件读取失败，请重新选择文件或粘贴 JSON 内容。");
+    } finally {
+      setReading(false);
     }
-    onImport(parsed.data);
-  };
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (preview?.ok) {
+      void save(preview.data);
+    } else {
+      setError("");
+      setPreviewing(true);
+    }
+  }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="json-import-title"
-    >
-      <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div className="relative w-full max-w-xl rounded-[24px] border border-[var(--border-subtle)] bg-[var(--surface-low)] p-5 shadow-2xl sm:p-6">
-        <div className="flex items-center justify-between gap-4">
-          <h2 id="json-import-title" className="text-base font-bold text-[var(--ink)]">
-            导入 JSON
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭弹窗"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-high)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div className="flex justify-end">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-high)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]">
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>选择 .json 文件</span>
-              <input
-                type="file"
-                accept=".json,application/json"
-                onChange={handleFileChange}
-                className="sr-only"
-              />
+    <GanttModal title="导入 JSON" onClose={onClose} busy={busy} wide>
+      <form onSubmit={submit}>
+        <fieldset className="gantt-editor" disabled={busy}>
+          <div className="gantt-editor-modes" role="radiogroup" aria-label="导入方式">
+            <label className="gantt-editor-choice">
+              <input type="radio" name="import-mode" checked={!merge}
+                onChange={() => { setMerge(false); setError(""); }} />
+              覆盖看板
+            </label>
+            <label className="gantt-editor-choice">
+              <input type="radio" name="import-mode" checked={merge}
+                onChange={() => { setMerge(true); setError(""); }} />
+              按 ID 合并
             </label>
           </div>
-
-          <textarea
-            value={rawText}
-            onChange={(e) => {
-              setRawText(e.target.value);
-              if (error) setError("");
-            }}
-            rows={10}
-            aria-label="排期 JSON 内容"
-            placeholder={'{\n  "title": "项目排期",\n  "note": "",\n  "tasks": []\n}'}
-            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3 font-mono text-xs text-[var(--ink)]"
-          />
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl border px-3.5 py-2.5 text-xs font-medium"
-              style={{
-                backgroundColor: "var(--danger-soft)",
-                borderColor: "color-mix(in oklab, var(--danger) 40%, transparent)",
-                color: "var(--danger)",
-              }}
-            >
-              {error}
+          <p className="gantt-editor-hint">
+            {merge
+              ? "保留当前看板标题、备注和其他任务。同 ID 的任务会被整项替换，新任务追加在末尾。"
+              : "替换当前看板的标题、备注和全部任务。文件中没有的任务将被删除。"}
+          </p>
+          {preview?.ok ? (
+            <ImportPreview board={board} data={preview.data} incoming={preview.incoming} merge={merge} />
+          ) : (
+            <div>
+              <div className="gantt-editor-source">
+                <span>粘贴排期 JSON</span>
+                <label className="gantt-btn gantt-editor-upload">
+                  <Upload size={15} aria-hidden />
+                  {reading ? "读取中…" : "选择 JSON 文件"}
+                  <input className="sr-only" type="file" accept=".json,application/json" onChange={readFile} />
+                </label>
+              </div>
+              <textarea
+                className="gantt-field gantt-editor-json"
+                rows={9}
+                aria-label="排期 JSON 内容"
+                spellCheck={false}
+                placeholder={'{\n  "title": "校园影展筹备",\n  "tasks": []\n}'}
+                value={raw}
+                onChange={(e) => {
+                  setRaw(e.target.value);
+                  setError("");
+                  setPreviewing(false);
+                }}
+              />
             </div>
           )}
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-high)] px-4 py-2 text-xs font-semibold text-[var(--ink)]"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={!rawText.trim()}
-              className="rounded-full px-5 py-2 text-xs font-semibold disabled:opacity-45"
-              style={{
-                backgroundColor: "var(--primary)",
-                color: "var(--primary-ink)",
-              }}
-            >
-              导入
+          {problem && <p className="gantt-error" role="alert">{problem}</p>}
+          <div className="gantt-editor-actions">
+            {preview?.ok ? (
+              <button type="button" className="gantt-btn" onClick={() => {
+                setPreviewing(false);
+                setError("");
+              }}>返回修改</button>
+            ) : (
+              <button type="button" className="gantt-btn" onClick={onClose}>取消</button>
+            )}
+            <button className="gantt-btn primary" type="submit" disabled={!raw.trim()}>
+              {saving ? "导入中…" : !preview?.ok ? "预览导入" : merge ? "确认合并" : "确认覆盖"}
             </button>
           </div>
-        </form>
+        </fieldset>
+      </form>
+    </GanttModal>
+  );
+}
+
+interface ImportPreviewProps {
+  board: GanttBoardData;
+  data: GanttBoardData;
+  incoming: GanttTask[];
+  merge: boolean;
+}
+
+function ImportPreview({ board, data, incoming, merge }: ImportPreviewProps) {
+  const current = new Map(board.tasks.map((task) => [task.id, task]));
+  const conflicts = incoming.reduce((n, task) => n + Number(current.has(task.id)), 0);
+  const removed = board.tasks.length - conflicts;
+  return (
+    <div>
+      <div role="status">
+        <strong>导入后「{data.title}」共 {data.tasks.length} 项任务</strong>
+        <p>
+          新增 {incoming.length - conflicts} 项，替换 {conflicts} 项
+          {merge ? `，保留 ${removed} 项。` : `，删除 ${removed} 项。`}
+        </p>
       </div>
+      {incoming.length > 0 && (
+        <ul className="gantt-editor-list" aria-label="导入任务">
+          {incoming.map((task) => {
+            const previous = current.get(task.id);
+            return (
+              <li key={task.id}>
+                <span className="gantt-editor-operation">{previous ? "替换" : "新增"}</span>
+                <div>
+                  {previous && previous.task !== task.task && <del>{previous.task}</del>}
+                  {task.task} <small>{task.id}</small>
+                  <p>{task.start}{task.start !== task.end && ` 至 ${task.end}`}　{STATUS_LABEL[task.status]}　{task.owner}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

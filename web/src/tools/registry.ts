@@ -22,6 +22,6 @@ export const TOOL_REGISTRY: ToolModuleMeta[] = [
     id: "gantt",
     name: "项目进度",
     path: "/tools/gantt",
-    tagline: "排期甘特图 / JSON 导入与播报",
+    tagline: "甘特图排期，凭口令分享",
   },
 ];

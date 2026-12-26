@@ -5,17 +5,19 @@ export type RealtimeStatus = "idle" | "connecting" | "live" | "reconnecting";
 interface UseRoomEventsOptions {
   eventName: string;
   onEvent: (payload: Record<string, unknown>) => void;
+  onOpen?: () => void;
+  onDisconnect?: (closed: boolean) => void;
 }
 
 export function useRoomEvents(url: string | null, options: UseRoomEventsOptions) {
-  const { eventName, onEvent } = options;
+  const { eventName } = options;
   const [status, setStatus] = useState<RealtimeStatus>(() => (url ? "connecting" : "idle"));
   const [onlineCount, setOnlineCount] = useState(1);
 
-  const onEventRef = useRef(onEvent);
+  const callbacks = useRef(options);
   useEffect(() => {
-    onEventRef.current = onEvent;
-  }, [onEvent]);
+    callbacks.current = options;
+  }, [options]);
 
   useEffect(() => {
     if (!url || typeof EventSource === "undefined") {
@@ -29,9 +31,8 @@ export function useRoomEvents(url: string | null, options: UseRoomEventsOptions)
       const reconnected = hasOpenedOnce;
       hasOpenedOnce = true;
       setStatus("live");
-      if (reconnected) {
-        onEventRef.current({ reason: "reconnected" });
-      }
+      if (callbacks.current.onOpen) callbacks.current.onOpen();
+      else if (reconnected) callbacks.current.onEvent({ reason: "reconnected" });
     };
 
     es.addEventListener("presence", (ev) => {
@@ -53,14 +54,15 @@ export function useRoomEvents(url: string | null, options: UseRoomEventsOptions)
           string,
           unknown
         >;
-        onEventRef.current(parsed);
+        callbacks.current.onEvent(parsed);
       } catch {
-        onEventRef.current({});
+        callbacks.current.onEvent({});
       }
     });
 
     es.onerror = () => {
       setStatus("reconnecting");
+      callbacks.current.onDisconnect?.(es.readyState === EventSource.CLOSED);
     };
 
     return () => {
