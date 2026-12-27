@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/store"
 )
 
@@ -29,7 +30,7 @@ type UpdateBoardRequest struct {
 	Archived change[bool]      `json:"archived"`
 }
 
-var errConflict = &DomainError{http.StatusConflict, "REVISION_CONFLICT", "看板已更新，请刷新后再编辑"}
+var errConflict = &DomainError{http.StatusConflict, "REVISION_CONFLICT", "看板已更新，请刷新后重试"}
 
 func (s *Service) UpdateBoard(ctx context.Context, code, manageToken string, req UpdateBoardRequest) (Board, error) {
 	if req.Revision < 1 || req.Data.set == req.Archived.set || (req.Archived.set && !req.Archived.value) {
@@ -67,11 +68,13 @@ func (s *Service) UpdateBoard(ctx context.Context, code, manageToken string, req
 		ttl = archivedTTL
 	}
 	now := time.Now()
-	params.NowSec = now.Unix()
-	params.ExpiresAt = now.Add(ttl).Unix()
+	params.NowSec = unixSeconds(now)
+	if row.ExpiresAt.Valid {
+		params.GuestExpiry = unixSeconds(now.Add(ttl))
+	}
 	updated, err := q.UpdateGanttBoard(ctx, params)
 	if errors.Is(err, sql.ErrNoRows) {
-		if params.NowSec >= row.ExpiresAt {
+		if row.ExpiresAt.Valid && params.NowSec.Int64 >= row.ExpiresAt.Int64 {
 			return Board{}, errNotFound
 		}
 		return Board{}, errConflict
@@ -83,4 +86,32 @@ func (s *Service) UpdateBoard(ctx context.Context, code, manageToken string, req
 		return Board{}, err
 	}
 	return snapshot(updated, true), nil
+}
+
+type DeleteBoardRequest struct {
+	Revision int64 `json:"revision"`
+}
+
+func (s *Service) DeleteBoard(ctx context.Context, code, manageToken string, req DeleteBoardRequest) error {
+	if req.Revision < 1 {
+		return invalid("请提供有效版本号")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q := s.queries.WithTx(tx)
+	now := unixSeconds(time.Now())
+	if err := access.RequirePolicyManager(ctx, q, "gantt", code, manageToken); err != nil {
+		return err
+	}
+	deleted, err := q.DeleteGanttBoard(ctx, store.DeleteGanttBoardParams{Code: code, Revision: req.Revision, NowSec: now})
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return errConflict
+	}
+	return tx.Commit()
 }

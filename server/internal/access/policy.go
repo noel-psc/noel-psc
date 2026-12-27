@@ -22,6 +22,7 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 var (
 	errLocked           = &Error{401, "WORKSPACE_LOCKED", "请先解锁工作台"}
 	errPrivate          = &Error{403, "PRIVATE", "仅工作台所有者可访问"}
+	errManagerRequired  = &Error{401, "MANAGE_TOKEN_REQUIRED", "需要项目管理权限"}
 	errInvalidManager   = &Error{403, "INVALID_MANAGER", "管理链接无效或已撤销"}
 	errPasswordRequired = &Error{401, "PASSWORD_REQUIRED", "请输入项目口令"}
 	errSessionExpired   = &Error{403, "SESSION_EXPIRED", "本次访问已失效，请重新输入口令"}
@@ -115,7 +116,7 @@ type Grant struct {
 
 func (g Grant) RequireManager() error {
 	if !g.CanManage {
-		return &Error{401, "MANAGE_TOKEN_REQUIRED", "需要项目管理权限"}
+		return errManagerRequired
 	}
 	return nil
 }
@@ -128,6 +129,46 @@ func Check(ctx context.Context, q *store.Queries, tool, code, manager string) (G
 		return Grant{}, err
 	}
 	return authorize(ctx, q, row, manager)
+}
+
+// RequireManagementLink verifies the capability itself, independently of any cookies.
+func RequireManagementLink(ctx context.Context, q *store.Queries, tool, code, manager string) error {
+	if manager == "" {
+		return errManagerRequired
+	}
+	row, err := loadPolicy(ctx, q, tool, code)
+	if err != nil {
+		return err
+	}
+	if !httpx.VerifyToken(manager, row.ManageTokenHash) {
+		return errInvalidManager
+	}
+	return nil
+}
+
+// RequirePolicyManager checks a live project's owner or guest creator under the
+// caller's transaction. Delegated editors cannot change policy or delete it.
+func RequirePolicyManager(ctx context.Context, q *store.Queries, tool, code, manager string) error {
+	row, _, err := (item{tool: tool, code: code}).load(ctx, q)
+	if err != nil {
+		return err
+	}
+	_, err = policyManager(ctx, q, row, manager)
+	return err
+}
+
+func policyManager(ctx context.Context, q *store.Queries, row store.ItemAccess, manager string) (string, error) {
+	grant, err := authorize(ctx, q, row, manager)
+	if err != nil {
+		return "", err
+	}
+	if err = grant.RequireManager(); err != nil {
+		return "", err
+	}
+	if row.Ownership != "guest" && grant.role != "owner" {
+		return "", errPrivate
+	}
+	return grant.role, nil
 }
 
 func loadPolicy(ctx context.Context, q *store.Queries, tool, code string) (store.ItemAccess, error) {

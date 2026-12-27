@@ -534,6 +534,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/gantt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner's active and archived schedules, most recently opened first */
+        get: operations["listWorkspaceGantt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gantt/boards": {
         parameters: {
             query?: never;
@@ -543,7 +560,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish a local schedule with an explicit access policy */
+        /** Create a new board from an empty schedule, import or copy, with a fresh policy */
         post: operations["createGanttBoard"];
         delete?: never;
         options?: never;
@@ -565,11 +582,32 @@ export interface paths {
         get: operations["getGanttBoard"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete an active or archived board as its owner, or the original manager of a guest board */
+        delete: operations["deleteGanttBoard"];
         options?: never;
         head?: never;
         /** Apply a revision-checked edit or permanent archive */
         patch: operations["updateGanttBoard"];
+        trace?: never;
+    };
+    "/api/v1/gantt/boards/{code}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        /** Resolve an independent management credential for the browser's board list */
+        get: operations["getManagedGanttSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/gantt/boards/{code}/events": {
@@ -696,8 +734,28 @@ export interface components {
             archived: boolean;
             /** Format: date-time */
             openedAt: string;
-            /** Format: date-time */
-            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Omitted for permanent workspace Gantt boards
+             */
+            expiresAt?: string;
+        };
+        GanttSummary: {
+            code: string;
+            title: string;
+            archived: boolean;
+            mode: components["schemas"]["AccessMode"];
+            total: number;
+            completed: number;
+            revision: number;
+            /**
+             * Format: date-time
+             * @description Only guest boards expire
+             */
+            expiresAt?: string;
+        };
+        DeleteGanttBoardRequest: {
+            revision: number;
         };
         GanttTask: {
             id: string;
@@ -725,8 +783,11 @@ export interface components {
             canManage: boolean;
             archived: boolean;
             revision: number;
-            /** Format: date-time */
-            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Only guest boards expire
+             */
+            expiresAt?: string;
         };
         CreateGanttBoardRequest: {
             data: components["schemas"]["GanttBoardData"];
@@ -2057,6 +2118,27 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listWorkspaceGantt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only created and claimed boards, without member or task details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GanttSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     createGanttBoard: {
         parameters: {
             query?: never;
@@ -2070,7 +2152,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created. Save the management capability separately. */
+            /** @description Created. Workspace boards never expire; save the management capability for a guest board. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2106,6 +2188,40 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    deleteGanttBoard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional 256-bit Capability Token for creator privileges */
+                "X-Manage-Token"?: components["parameters"]["ManageTokenHeader"];
+            };
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteGanttBoardRequest"];
+            };
+        };
+        responses: {
+            /** @description Removed the board */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     updateGanttBoard: {
         parameters: {
             query?: never;
@@ -2132,6 +2248,34 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    getManagedGanttSummary: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Manage-Token": string;
+            };
+            path: {
+                /** @description Unguessable 10-character Base32 room or poll code */
+                code: components["parameters"]["CodeParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified board summary only; reading it does not renew any deadline */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GanttSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     streamGanttEvents: {

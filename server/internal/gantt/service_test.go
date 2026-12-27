@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/db"
@@ -88,7 +89,7 @@ func TestCredentialStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := q.GetGanttBoard(ctx, store.GetGanttBoardParams{Code: created.Board.Code})
+		row, err := q.GetGanttBoard(ctx, store.GetGanttBoardParams{Code: created.Board.Code, NowSec: sql.NullInt64{Int64: time.Now().Unix(), Valid: true}})
 		if err != nil {
 			t.Fatal(err)
 		}

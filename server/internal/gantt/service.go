@@ -17,6 +17,10 @@ const (
 	archivedTTL = 90 * 24 * time.Hour
 )
 
+func unixSeconds(t time.Time) sql.NullInt64 {
+	return sql.NullInt64{Int64: t.Unix(), Valid: true}
+}
+
 type DomainError struct {
 	Status  int
 	Code    string
@@ -69,11 +73,11 @@ func (s *Service) CreateBoard(ctx context.Context, req CreateBoardRequest) (Crea
 	}
 	defer tx.Rollback()
 	q := s.queries.WithTx(tx)
-	row, err := q.CreateGanttBoard(ctx, store.CreateGanttBoardParams{
-		Code:      code,
-		DataJson:  data,
-		ExpiresAt: time.Now().Add(activeTTL).Unix(),
-	})
+	params := store.CreateGanttBoardParams{Code: code, DataJson: data}
+	if !req.Access.Workspace {
+		params.ExpiresAt = unixSeconds(time.Now().Add(activeTTL))
+	}
+	row, err := q.CreateGanttBoard(ctx, params)
 	if err != nil {
 		return CreateBoardResponse{}, err
 	}
@@ -87,7 +91,7 @@ func (s *Service) CreateBoard(ctx context.Context, req CreateBoardRequest) (Crea
 }
 
 func loadBoard(ctx context.Context, q *store.Queries, code, manageToken string) (store.GanttBoard, access.Grant, error) {
-	row, err := q.GetGanttBoard(ctx, store.GetGanttBoardParams{Code: code, ExpiresAt: time.Now().Unix()})
+	row, err := q.GetGanttBoard(ctx, store.GetGanttBoardParams{Code: code, NowSec: unixSeconds(time.Now())})
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, access.Grant{}, errNotFound
 	}
@@ -107,5 +111,5 @@ func (s *Service) GetBoard(ctx context.Context, code, manageToken string) (Board
 }
 
 func (s *Service) DeleteExpired(ctx context.Context) (int64, error) {
-	return s.queries.DeleteExpiredGanttBoards(ctx, time.Now().Unix())
+	return s.queries.DeleteExpiredGanttBoards(ctx, unixSeconds(time.Now()))
 }

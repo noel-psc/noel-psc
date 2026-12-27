@@ -325,6 +325,8 @@ func TestGanttArchiveAndExpiry(t *testing.T) {
 	ganttRequest(t, client, "GET", f.url, nil, nil, 404)
 	ganttRequest(t, client, "GET", f.url+"/access", nil, f.manager(), 404)
 	ganttRequest(t, client, "GET", f.url+"/events", nil, viewer, 404)
+	ganttRequest(t, client, "GET", f.url+"/summary", nil, f.manager(), 404)
+	ganttRequest(t, client, "DELETE", f.url, map[string]int{"revision": 2}, f.manager(), 404)
 	ganttRequest(t, client, "PATCH", f.url, archive, f.manager(), 404)
 	ganttRequest(t, client, "POST", f.url+"/session", map[string]string{"passphrase": testPassphrase}, nil, 404)
 	if err := a.RunCleanupOnce(t.Context()); err != nil {

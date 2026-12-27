@@ -46,7 +46,20 @@ type GanttBoard struct {
 	DataJson  string
 	Revision  int64
 	Archived  int64
-	ExpiresAt int64
+	ExpiresAt sql.NullInt64
+}
+
+type GanttSummary struct {
+	Code      string
+	Title     string
+	Archived  int64
+	Revision  int64
+	ExpiresAt sql.NullInt64
+	Mode      string
+	OpenedAt  int64
+	Ownership string
+	Total     int64
+	Completed int64
 }
 
 type ItemAccess struct {

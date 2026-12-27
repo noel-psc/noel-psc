@@ -21,8 +21,8 @@ func (i item) setSession(w http.ResponseWriter, r *http.Request, token string) {
 }
 
 func (i item) load(ctx context.Context, q *store.Queries) (store.ItemAccess, int64, error) {
-	expires, err := q.GetItemExpiry(ctx, store.GetItemExpiryParams{Tool: i.tool, Code: i.code})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && expires <= time.Now().Unix() {
+	expires, err := q.GetItemExpiry(ctx, store.GetItemExpiryParams{Tool: i.tool, Code: i.code, NowSec: time.Now().Unix()})
+	if errors.Is(err, sql.ErrNoRows) {
 		return store.ItemAccess{}, 0, errMissing
 	}
 	if err != nil {
@@ -116,7 +116,7 @@ func (s *Service) leaveProject(w http.ResponseWriter, r *http.Request, i item) {
 			return
 		}
 		if count > 0 {
-			s.broker.Publish(i.topic(), accessChanged, struct{}{})
+			s.broker.Publish(i.topic(), AccessChanged, struct{}{})
 		}
 	}
 	i.setSession(w, r, "")

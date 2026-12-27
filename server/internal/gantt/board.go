@@ -1,6 +1,7 @@
 package gantt
 
 import (
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
@@ -37,7 +38,14 @@ type Board struct {
 	CanManage bool           `json:"canManage"`
 	Archived  bool           `json:"archived"`
 	Revision  int64          `json:"revision"`
-	ExpiresAt time.Time      `json:"expiresAt"`
+	ExpiresAt time.Time      `json:"expiresAt,omitzero"`
+}
+
+func expiryTime(expiry sql.NullInt64) time.Time {
+	if !expiry.Valid {
+		return time.Time{}
+	}
+	return time.Unix(expiry.Int64, 0).UTC()
 }
 
 func snapshot(row store.GanttBoard, manage bool) Board {
@@ -47,7 +55,7 @@ func snapshot(row store.GanttBoard, manage bool) Board {
 		CanManage: manage,
 		Archived:  row.Archived != 0,
 		Revision:  row.Revision,
-		ExpiresAt: time.Unix(row.ExpiresAt, 0).UTC(),
+		ExpiresAt: expiryTime(row.ExpiresAt),
 	}
 }
 

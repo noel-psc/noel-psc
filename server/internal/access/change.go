@@ -27,12 +27,13 @@ func (s *Service) changePolicy(w http.ResponseWriter, r *http.Request, i item) {
 		return
 	}
 	// Reject unauthorized attempts before spending a key derivation slot.
-	row, _, err := i.load(r.Context(), s.q)
+	ctx, manager := r.Context(), r.Header.Get(manageHeader)
+	row, _, err := i.load(ctx, s.q)
 	if err != nil {
 		respond(w, r, nil, err)
 		return
 	}
-	if _, err = policyManager(r, s.q, row); err != nil {
+	if _, err = policyManager(ctx, s.q, row, manager); err != nil {
 		respond(w, r, nil, err)
 		return
 	}
@@ -46,7 +47,7 @@ func (s *Service) changePolicy(w http.ResponseWriter, r *http.Request, i item) {
 		return
 	}
 	result, err := s.mutate(r, i, req.Version, func(q *store.Queries, row *store.ItemAccess) (string, error) {
-		role, err := policyManager(r, q, *row)
+		role, err := policyManager(ctx, q, *row, manager)
 		if err != nil {
 			return "", err
 		}
@@ -58,20 +59,6 @@ func (s *Service) changePolicy(w http.ResponseWriter, r *http.Request, i item) {
 		return role, nil
 	})
 	respond(w, r, result, err)
-}
-
-func policyManager(r *http.Request, q *store.Queries, row store.ItemAccess) (string, error) {
-	grant, err := authorize(r.Context(), q, row, r.Header.Get(manageHeader))
-	if err != nil {
-		return "", err
-	}
-	if err = grant.RequireManager(); err != nil {
-		return "", err
-	}
-	if row.Ownership != "guest" && grant.role != "owner" {
-		return "", errPrivate
-	}
-	return grant.role, nil
 }
 
 func (s *Service) claimProject(w http.ResponseWriter, r *http.Request, i item) {
@@ -166,6 +153,6 @@ func (s *Service) mutate(r *http.Request, i item, version int64, apply func(*sto
 	if err = tx.Commit(); err != nil {
 		return info{}, err
 	}
-	s.broker.Publish(i.topic(), accessChanged, struct{}{})
+	s.broker.Publish(i.topic(), AccessChanged, struct{}{})
 	return accessInfo(updated, role), nil
 }

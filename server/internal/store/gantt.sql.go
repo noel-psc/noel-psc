@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 )
 
 const createGanttBoard = `-- name: CreateGanttBoard :one
@@ -17,7 +18,7 @@ VALUES (?, ?, ?) RETURNING code, data_json, revision, archived, expires_at
 type CreateGanttBoardParams struct {
 	Code      string
 	DataJson  string
-	ExpiresAt int64
+	ExpiresAt sql.NullInt64
 }
 
 func (q *Queries) CreateGanttBoard(ctx context.Context, arg CreateGanttBoardParams) (GanttBoard, error) {
@@ -37,7 +38,7 @@ const deleteExpiredGanttBoards = `-- name: DeleteExpiredGanttBoards :execrows
 DELETE FROM gantt_boards WHERE expires_at <= ?
 `
 
-func (q *Queries) DeleteExpiredGanttBoards(ctx context.Context, expiresAt int64) (int64, error) {
+func (q *Queries) DeleteExpiredGanttBoards(ctx context.Context, expiresAt sql.NullInt64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteExpiredGanttBoards, expiresAt)
 	if err != nil {
 		return 0, err
@@ -45,17 +46,36 @@ func (q *Queries) DeleteExpiredGanttBoards(ctx context.Context, expiresAt int64)
 	return result.RowsAffected()
 }
 
+const deleteGanttBoard = `-- name: DeleteGanttBoard :execrows
+DELETE FROM gantt_boards WHERE code = ?1 AND revision = ?2
+  AND (expires_at IS NULL OR expires_at > ?3)
+`
+
+type DeleteGanttBoardParams struct {
+	Code     string
+	Revision int64
+	NowSec   sql.NullInt64
+}
+
+func (q *Queries) DeleteGanttBoard(ctx context.Context, arg DeleteGanttBoardParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteGanttBoard, arg.Code, arg.Revision, arg.NowSec)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getGanttBoard = `-- name: GetGanttBoard :one
-SELECT code, data_json, revision, archived, expires_at FROM gantt_boards WHERE code = ? AND expires_at > ?
+SELECT code, data_json, revision, archived, expires_at FROM gantt_boards WHERE code = ?1 AND (expires_at IS NULL OR expires_at > ?2)
 `
 
 type GetGanttBoardParams struct {
-	Code      string
-	ExpiresAt int64
+	Code   string
+	NowSec sql.NullInt64
 }
 
 func (q *Queries) GetGanttBoard(ctx context.Context, arg GetGanttBoardParams) (GanttBoard, error) {
-	row := q.db.QueryRowContext(ctx, getGanttBoard, arg.Code, arg.ExpiresAt)
+	row := q.db.QueryRowContext(ctx, getGanttBoard, arg.Code, arg.NowSec)
 	var i GanttBoard
 	err := row.Scan(
 		&i.Code,
@@ -67,28 +87,96 @@ func (q *Queries) GetGanttBoard(ctx context.Context, arg GetGanttBoardParams) (G
 	return i, err
 }
 
+const getManagedGanttSummary = `-- name: GetManagedGanttSummary :one
+SELECT code, title, archived, revision, expires_at, mode, opened_at, ownership, total, completed FROM gantt_summaries WHERE code = ?1
+  AND (expires_at IS NULL OR expires_at > ?2)
+`
+
+type GetManagedGanttSummaryParams struct {
+	Code   string
+	NowSec sql.NullInt64
+}
+
+func (q *Queries) GetManagedGanttSummary(ctx context.Context, arg GetManagedGanttSummaryParams) (GanttSummary, error) {
+	row := q.db.QueryRowContext(ctx, getManagedGanttSummary, arg.Code, arg.NowSec)
+	var i GanttSummary
+	err := row.Scan(
+		&i.Code,
+		&i.Title,
+		&i.Archived,
+		&i.Revision,
+		&i.ExpiresAt,
+		&i.Mode,
+		&i.OpenedAt,
+		&i.Ownership,
+		&i.Total,
+		&i.Completed,
+	)
+	return i, err
+}
+
+const listWorkspaceGantt = `-- name: ListWorkspaceGantt :many
+SELECT code, title, archived, revision, expires_at, mode, opened_at, ownership, total, completed FROM gantt_summaries WHERE ownership <> 'guest' ORDER BY opened_at DESC, code
+`
+
+func (q *Queries) ListWorkspaceGantt(ctx context.Context) ([]GanttSummary, error) {
+	rows, err := q.db.QueryContext(ctx, listWorkspaceGantt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GanttSummary{}
+	for rows.Next() {
+		var i GanttSummary
+		if err := rows.Scan(
+			&i.Code,
+			&i.Title,
+			&i.Archived,
+			&i.Revision,
+			&i.ExpiresAt,
+			&i.Mode,
+			&i.OpenedAt,
+			&i.Ownership,
+			&i.Total,
+			&i.Completed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateGanttBoard = `-- name: UpdateGanttBoard :one
 UPDATE gantt_boards
 SET data_json = ?1,
-    archived = ?2, expires_at = ?3, revision = revision + 1
-WHERE code = ?4 AND revision = ?5 AND archived = 0 AND expires_at > ?6
+    archived = ?2, revision = revision + 1,
+    expires_at = CASE WHEN expires_at IS NOT NULL THEN ?3 END
+WHERE code = ?4 AND revision = ?5 AND archived = 0
+  AND (expires_at IS NULL OR expires_at > ?6)
 RETURNING code, data_json, revision, archived, expires_at
 `
 
 type UpdateGanttBoardParams struct {
-	DataJson  string
-	Archived  int64
-	ExpiresAt int64
-	Code      string
-	Revision  int64
-	NowSec    int64
+	DataJson    string
+	Archived    int64
+	GuestExpiry sql.NullInt64
+	Code        string
+	Revision    int64
+	NowSec      sql.NullInt64
 }
 
 func (q *Queries) UpdateGanttBoard(ctx context.Context, arg UpdateGanttBoardParams) (GanttBoard, error) {
 	row := q.db.QueryRowContext(ctx, updateGanttBoard,
 		arg.DataJson,
 		arg.Archived,
-		arg.ExpiresAt,
+		arg.GuestExpiry,
 		arg.Code,
 		arg.Revision,
 		arg.NowSec,

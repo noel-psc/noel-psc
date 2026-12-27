@@ -157,17 +157,19 @@ func (q *Queries) GetItemAccess(ctx context.Context, arg GetItemAccessParams) (I
 }
 
 const getItemExpiry = `-- name: GetItemExpiry :one
-SELECT CAST(expires_at AS INTEGER) AS expires_at FROM project_catalog
+SELECT CAST(coalesce(expires_at, 0) AS INTEGER) AS expires_at FROM project_catalog
 WHERE tool = ?1 AND code = ?2
+  AND (expires_at > ?3 OR (tool = 'gantt' AND expires_at IS NULL))
 `
 
 type GetItemExpiryParams struct {
-	Tool string
-	Code string
+	Tool   string
+	Code   string
+	NowSec interface{}
 }
 
 func (q *Queries) GetItemExpiry(ctx context.Context, arg GetItemExpiryParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getItemExpiry, arg.Tool, arg.Code)
+	row := q.db.QueryRowContext(ctx, getItemExpiry, arg.Tool, arg.Code, arg.NowSec)
 	var expires_at int64
 	err := row.Scan(&expires_at)
 	return expires_at, err
@@ -214,9 +216,9 @@ func (q *Queries) GetWorkspaceSessionExpiry(ctx context.Context, arg GetWorkspac
 
 const listWorkspaceItems = `-- name: ListWorkspaceItems :many
 SELECT a.tool, a.code, a.mode, a.ownership, a.opened_at, CAST(p.title AS TEXT) AS title,
-    p.archived, CAST(p.expires_at AS INTEGER) AS expires_at
+    p.archived, CAST(coalesce(p.expires_at, 0) AS INTEGER) AS expires_at
 FROM item_access a INNER JOIN project_catalog p ON p.tool = a.tool AND p.code = a.code
-WHERE a.ownership <> 'guest' AND p.expires_at > ?1
+WHERE a.ownership <> 'guest' AND (p.expires_at > ?1 OR (a.tool = 'gantt' AND p.expires_at IS NULL))
 ORDER BY a.opened_at DESC, a.tool, a.code
 `
 

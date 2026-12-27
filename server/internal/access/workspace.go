@@ -22,7 +22,7 @@ type workspaceItem struct {
 	Mode      string    `json:"mode"`
 	Archived  bool      `json:"archived"`
 	OpenedAt  time.Time `json:"openedAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 }
 
 type passphraseRequest struct {
@@ -91,7 +91,13 @@ func (s *Service) listItems(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]workspaceItem, len(rows))
 	for i, row := range rows {
-		items[i] = workspaceItem{Tool: row.Tool, Code: row.Code, Title: row.Title, Mode: row.Mode, Ownership: row.Ownership, Archived: row.Archived != 0, OpenedAt: time.UnixMilli(row.OpenedAt).UTC(), ExpiresAt: time.Unix(row.ExpiresAt, 0).UTC()}
+		items[i] = workspaceItem{
+			Tool: row.Tool, Code: row.Code, Title: row.Title, Mode: row.Mode, Ownership: row.Ownership,
+			Archived: row.Archived != 0, OpenedAt: time.UnixMilli(row.OpenedAt).UTC(),
+		}
+		if row.ExpiresAt != 0 {
+			items[i].ExpiresAt = time.Unix(row.ExpiresAt, 0).UTC()
+		}
 	}
 	respond(w, r, items, nil)
 }

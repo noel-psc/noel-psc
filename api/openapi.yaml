@@ -723,11 +723,27 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/workspace/gantt:
+    get:
+      operationId: listWorkspaceGantt
+      tags: [gantt]
+      summary: Owner's active and archived schedules, most recently opened first
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: Only created and claimed boards, without member or task details
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GanttSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /api/v1/gantt/boards:
     post:
       operationId: createGanttBoard
       tags: [gantt]
-      summary: Publish a local schedule with an explicit access policy
+      summary: Create a new board from an empty schedule, import or copy, with a fresh policy
       requestBody:
         required: true
         content:
@@ -735,7 +751,7 @@ paths:
             schema: { $ref: '#/components/schemas/CreateGanttBoardRequest' }
       responses:
         '201':
-          description: Created. Save the management capability separately.
+          description: Created. Workspace boards never expire; save the management capability for a guest board.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreateGanttBoardResponse' }
@@ -779,6 +795,50 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
+
+    delete:
+      operationId: deleteGanttBoard
+      tags: [gantt]
+      summary: Delete an active or archived board as its owner, or the original manager of a guest board
+      parameters:
+        - $ref: '#/components/parameters/ManageTokenHeader'
+      security: [{ Workspace: [] }, { Manager: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteGanttBoardRequest' }
+      responses:
+        '204': { description: Removed the board, access policy and member sessions }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/gantt/boards/{code}/summary:
+    parameters:
+      - $ref: '#/components/parameters/CodeParam'
+    get:
+      operationId: getManagedGanttSummary
+      tags: [gantt]
+      summary: Resolve an independent management credential for the browser's board list
+      security: [{ Manager: [] }]
+      parameters:
+        - name: X-Manage-Token
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Verified board summary only; reading it does not renew any deadline
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GanttSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/gantt/boards/{code}/events:
     parameters:
@@ -1038,7 +1098,7 @@ components:
         expiresAt: { type: string, format: date-time }
     WorkspaceItem:
       type: object
-      required: [tool, code, title, mode, ownership, archived, openedAt, expiresAt]
+      required: [tool, code, title, mode, ownership, archived, openedAt]
       properties:
         tool: { $ref: '#/components/schemas/ToolId' }
         code: { type: string }
@@ -1047,7 +1107,26 @@ components:
         ownership: { type: string, enum: [created, claimed] }
         archived: { type: boolean }
         openedAt: { type: string, format: date-time }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Omitted for permanent workspace Gantt boards }
+    GanttSummary:
+      type: object
+      additionalProperties: false
+      required: [code, title, archived, mode, total, completed, revision]
+      properties:
+        code: { type: string }
+        title: { type: string }
+        archived: { type: boolean }
+        mode: { $ref: '#/components/schemas/AccessMode' }
+        total: { type: integer, minimum: 0, maximum: 100 }
+        completed: { type: integer, minimum: 0, maximum: 100 }
+        revision: { type: integer, minimum: 1 }
+        expiresAt: { type: string, format: date-time, description: Only guest boards expire }
+    DeleteGanttBoardRequest:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { type: integer, minimum: 1 }
     GanttTask:
       type: object
       additionalProperties: false
@@ -1081,14 +1160,14 @@ components:
     GanttBoard:
       type: object
       additionalProperties: false
-      required: [code, data, canManage, archived, revision, expiresAt]
+      required: [code, data, canManage, archived, revision]
       properties:
         code: { type: string }
         data: { $ref: '#/components/schemas/GanttBoardData' }
         canManage: { type: boolean }
         archived: { type: boolean }
         revision: { type: integer, minimum: 1 }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Only guest boards expire }
     CreateGanttBoardRequest:
       type: object
       additionalProperties: false

@@ -27,9 +27,12 @@ func NewHandler(svc *Service, broker *realtime.Broker) *Handler {
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/workspace/gantt", h.listWorkspace)
 	mux.HandleFunc("POST "+boardPath, h.createBoard)
 	mux.HandleFunc("GET "+boardPath+"/{code}", h.getBoard)
 	mux.HandleFunc("PATCH "+boardPath+"/{code}", h.updateBoard)
+	mux.HandleFunc("DELETE "+boardPath+"/{code}", h.deleteBoard)
+	mux.HandleFunc("GET "+boardPath+"/{code}/summary", h.getSummary)
 }
 
 // Enforce item counts while decoding: a small body full of empty objects
@@ -85,6 +88,24 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
 }
 
+func (h *Handler) listWorkspace(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListWorkspace(r.Context())
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, items)
+}
+
+func (h *Handler) getSummary(w http.ResponseWriter, r *http.Request) {
+	item, err := h.svc.GetManagedSummary(r.Context(), r.PathValue("code"), r.Header.Get(manageHeader))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
 func (h *Handler) createBoard(w http.ResponseWriter, r *http.Request) {
 	var req CreateBoardRequest
 	if !decode(w, r, &req) {
@@ -119,4 +140,18 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	h.broker.Publish("gantt:"+board.Code, boardUpdated, struct{}{})
 	httpx.WriteJSON(w, http.StatusOK, board)
+}
+
+func (h *Handler) deleteBoard(w http.ResponseWriter, r *http.Request) {
+	var req DeleteBoardRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	code := r.PathValue("code")
+	if err := h.svc.DeleteBoard(r.Context(), code, r.Header.Get(manageHeader), req); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	h.broker.Publish("gantt:"+code, access.AccessChanged, struct{}{})
+	w.WriteHeader(http.StatusNoContent)
 }

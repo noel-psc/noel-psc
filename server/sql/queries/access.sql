@@ -6,8 +6,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?);
 SELECT * FROM item_access WHERE tool = ? AND code = ?;
 
 -- name: GetItemExpiry :one
-SELECT CAST(expires_at AS INTEGER) AS expires_at FROM project_catalog
-WHERE tool = sqlc.arg(tool) AND code = sqlc.arg(code);
+SELECT CAST(coalesce(expires_at, 0) AS INTEGER) AS expires_at FROM project_catalog
+WHERE tool = sqlc.arg(tool) AND code = sqlc.arg(code)
+  AND (expires_at > sqlc.arg(now_sec) OR (tool = 'gantt' AND expires_at IS NULL));
 
 -- name: UpdateItemAccess :one
 UPDATE item_access SET ownership = ?, mode = ?, manage_token_hash = ?, passphrase_hash = ?,
@@ -19,9 +20,9 @@ UPDATE item_access SET opened_at = ? WHERE tool = ? AND code = ? AND ownership <
 
 -- name: ListWorkspaceItems :many
 SELECT a.tool, a.code, a.mode, a.ownership, a.opened_at, CAST(p.title AS TEXT) AS title,
-    p.archived, CAST(p.expires_at AS INTEGER) AS expires_at
+    p.archived, CAST(coalesce(p.expires_at, 0) AS INTEGER) AS expires_at
 FROM item_access a INNER JOIN project_catalog p ON p.tool = a.tool AND p.code = a.code
-WHERE a.ownership <> 'guest' AND p.expires_at > sqlc.arg(now_sec)
+WHERE a.ownership <> 'guest' AND (p.expires_at > sqlc.arg(now_sec) OR (a.tool = 'gantt' AND p.expires_at IS NULL))
 ORDER BY a.opened_at DESC, a.tool, a.code;
 
 -- name: CreateItemSession :execrows
