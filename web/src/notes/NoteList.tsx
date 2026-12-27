@@ -22,6 +22,11 @@ function Notes({ notes }: { notes: WorkspaceNote[] }) {
             <Link to={`/workspace/notes/${note.code}`} className="workspace-columns workspace-project note-columns group">
               <span className="w-full text-base font-semibold text-[var(--ink)] [overflow-wrap:anywhere] group-hover:text-[var(--primary)]">
                 {note.label}
+                {note.author && (
+                  <span className="ml-2 text-sm font-normal text-[var(--ink-muted)]">
+                    投稿 · <bdi>{note.author}</bdi>
+                  </span>
+                )}
               </span>
               <span>{NOTE_STATES[note.state]}</span>
               <time dateTime={note.updatedAt}>

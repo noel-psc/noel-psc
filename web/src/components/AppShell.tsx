@@ -30,7 +30,7 @@ export function AppShell() {
   const [lockError, setLockError] = useState("");
   const isDark = theme === "dark";
   const section = pathname.split("/")[1].toLowerCase();
-  const reading = !section || section === "notes";
+  const reading = !section || section === "notes" || section === "submit";
   const active = reading ? "/" : `/${section}`;
   const journal = reading || section === "guestbook" || section === "works";
   const wideTool = section === "tools" && !["/tools", "/tools/schedule", "/tools/gantt"].includes(pathname);

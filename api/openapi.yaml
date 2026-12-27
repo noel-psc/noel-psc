@@ -62,6 +62,118 @@ paths:
               schema: { $ref: '#/components/schemas/PublishedNote' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/v1/submissions:
+    post:
+      operationId: submitNote
+      tags: [notes]
+      summary: Submit a quote or short Markdown article for owner review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewSubmission' }
+      responses:
+        '202': { description: Received for owner review, nothing published }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/submissions:
+    get:
+      operationId: listSubmissions
+      tags: [notes]
+      summary: List reader submissions by review state (owner only)
+      security: [{ Workspace: [] }]
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/SubmissionStatus' }
+        - name: before
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Owner-only submission inbox, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmissionInbox' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/workspace/submissions/{id}/accept:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    post:
+      operationId: acceptSubmission
+      tags: [notes]
+      summary: Accept a pending or archived submission as a published note or draft
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptSubmission' }
+      responses:
+        '200':
+          description: Created note draft or published note
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoteDraft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/submissions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    put:
+      operationId: archiveSubmission
+      tags: [notes]
+      summary: Archive a pending submission
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveSubmission' }
+      responses:
+        '204': { description: Submission archived }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: deleteSubmission
+      tags: [notes]
+      summary: Permanently delete a submission record without deleting any accepted note
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteSubmission' }
+      responses:
+        '204': { description: Submission record permanently removed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /api/v1/guestbook:
     get:
       operationId: getGuestbook
@@ -1248,7 +1360,63 @@ components:
         revision: { type: integer, minimum: 1 }
     NoteCode: { type: string, pattern: '^[a-z0-9]{12}$' }
     NoteTitle: { type: string, maxLength: 120, description: Single line. Use an empty string for an untitled note. }
+    NoteAuthor: { type: string, maxLength: 32, description: Contributor pen name. Empty or omitted for the site owner's own notes. }
     NoteBody: { type: string, maxLength: 50000, description: Literal text or the server-extracted text of a rich document }
+    SubmissionStatus: { type: string, enum: [pending, accepted, archived] }
+    SubmissionNoteState: { type: string, enum: [draft, published, revised, deleted] }
+    NewSubmission:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        title: { $ref: '#/components/schemas/NoteTitle' }
+        body: { type: string, minLength: 1, maxLength: 10000 }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
+        email: { type: string, maxLength: 254 }
+    WorkspaceSubmission:
+      type: object
+      additionalProperties: false
+      required: [id, title, body, author, email, status, revision, createdAt]
+      properties:
+        id: { type: integer, minimum: 1 }
+        title: { $ref: '#/components/schemas/NoteTitle' }
+        body: { type: string, maxLength: 10000 }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
+        email: { type: string, maxLength: 254 }
+        status: { $ref: '#/components/schemas/SubmissionStatus' }
+        noteCode: { $ref: '#/components/schemas/NoteCode' }
+        noteState: { $ref: '#/components/schemas/SubmissionNoteState' }
+        revision: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+    SubmissionInbox:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/WorkspaceSubmission' }
+        nextBefore: { type: integer, minimum: 1 }
+    AcceptSubmission:
+      type: object
+      additionalProperties: false
+      required: [revision, publish]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        publish: { type: boolean }
+    ArchiveSubmission:
+      type: object
+      additionalProperties: false
+      required: [status, revision]
+      properties:
+        status: { type: string, const: archived }
+        revision: { type: integer, minimum: 1 }
+    DeleteSubmission:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { type: integer, minimum: 1 }
     NoteImage:
       type: object
       additionalProperties: false
@@ -1312,6 +1480,7 @@ components:
             document: { $ref: '#/components/schemas/NoteDocument' }
       properties:
         title: { $ref: '#/components/schemas/NoteTitle' }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
     SaveNoteRequest:
@@ -1322,6 +1491,7 @@ components:
       properties:
         revision: { type: integer, minimum: 1 }
         title: { $ref: '#/components/schemas/NoteTitle' }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
     NoteDraft:
@@ -1331,6 +1501,7 @@ components:
       properties:
         code: { $ref: '#/components/schemas/NoteCode' }
         title: { $ref: '#/components/schemas/NoteTitle' }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
         revision: { type: integer, minimum: 1 }
@@ -1344,6 +1515,7 @@ components:
       properties:
         code: { $ref: '#/components/schemas/NoteCode' }
         label: { type: string, description: Draft title or text opening }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
         state: { $ref: '#/components/schemas/NoteState' }
         updatedAt: { type: string, format: date-time }
     PublishedNote:
@@ -1353,6 +1525,7 @@ components:
       properties:
         code: { $ref: '#/components/schemas/NoteCode' }
         title: { $ref: '#/components/schemas/NoteTitle' }
+        author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument', description: Absent for plain text and truncated feed excerpts. }
         publishedAt: { type: string, format: date-time }
@@ -1372,6 +1545,7 @@ components:
             properties:
               code: { $ref: '#/components/schemas/NoteCode' }
               label: { type: string, description: Public title or opening of an untitled note }
+              author: { $ref: '#/components/schemas/NoteAuthor' }
               publishedAt: { type: string, format: date-time }
     ToolId: { type: string, enum: [draw, schedule, gantt] }
     AccessMode: { type: string, enum: [private, link, password] }

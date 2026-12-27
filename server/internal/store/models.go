@@ -94,6 +94,8 @@ type Note struct {
 	PublishedDocument string
 	CommentsEnabled   int64
 	CommentsRevision  int64
+	Author            string
+	PublishedAuthor   string
 }
 
 type NoteImage struct {
@@ -107,6 +109,18 @@ type NoteImageRef struct {
 	Code      string
 	Published int64
 	ImageID   string
+}
+
+type NoteSubmission struct {
+	ID        int64
+	Title     string
+	Body      string
+	Author    string
+	Email     string
+	Status    string
+	NoteCode  sql.NullString
+	Revision  int64
+	CreatedAt int64
 }
 
 type ProjectCatalog struct {

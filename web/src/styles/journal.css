@@ -112,7 +112,7 @@
   margin-left: -.035em;
   line-height: 1.25;
 }
-.record-layout header > h1 + time { margin-top: 15px; }
+.record-layout header > h1 + :is(time, .note-meta) { margin-top: 15px; }
 .journal .note-text,
 .note-writing .note-article .note-text {
   font-family: var(--reader-serif, "Noto Serif CJK SC", "Songti SC", "STSong", serif);
@@ -128,6 +128,13 @@
 .journal .note-text + .note-link { justify-self: start; margin-top: 1.55rem; }
 .journal .note-message p { margin-bottom: 1rem; }
 .after-article { margin-top: 2rem; }
+.after-article-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+}
 .after-article .note-back { margin: 0; }
 .record-layout :is(.note-text, pre, .tableWrapper) { overflow-wrap: anywhere; }
 
@@ -150,7 +157,7 @@
   .journal-reading > .record-layout { display: block; }
   .record-layout > .record { width: min(82%, 37svh, 310px); margin: 0 auto clamp(19px, 5.5vw, 30px); }
   .record-layout > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
-  .record-layout header > h1 + time { margin: 0; font-size: 13px; }
+  .record-layout header > h1 + :is(time, .note-meta) { margin: 0; font-size: 13px; }
   .record-layout h1 { font-size: min(8.4vw, 40px); }
   .journal .note-text, .note-writing .note-article .note-text { font-size: clamp(16px, 4.3vw, 17.5px); line-height: 1.88; }
   .record-layout > .note-text { margin-top: 18px; }

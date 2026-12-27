@@ -44,6 +44,27 @@
   letter-spacing: -0.02em;
 }
 .note-title::placeholder { color: var(--ink-muted); }
+.note-author-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+.note-author-field input {
+  min-height: 44px;
+  min-width: 0;
+  flex: 1 1 12rem;
+  max-width: 18rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1rem;
+}
 .note-title, .note-canvas .ProseMirror { caret-color: var(--primary); }
 .note-canvas { min-width: 0; }
 .note-canvas .ProseMirror {

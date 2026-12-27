@@ -28,6 +28,7 @@ const (
 type draftResponse struct {
 	Code        string          `json:"code"`
 	Title       string          `json:"title"`
+	Author      string          `json:"author"`
 	Body        string          `json:"body"`
 	Revision    int64           `json:"revision"`
 	State       string          `json:"state"`
@@ -39,6 +40,7 @@ type draftResponse struct {
 type publicResponse struct {
 	Code        string          `json:"code"`
 	Title       string          `json:"title"`
+	Author      string          `json:"author"`
 	Body        string          `json:"body"`
 	PublishedAt time.Time       `json:"publishedAt"`
 	Document    *jsontext.Value `json:"document"`
@@ -50,6 +52,7 @@ type feedResponse struct {
 	Earlier   []struct {
 		Code        string    `json:"code"`
 		Label       string    `json:"label"`
+		Author      string    `json:"author"`
 		PublishedAt time.Time `json:"publishedAt"`
 	} `json:"earlier"`
 }
@@ -57,6 +60,7 @@ type feedResponse struct {
 type noteListing struct {
 	Code      string    `json:"code"`
 	Label     string    `json:"label"`
+	Author    string    `json:"author"`
 	State     string    `json:"state"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -119,7 +123,7 @@ func TestNotesRequireCurrentOwnerSession(t *testing.T) {
 		t.Fatal("another owner session could not resume the draft")
 	}
 	items := noteRequest[[]noteListing](w, "GET", draftsPath, nil, phone, 200)
-	if len(items) != 1 || items[0] != (noteListing{d.Code, "初稿第一行", "draft", d.UpdatedAt}) {
+	if len(items) != 1 || items[0] != (noteListing{Code: d.Code, Label: "初稿第一行", State: "draft", UpdatedAt: d.UpdatedAt}) {
 		t.Fatal("incorrect private index for an untitled draft")
 	}
 	if _, raw := w.request("GET", itemsPath, nil, laptop, 200); string(bytes.TrimSpace(raw)) != "[]" {
@@ -199,7 +203,7 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 		w.request("POST", path+"/"+op, map[string]int{"revision": 2}, desktop, 409)
 	}
 	w.request("DELETE", path, map[string]int{"revision": 3}, desktop, 409)
-	original := publicResponse{d.Code, d.Title, d.Body, published.PublishedAt, nil}
+	original := publicResponse{Code: d.Code, Title: d.Title, Body: d.Body, PublishedAt: published.PublishedAt}
 	for _, headers := range []map[string]string{nil, phone} {
 		got := noteRequest[publicResponse](w, "GET", public, nil, headers, 200)
 		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, headers, 200)
@@ -209,7 +213,7 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 	}
 	updated := changePublication(w, desktop, revised, "publish")
 	got := noteRequest[publicResponse](w, "GET", public, nil, nil, 200)
-	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{d.Code, "三片树叶", "仅限草稿的第二版", published.PublishedAt, nil}) {
+	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{Code: d.Code, Title: "三片树叶", Body: "仅限草稿的第二版", PublishedAt: published.PublishedAt}) {
 		t.Fatal("updating a publication lost its URL, date or text")
 	}
 	pending := updateDraft(w, phone, updated, "四片树叶", "在撤回时仍要保留的第三版")

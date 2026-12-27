@@ -45,12 +45,14 @@ interface Snapshot {
   draft: NoteDraft | null;
   doc: Node;
   title: string;
+  author: string;
 }
 
 export type Confirmation = "publish" | "update" | "remove" | "withdraw" | "reload";
 
-function validationIssue(title: string, doc: Node, empty: boolean) {
+function validationIssue(title: string, author: string, doc: Node, empty: boolean) {
   if (title.length > 120 && Array.from(title).length > 120) return "标题最多 120 字。";
+  if (author.length > 32 && Array.from(author).length > 32) return "署名最多 32 字。";
   if (doc.content.size > 50000 && Array.from(doc.textContent).length > 50000) return "正文最多 50,000 字。";
   if (empty) return "标题和正文至少填写一项。";
   return "";
@@ -67,13 +69,14 @@ interface DraftOptions {
   initial: NoteDraft | null;
   checkAccess: (cause: unknown) => boolean;
   title: string;
+  author: string;
   uploading: boolean;
   paused: boolean;
 }
 
-export function useNoteDraft(editor: Editor, { initial, title, checkAccess, uploading, paused }: DraftOptions) {
+export function useNoteDraft(editor: Editor, { initial, title, author, checkAccess, uploading, paused }: DraftOptions) {
   const doc = useEditorState({ editor, selector: ({ editor }) => editor.state.doc, equalityFn: Object.is });
-  const [saved, setSaved] = useState<Snapshot>(() => ({ draft: initial, title, doc }));
+  const [saved, setSaved] = useState<Snapshot>(() => ({ draft: initial, title, author, doc }));
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -86,11 +89,11 @@ export function useNoteDraft(editor: Editor, { initial, title, checkAccess, uplo
   }, []);
 
   const { draft } = saved;
-  const dirty = title !== saved.title || !doc.eq(saved.doc);
+  const dirty = title !== saved.title || author !== saved.author || !doc.eq(saved.doc);
   const { blocker, lockPending, replace } = useDraftNavigation(dirty || busy || uploading || !!conflict);
   const hasBody = hasContent(doc);
   const empty = !hasBody && !title.trim();
-  const validation = dirty || conflict ? validationIssue(title, doc, empty) : "";
+  const validation = dirty || conflict ? validationIssue(title, author, doc, empty) : "";
   const canSave = !!(dirty || conflict) && !busy && !uploading && !validation && !empty;
   const state = dirty && draft?.state === "published" ? "revised" : draft?.state ?? "draft";
   const writable = status?.unlocked && !concealed && !sessionError && !lockPending;
@@ -110,12 +113,16 @@ export function useNoteDraft(editor: Editor, { initial, title, checkAccess, uplo
     setBusy(true);
     try {
       if (action === "save") {
-        const input = { title, document: doc.toJSON() as NoteDocument };
+        const input = {
+          title,
+          ...(author !== saved.author || (draft?.author ?? "") !== "" ? { author: author.trim() } : {}),
+          document: doc.toJSON() as NoteDocument,
+        };
         const result = draft && !conflict
           ? await notesApi.save(draft.code, { ...input, revision: draft.revision })
           : await notesApi.create(input);
         if (!active.current) return;
-        setSaved({ draft: result, doc, title });
+        setSaved({ draft: result, doc, title, author });
         if (result.code !== draft?.code) replace(`/workspace/notes/${result.code}`, true);
       } else if (draft) {
         const { code, revision } = draft;
@@ -156,7 +163,7 @@ export function useNoteDraft(editor: Editor, { initial, title, checkAccess, uplo
     if (!automatic) return;
     const timer = window.setTimeout(autoSave, 1600);
     return () => window.clearTimeout(timer);
-  }, [automatic, title, doc]);
+  }, [automatic, title, author, doc]);
 
   return {
     draft, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,

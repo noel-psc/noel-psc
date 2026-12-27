@@ -69,25 +69,44 @@ function ReadingPage({ code }: { code?: string }) {
         <section className="record-layout">
           <Vinyl />
           <div className="note-message"><h1 className="site-title">小记</h1>
-            <p>还没有公开的小记。</p><Link className="note-link" to="/guestbook">去留言板</Link>
+            <p>还没有公开的小记。</p>
+            <div className="after-article-links">
+              <Link className="note-link" to="/submit">向小记投稿</Link>
+              <Link className="note-link" to="/guestbook">去留言板</Link>
+            </div>
           </div>
         </section>
       ) : (
         <>
-          <NoteArticle title={note.title} body={note.body} document={note.document} publishedAt={note.publishedAt}
+          <NoteArticle title={note.title} author={note.author} body={note.body} document={note.document} publishedAt={note.publishedAt}
             cover={<Vinyl />} permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
-          {code && <div className="after-article">
-            <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>
-            <Suspense fallback={null}><Comments code={code} /></Suspense>
-          </div>}
+          {code ? (
+            <div className="after-article">
+              <div className="after-article-links">
+                <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>
+                <Link to="/submit" className="note-link">向小记投稿</Link>
+              </div>
+              <Suspense fallback={null}><Comments code={code} /></Suspense>
+            </div>
+          ) : content.earlier.length === 0 && (
+            <div className="after-article">
+              <Link to="/submit" className="note-link">向小记投稿</Link>
+            </div>
+          )}
           {content.earlier.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
-            <h2 id="earlier-notes">更早的小记</h2>
+            <div className="note-archive-heading">
+              <h2 id="earlier-notes">更早的小记</h2>
+              <Link to="/submit" className="note-link text-sm">向小记投稿</Link>
+            </div>
             <ul>
               {content.earlier.map((item) => (
                 <li key={item.code}>
-                  <Link to={`/notes/${item.code}`}>
+                  <Link className="note-archive-entry" to={`/notes/${item.code}`}>
                     <span>{item.label}</span>
-                    <NoteDate value={item.publishedAt} />
+                    <span className="note-archive-meta">
+                      {item.author && <span className="note-byline">投稿 · <bdi>{item.author}</bdi></span>}
+                      <NoteDate value={item.publishedAt} />
+                    </span>
                   </Link>
                 </li>
               ))}

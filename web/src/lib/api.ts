@@ -118,9 +118,16 @@ export type NoteDraft = components["schemas"]["NoteDraft"];
 export type WorkspaceNote = components["schemas"]["WorkspaceNote"];
 export type NoteFeed = components["schemas"]["NoteFeed"];
 export type PublishedNote = components["schemas"]["PublishedNote"];
+export type SubmissionStatus = components["schemas"]["SubmissionStatus"];
+export type SubmissionNoteState = components["schemas"]["SubmissionNoteState"];
+export type NewSubmission = components["schemas"]["NewSubmission"];
+export type WorkspaceSubmission = components["schemas"]["WorkspaceSubmission"];
+export type SubmissionInbox = components["schemas"]["SubmissionInbox"];
+export type AcceptSubmission = components["schemas"]["AcceptSubmission"];
 
 const drafts = "/api/v1/workspace/notes";
 const draftPath = (code: string) => `${drafts}/${encodeURIComponent(code)}`;
+const submissionsPath = "/api/v1/workspace/submissions";
 
 export const notesApi = {
   feed: () => requestJSON<NoteFeed>("/api/v1/notes"),
@@ -138,6 +145,22 @@ export const notesApi = {
     method: "POST", body: { revision },
   }),
   remove: (code: string, revision: number) => requestJSON<void>(draftPath(code), {
+    method: "DELETE", body: { revision },
+  }),
+};
+
+export const submissionsApi = {
+  submit: (body: NewSubmission) => requestJSON<void>("/api/v1/submissions", { method: "POST", body }),
+  inbox: (status: SubmissionStatus, before?: number) => requestJSON<SubmissionInbox>(
+    `${submissionsPath}?status=${status}` + (before === undefined ? "" : `&before=${before}`),
+  ),
+  accept: (id: number, body: AcceptSubmission) => requestJSON<NoteDraft>(`${submissionsPath}/${id}/accept`, {
+    method: "POST", body,
+  }),
+  archive: (id: number, revision: number) => requestJSON<void>(`${submissionsPath}/${id}`, {
+    method: "PUT", body: { status: "archived", revision },
+  }),
+  remove: (id: number, revision: number) => requestJSON<void>(`${submissionsPath}/${id}`, {
     method: "DELETE", body: { revision },
   }),
 };

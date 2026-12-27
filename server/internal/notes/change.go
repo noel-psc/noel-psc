@@ -37,6 +37,7 @@ var (
 
 type noteText struct {
 	Title    *string                        `json:"title"`
+	Author   httpx.OptionalNullable[string] `json:"author"`
 	Body     httpx.OptionalNullable[string] `json:"body"`
 	Document jsontext.Value                 `json:"document"`
 }
@@ -70,8 +71,14 @@ func (c *change) decode(w http.ResponseWriter, r *http.Request, op operation) er
 	if op != create && op != save {
 		return nil
 	}
-	if c.Title == nil || c.Body.Null || c.Body.Set == (c.Document != nil) {
+	if c.Title == nil || c.Author.Null || c.Body.Null || c.Body.Set == (c.Document != nil) {
 		return invalidNote("请提交标题，并选择纯文本或排版正文中的一种")
+	}
+	if c.Author.Set {
+		if strings.IndexFunc(c.Author.Value, lineControl) >= 0 || utf8.RuneCountInString(c.Author.Value) > 32 {
+			return invalidNote("署名不能换行，最多 32 字")
+		}
+		c.Author.Value = trimText(c.Author.Value)
 	}
 	if c.Document != nil {
 		var err error
@@ -202,12 +209,17 @@ func (c change) apply(ctx context.Context, q *store.Queries, code string, op ope
 	switch op {
 	case create:
 		row, err := q.CreateNote(ctx, store.CreateNoteParams{
-			Code: code, Title: *c.Title, Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+			Code: code, Title: *c.Title, Author: c.Author.Value, Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
 		})
 		return store.GetNoteDraftRow(row), err
 	case save:
+		var setAuthor int64
+		if c.Author.Set {
+			setAuthor = 1
+		}
 		row, err := q.SaveNote(ctx, store.SaveNoteParams{
-			Code: code, Revision: c.Revision, Title: *c.Title, Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+			Code: code, Revision: c.Revision, Title: *c.Title, SetAuthor: setAuthor, Author: c.Author.Value,
+			Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
 		})
 		return store.GetNoteDraftRow(row), err
 	case publish:

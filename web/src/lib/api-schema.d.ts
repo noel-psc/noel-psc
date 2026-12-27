@@ -57,6 +57,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a quote or short Markdown article for owner review */
+        post: operations["submitNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reader submissions by review state (owner only) */
+        get: operations["listSubmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/submissions/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a pending or archived submission as a published note or draft */
+        post: operations["acceptSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/submissions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Archive a pending submission */
+        put: operations["archiveSubmission"];
+        post?: never;
+        /** Permanently delete a submission record without deleting any accepted note */
+        delete: operations["deleteSubmission"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/guestbook": {
         parameters: {
             query?: never;
@@ -824,8 +897,49 @@ export interface components {
         NoteCode: string;
         /** @description Single line. Use an empty string for an untitled note. */
         NoteTitle: string;
+        /** @description Contributor pen name. Empty or omitted for the site owner's own notes. */
+        NoteAuthor: string;
         /** @description Literal text or the server-extracted text of a rich document */
         NoteBody: string;
+        /** @enum {string} */
+        SubmissionStatus: "pending" | "accepted" | "archived";
+        /** @enum {string} */
+        SubmissionNoteState: "draft" | "published" | "revised" | "deleted";
+        NewSubmission: {
+            title?: components["schemas"]["NoteTitle"];
+            body: string;
+            author?: components["schemas"]["NoteAuthor"];
+            email?: string;
+        };
+        WorkspaceSubmission: {
+            id: number;
+            title: components["schemas"]["NoteTitle"];
+            body: string;
+            author: components["schemas"]["NoteAuthor"];
+            email: string;
+            status: components["schemas"]["SubmissionStatus"];
+            noteCode?: components["schemas"]["NoteCode"];
+            noteState?: components["schemas"]["SubmissionNoteState"];
+            revision: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SubmissionInbox: {
+            items: components["schemas"]["WorkspaceSubmission"][];
+            nextBefore?: number;
+        };
+        AcceptSubmission: {
+            revision: number;
+            publish: boolean;
+        };
+        ArchiveSubmission: {
+            /** @constant */
+            status: "archived";
+            revision: number;
+        };
+        DeleteSubmission: {
+            revision: number;
+        };
         NoteImage: {
             src: string;
         };
@@ -858,6 +972,7 @@ export interface components {
         /** @description Supply either a literal body or a document. At least the title or the content must be nonempty. */
         CreateNoteRequest: {
             title: components["schemas"]["NoteTitle"];
+            author?: components["schemas"]["NoteAuthor"];
             body?: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
         } & ({
@@ -870,6 +985,7 @@ export interface components {
         SaveNoteRequest: {
             revision: number;
             title: components["schemas"]["NoteTitle"];
+            author?: components["schemas"]["NoteAuthor"];
             body?: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
         } & ({
@@ -882,6 +998,7 @@ export interface components {
         NoteDraft: {
             code: components["schemas"]["NoteCode"];
             title: components["schemas"]["NoteTitle"];
+            author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
             revision: number;
@@ -895,6 +1012,7 @@ export interface components {
             code: components["schemas"]["NoteCode"];
             /** @description Draft title or text opening */
             label: string;
+            author?: components["schemas"]["NoteAuthor"];
             state: components["schemas"]["NoteState"];
             /** Format: date-time */
             updatedAt: string;
@@ -902,6 +1020,7 @@ export interface components {
         PublishedNote: {
             code: components["schemas"]["NoteCode"];
             title: components["schemas"]["NoteTitle"];
+            author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];
             /** @description Absent for plain text and truncated feed excerpts. */
             document?: components["schemas"]["NoteDocument"];
@@ -916,6 +1035,7 @@ export interface components {
                 code: components["schemas"]["NoteCode"];
                 /** @description Public title or opening of an untitled note */
                 label: string;
+                author?: components["schemas"]["NoteAuthor"];
                 /** Format: date-time */
                 publishedAt: string;
             }[];
@@ -1401,6 +1521,149 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    submitNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSubmission"];
+            };
+        };
+        responses: {
+            /** @description Received for owner review */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listSubmissions: {
+        parameters: {
+            query: {
+                status: components["schemas"]["SubmissionStatus"];
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owner-only submission inbox, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionInbox"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    acceptSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptSubmission"];
+            };
+        };
+        responses: {
+            /** @description Created note draft or published note */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDraft"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    archiveSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveSubmission"];
+            };
+        };
+        responses: {
+            /** @description Submission archived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteSubmission"];
+            };
+        };
+        responses: {
+            /** @description Submission record permanently removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getGuestbook: {

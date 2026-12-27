@@ -12,6 +12,7 @@ import (
 type draft struct {
 	Code        string         `json:"code"`
 	Title       string         `json:"title"`
+	Author      string         `json:"author,omitempty"`
 	Body        string         `json:"body"`
 	Document    jsontext.Value `json:"document,omitempty"`
 	Revision    int64          `json:"revision"`
@@ -23,6 +24,7 @@ type draft struct {
 type workspaceNote struct {
 	Code      string    `json:"code"`
 	Label     string    `json:"label"`
+	Author    string    `json:"author,omitempty"`
 	State     string    `json:"state"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -40,7 +42,7 @@ func state(revision, publishedRevision int64) string {
 
 func asDraft(row store.GetNoteDraftRow) draft {
 	d := draft{
-		Code: row.Code, Title: row.Title, Body: row.Body, Document: jsontext.Value(row.Document), Revision: row.Revision,
+		Code: row.Code, Title: row.Title, Author: row.Author, Body: row.Body, Document: jsontext.Value(row.Document), Revision: row.Revision,
 		State: state(row.Revision, row.PublishedRevision), UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
 	if row.PublishedAt != 0 {
@@ -58,7 +60,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	items := make([]workspaceNote, len(rows))
 	for i, row := range rows {
 		items[i] = workspaceNote{
-			Code: row.Code, Label: label(row.Title, row.Opening),
+			Code: row.Code, Label: label(row.Title, row.Opening), Author: row.Author,
 			State: state(row.Revision, row.PublishedRevision), UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
 		}
 	}

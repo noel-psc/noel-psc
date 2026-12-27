@@ -30,6 +30,8 @@ interface EditorProps {
 
 function Editor({ initial, checkAccess }: EditorProps) {
   const [title, setTitle] = useState(initial?.title ?? "");
+  const [author, setAuthor] = useState(initial?.author ?? "");
+  const showAuthor = Boolean(initial?.author || author);
   const [composing, setComposing] = useState(false);
   const [searching, setSearching] = useState(false);
   const [previewDate, setPreviewDate] = useState<string | null>(null);
@@ -58,7 +60,14 @@ function Editor({ initial, checkAccess }: EditorProps) {
   const {
     draft, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,
     confirmation, showDialog, save, confirm, blocker,
-  } = useNoteDraft(editor, { initial, checkAccess, title, uploading: !!files.progress, paused: files.pending || composing || searching });
+  } = useNoteDraft(editor, {
+    initial,
+    checkAccess,
+    title,
+    author,
+    uploading: !!files.progress,
+    paused: files.pending || composing || searching,
+  });
   const dialog = confirmation && CONFIRMATIONS[confirmation];
   const pending = busy || !!files.progress;
 
@@ -109,12 +118,19 @@ function Editor({ initial, checkAccess }: EditorProps) {
         )}
         {!dialog && (validation || error) && <p className="workspace-error mb-4" role="alert">{validation || error}</p>}
         {!dirty && draft && !hasBody && !conflict && <p className="mb-4 text-sm text-[var(--ink-muted)]">写下正文后才能发布。</p>}
-        {preview && <NoteArticle title={title.trim()} body="" document={doc.toJSON() as NoteDocument}
+        {preview && <NoteArticle title={title.trim()} author={author.trim() || undefined} body="" document={doc.toJSON() as NoteDocument}
           publishedAt={draft?.publishedAt ?? previewDate} />}
         <div hidden={preview} className="note-fields" onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
           <h1 className="sr-only">{draft ? "编辑小记" : "写小记"}</h1>
           <input type="text" className="note-title" aria-label="标题" placeholder="标题（选填）" autoComplete="off" spellCheck={false}
             enterKeyHint="next" value={title} onChange={(event) => setTitle(event.target.value)} />
+          {showAuthor && (
+            <label className="note-author-field">
+              <span>投稿署名</span>
+              <input type="text" aria-label="投稿署名" placeholder="留空表示站长本人小记" autoComplete="off" spellCheck={false}
+                value={author} onChange={(event) => setAuthor(event.target.value)} />
+            </label>
+          )}
           {!preview && <EditorTools editor={editor} onCommandMenuChange={setSearching} {...files.tools} />}
           {files.controls}
           <div className="note-canvas" {...files.events}>

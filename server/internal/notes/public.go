@@ -14,6 +14,7 @@ import (
 type publication struct {
 	Code        string         `json:"code"`
 	Title       string         `json:"title"`
+	Author      string         `json:"author,omitempty"`
 	Body        string         `json:"body"`
 	Document    jsontext.Value `json:"document,omitempty"`
 	PublishedAt time.Time      `json:"publishedAt"`
@@ -22,6 +23,7 @@ type publication struct {
 type earlierNote struct {
 	Code        string    `json:"code"`
 	Label       string    `json:"label"`
+	Author      string    `json:"author,omitempty"`
 	PublishedAt time.Time `json:"publishedAt"`
 }
 
@@ -38,7 +40,7 @@ func (h *Handler) published(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, publication{
-		Code: row.Code, Title: row.PublishedTitle, Body: row.PublishedBody,
+		Code: row.Code, Title: row.PublishedTitle, Author: row.PublishedAuthor, Body: row.PublishedBody,
 		Document: jsontext.Value(row.PublishedDocument), PublishedAt: time.UnixMilli(row.PublishedAt).UTC(),
 	})
 }
@@ -77,13 +79,16 @@ func (h *Handler) readFeed(ctx context.Context) (feed, error) {
 	body, truncated := excerpt(latest.Excerpt)
 	items := feed{
 		Latest: &publication{
-			Code: latest.Code, Title: latest.PublishedTitle, Body: body,
+			Code: latest.Code, Title: latest.PublishedTitle, Author: latest.PublishedAuthor, Body: body,
 			Document: jsontext.Value(latest.PublishedDocument), PublishedAt: time.UnixMilli(latest.PublishedAt).UTC(),
 		},
 		Truncated: truncated, Earlier: make([]earlierNote, len(rows)),
 	}
 	for i, row := range rows {
-		items.Earlier[i] = earlierNote{Code: row.Code, Label: label(row.PublishedTitle, row.Opening), PublishedAt: time.UnixMilli(row.PublishedAt).UTC()}
+		items.Earlier[i] = earlierNote{
+			Code: row.Code, Label: label(row.PublishedTitle, row.Opening), Author: row.PublishedAuthor,
+			PublishedAt: time.UnixMilli(row.PublishedAt).UTC(),
+		}
 	}
 	return items, nil
 }

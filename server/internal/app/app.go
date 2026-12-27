@@ -68,7 +68,8 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
 	gantt.NewHandler(ganttSvc, broker).RegisterRoutes(mux)
 	accessSvc.RegisterRoutes(mux)
-	notes.NewHandler(sqlDB).RegisterRoutes(mux)
+	noteSubmissions := httpx.NewRateLimiter(min(cfg.RateLimitRPM, 3), 3, cfg.TrustedProxies)
+	notes.NewHandler(sqlDB, cfg.WorkspacePassphraseHash != "", noteSubmissions).RegisterRoutes(mux)
 	// Guestbook and article submissions share one additional per-source budget.
 	submissions := httpx.NewRateLimiter(min(cfg.RateLimitRPM, 3), 3, cfg.TrustedProxies)
 	messages.NewHandler(sqlDB, cfg.WorkspacePassphraseHash != "", submissions).RegisterRoutes(mux)

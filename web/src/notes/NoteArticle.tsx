@@ -112,6 +112,7 @@ function renderNode({ type, text, attrs, marks, content }: NoteNode, key: number
 interface ArticleProps {
   cover?: ReactNode;
   title: string;
+  author?: string;
   body: string;
   document?: NoteDocument;
   publishedAt: string;
@@ -119,9 +120,10 @@ interface ArticleProps {
   truncated?: boolean;
 }
 
-export function NoteArticle({ title, body, document, publishedAt, permalink, truncated, cover }: ArticleProps) {
+export function NoteArticle({ title, author, body, document, publishedAt, permalink, truncated, cover }: ArticleProps) {
   const date = <NoteDate value={publishedAt} />;
   const heading = title || date;
+  const byline = author ? <span className="note-byline">投稿 · <bdi>{author}</bdi></span> : null;
   return (
     <article className={cover ? "note-article record-layout" : "note-article"}>
       {cover}
@@ -129,7 +131,12 @@ export function NoteArticle({ title, body, document, publishedAt, permalink, tru
         <h1>
           {permalink ? <Link to={permalink}>{heading}</Link> : heading}
         </h1>
-        {title && date}
+        {(title || byline) && (
+          <div className="note-meta">
+            {title && date}
+            {byline}
+          </div>
+        )}
       </header>
       <div className="note-text">
         {document && !truncated ? document.content.map(renderNode) :
