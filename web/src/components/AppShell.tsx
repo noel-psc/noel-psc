@@ -16,7 +16,8 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const { theme, toggleTheme } = useTheme();
-  const { pathname } = useLocation();
+  const { pathname, state, key } = useLocation();
+  const pageKey = pathname.startsWith("/workspace/notes/") ? state?.draftKey ?? key : pathname;
   const navigation = useNavigationType();
   useLayoutEffect(() => {
     if (navigation === "PUSH") window.scrollTo({ left: 0, top: 0, behavior: "instant" });
@@ -98,8 +99,8 @@ export function AppShell() {
       </header>
 
       <main className={`mx-auto w-full ${shellWidth} flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pb-14`}>
-        <Suspense key={pathname} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
-          <Outlet context={{ setDirty }} />
+        <Suspense key={pageKey} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
+          <Outlet context={{ setDirty, lockPending: confirmLock || locking }} />
         </Suspense>
       </main>
 

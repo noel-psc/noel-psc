@@ -60,8 +60,9 @@ async function unlock(page: Page) {
   await page.goto("/workspace");
   await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
   await button(page, "解锁工作台").click();
-  await button(page, "新建").click();
-  await page.getByRole("link", { name: "项目进度", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "小记", selected: true })).toBeVisible();
+  await page.getByRole("link", { name: "工具箱", exact: true }).click();
+  await page.getByRole("link", { name: /项目进度/ }).click();
   await expect(page.getByRole("heading", { name: "项目进度" })).toBeVisible();
 }
 
@@ -200,6 +201,31 @@ test("independent local edits, file export and explicit updates never overwrite 
   await page.goto(original);
   await expect(page.getByText("拟定书单")).toBeVisible();
   await expect(page.getByText("交换读书笔记")).toBeVisible();
+});
+
+test("workspace Gantt creation returns to its tab on cancel and closes on lock", async ({ page, context }) => {
+  await page.goto("/workspace?tab=projects");
+  await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
+  await button(page, "解锁工作台").click();
+  const launch = async () => {
+    await button(page, "新建").click();
+    await page.getByRole("menuitem", { name: "新建甘特图" }).click();
+    await expect(page.getByLabel("保存位置")).toHaveValue("online");
+    await expect(page.getByLabel("访问范围")).toHaveValue("private");
+  };
+  await launch();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "新建")).toBeFocused();
+  await expect(page.getByRole("tab", { name: "协作项目", selected: true })).toBeVisible();
+  await launch();
+  await page.getByLabel("甘特图名称").fill("校刊筹备");
+  const otherTab = await context.newPage();
+  await otherTab.goto("/workspace");
+  await button(otherTab, "锁定工作台").click();
+  await expect(page.getByLabel("站长口令")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel("保存位置")).toHaveCount(0);
+  await otherTab.close();
 });
 
 test("workspace lists independent permanent boards across devices; an archived copy is private and editable", async ({ page, browser }) => {

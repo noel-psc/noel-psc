@@ -1,12 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { flushSync } from "react-dom";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight, LockKeyhole, NotebookPen, Plus } from "lucide-react";
-import { Link, Outlet, useOutletContext } from "react-router";
+import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from "react-router";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { ACCESS_LABELS, ApiError, workspaceApi, type WorkspaceItem } from "../lib/api";
 import { TOOL_REGISTRY } from "../tools/registry";
+import type { CreateGanttModal as GanttCreator } from "../tools/gantt/CreateGanttModal";
 
 const TOOLS = new Map(TOOL_REGISTRY.map((tool) => [tool.id, tool]));
+const ganttCreation = import.meta.glob<typeof GanttCreator>("../tools/gantt/CreateGanttModal.tsx", { import: "CreateGanttModal" });
+const CreateGanttModal = lazy(async () => ({ default: await ganttCreation["../tools/gantt/CreateGanttModal.tsx"]() }));
+const CREATIONS = [
+  { label: "写小记", icon: NotebookPen, to: "/workspace/notes/new" },
+  { label: "新建甘特图", icon: TOOLS.get("gantt")!.icon, to: null },
+  { label: "发起抽签", icon: TOOLS.get("draw")!.icon, to: "/workspace/draw/new" },
+  { label: "发起约时间", icon: TOOLS.get("schedule")!.icon, to: "/workspace/schedule/new" },
+];
+const TABS = [{ id: "notes", label: "小记" }, { id: "projects", label: "协作项目" }];
 const OPENED_AT = new Intl.DateTimeFormat("zh-CN", {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
 });
@@ -122,42 +131,24 @@ function ProjectList({ items }: { items: WorkspaceItem[] }) {
   );
 }
 
-export function WorkspaceProjects() {
+function WorkspaceProjects() {
   const { refresh } = useWorkspace();
-  const [creating, setCreating] = useState(false);
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>(FILTERS[0]);
+  const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const filter = FILTERS.find(({ id }) => id === state?.filter) ?? FILTERS[0];
   const [items, setItems] = useState<WorkspaceItem[] | "error" | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let revision = 0;
-    async function load() {
-      const request = ++revision;
-      try {
-        const result = await workspaceApi.items();
-        if (request === revision) setItems(result);
-      } catch (cause) {
-        if (request !== revision) return;
-        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-          await refresh();
-        }
-        if (request === revision) setItems("error");
-      }
-    }
-    function onVisibilityChange() {
-      if (document.hidden) {
-        ++revision;
-        flushSync(() => setItems(null));
-      } else {
-        void load();
-      }
-    }
-    if (!document.hidden) void load();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      ++revision;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    let active = true;
+    workspaceApi.items().then((result) => {
+      if (active) setItems(result);
+    }, (cause) => {
+      if (!active) return;
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) void refresh();
+      setItems("error");
+    });
+    return () => { active = false; };
   }, [attempt, refresh]);
 
   const visible = Array.isArray(items) ? items.filter((item) => {
@@ -166,40 +157,14 @@ export function WorkspaceProjects() {
   }) : null;
 
   return (
-    <div className="space-y-5 sm:space-y-7 sm:pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="site-title shrink-0">工作台</h1>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Link to="/workspace/notes" className="site-control px-2 text-[var(--primary)]">
-            <NotebookPen className="size-4" aria-hidden="true" />我的小记
-          </Link>
-          <button
-            type="button"
-            className="workspace-primary"
-            aria-expanded={creating}
-            aria-controls="workspace-create"
-            onClick={() => setCreating(!creating)}
-          >
-            <Plus className="size-4" aria-hidden="true" />新建
-          </button>
-        </div>
-      </div>
-      <ul id="workspace-create" hidden={!creating} className="grid grid-cols-3 gap-1 rounded-[20px] bg-[var(--surface-low)] p-1.5">
-        {TOOL_REGISTRY.map(({ id, path, name, icon: Icon }) => (
-          <li key={id}>
-            <Link to={path} className="site-control w-full">
-              <Icon className="size-4 text-[var(--primary)]" aria-hidden="true" />{name}
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-5 sm:space-y-7">
       <div role="group" aria-label="项目筛选" className="workspace-filters">
         {FILTERS.map((option) => (
           <button
             key={option.id}
             type="button"
             aria-pressed={filter.id === option.id}
-            onClick={() => setFilter(option)}
+            onClick={() => setParams(params, { replace: true, state: { filter: option.id } })}
           >
             {option.name}
           </button>
@@ -217,6 +182,120 @@ export function WorkspaceProjects() {
       ) : (
         <ProjectList items={visible} />
       )}
+    </div>
+  );
+}
+
+function moveFocus(event: KeyboardEvent<HTMLButtonElement>, groupRole: "menu" | "tablist") {
+  const vertical = groupRole === "menu";
+  const button = event.currentTarget;
+  const group = button.parentElement!;
+  let next: Element | null;
+  switch (event.key) {
+    case "Home": next = group.firstElementChild; break;
+    case "End": next = group.lastElementChild; break;
+    case vertical ? "ArrowUp" : "ArrowLeft": next = button.previousElementSibling ?? group.lastElementChild; break;
+    case vertical ? "ArrowDown" : "ArrowRight": next = button.nextElementSibling ?? group.firstElementChild; break;
+    default: return;
+  }
+  event.preventDefault();
+  if (next instanceof HTMLButtonElement) {
+    next.focus();
+    if (!vertical) next.click();
+  }
+}
+
+function CreateMenu() {
+  const navigate = useNavigate();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<"first" | "last" | "gantt" | null>(null);
+  const open = panel === "first" || panel === "last";
+
+  useEffect(() => {
+    if (panel !== "first" && panel !== "last") return;
+    const list = menu.current!;
+    const item = panel === "first" ? list.firstElementChild : list.lastElementChild;
+    if (item instanceof HTMLButtonElement) item.focus();
+    function outside(event: MouseEvent) {
+      if (list.parentElement?.contains(event.target as Node)) return;
+      setPanel(null);
+      if (document.activeElement === document.body) trigger.current?.focus();
+    }
+    document.addEventListener("click", outside, true);
+    return () => document.removeEventListener("click", outside, true);
+  }, [panel]);
+
+  return (
+    <div className="workspace-create" onKeyDown={(event) => {
+      if (!open || (event.key !== "Escape" && event.key !== "Tab")) return;
+      if (event.key === "Escape") event.preventDefault();
+      setPanel(null);
+      trigger.current?.focus();
+    }}>
+      <button ref={trigger} type="button" className="workspace-primary" aria-haspopup="menu"
+        aria-expanded={open} aria-controls={open ? "workspace-create" : undefined}
+        onClick={() => setPanel(open ? null : "first")}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          setPanel(event.key === "ArrowDown" ? "first" : "last");
+        }}>
+        <Plus className="size-4" aria-hidden="true" />新建
+      </button>
+      {open && (
+        <div ref={menu} id="workspace-create" className="workspace-menu" role="menu" aria-label="新建">
+          {CREATIONS.map(({ label, icon: Icon, to }) => (
+            <button key={label} type="button" role="menuitem" tabIndex={-1}
+              onKeyDown={(event) => moveFocus(event, "menu")}
+              onClick={() => {
+                trigger.current?.focus();
+                setPanel(to ? null : "gantt");
+                if (to) void navigate(to);
+              }}>
+              <Icon className="size-4" aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
+      )}
+      {panel === "gantt" && (
+        <div className="gantt-workspace">
+          <Suspense fallback={<p role="status" className="text-sm text-[var(--ink-muted)]">正在加载…</p>}>
+            <CreateGanttModal mode="new" onClose={() => setPanel(null)} />
+          </Suspense>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function WorkspaceHome({ notes }: { notes: ReactNode }) {
+  const { concealed, error } = useWorkspace();
+  const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const active = params.get("tab") === "projects" ? "projects" : "notes";
+  return (
+    <div className="space-y-5 sm:space-y-7 sm:pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="site-title">工作台</h1>
+        {!error && <CreateMenu />}
+      </div>
+      <div className="workspace-tabs" role="tablist" aria-label="工作台">
+        {TABS.map(({ id, label }) => (
+          <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`}
+            aria-selected={active === id} tabIndex={active === id ? 0 : -1}
+            onKeyDown={(event) => moveFocus(event, "tablist")}
+            onClick={() => {
+              if (active !== id) setParams(id === "projects" ? { tab: id } : {}, { state });
+            }}>{label}</button>
+        ))}
+      </div>
+      {TABS.map(({ id }) => (
+        <div key={id} role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={active !== id} tabIndex={0}>
+          {/* Re-read the active list only after the session has been verified again. */}
+          {active === id && !concealed && !error && (id === "projects" ? <WorkspaceProjects /> : notes)}
+        </div>
+      ))}
     </div>
   );
 }

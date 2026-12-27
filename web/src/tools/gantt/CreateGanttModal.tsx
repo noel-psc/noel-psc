@@ -7,6 +7,7 @@ import { MAX_TITLE_LEN, validateBoardData, type GanttBoardData } from "./engine"
 import { errorText } from "./GanttAccess";
 import { ImportPreview, JsonImportSource, useJsonImport } from "./GanttDialogs";
 import { createLocalBoard } from "./localBoards";
+import "./gantt.css";
 
 type CreateGanttModalProps = { onClose: () => void } & (
   | { mode: "new" | "import" }

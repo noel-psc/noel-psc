@@ -4,10 +4,48 @@ async function openWorkspace(page: Page) {
   await page.goto("/workspace");
   await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
   await page.getByRole("button", { name: "解锁工作台" }).click();
-  await expect(page.getByRole("button", { name: "最近使用" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "小记", selected: true })).toBeVisible();
 }
 
 const mainHeading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+const projects = (page: Page) => page.getByRole("tab", { name: "协作项目" });
+
+test("workspace shortcuts, keyboard navigation and history retain the active project filter", async ({ page }) => {
+  await openWorkspace(page);
+  await expect(page.getByRole("group", { name: "项目筛选" })).toHaveCount(0);
+  const create = page.getByRole("button", { name: "新建", exact: true });
+  const choices = page.getByRole("menuitem");
+  await create.press("Enter");
+  await expect(choices).toHaveText(["写小记", "新建甘特图", "发起抽签", "发起约时间"]);
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(choices.last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(create).toBeFocused();
+  await create.click();
+  await mainHeading(page, "工作台").click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(create).toBeFocused();
+  await page.getByRole("tab", { name: "小记" }).press("ArrowRight");
+  await expect(projects(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/workspace\?tab=projects$/);
+  const archived = page.getByRole("button", { name: "已归档" });
+  await archived.click();
+  await expect(archived).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(archived).toHaveAttribute("aria-pressed", "true");
+  await create.click();
+  await page.getByRole("menuitem", { name: "发起约时间" }).click();
+  await expect(page.getByLabel("活动标题")).toBeVisible();
+  await expect(page.getByLabel("访问范围")).toHaveValue("private");
+  await page.goBack();
+  await expect(projects(page)).toHaveAttribute("aria-selected", "true");
+  await expect(archived).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/workspace/notes");
+  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page.getByRole("tab", { name: "小记", selected: true })).toBeVisible();
+});
 
 test("workspace on a second device manages a private draw, locking one browser removes its other tabs", async ({ page, context, browser }) => {
   const second = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -21,9 +59,10 @@ test("workspace on a second device manages a private draw, locking one browser r
     await expect(page.getByRole("link", { name: "工具箱" })).toHaveAttribute("aria-current", "page");
     await openWorkspace(page);
     await page.getByRole("button", { name: "新建", exact: true }).click();
-    await page.getByRole("link", { name: "团队抽签", exact: true }).click();
+    await page.getByRole("menuitem", { name: "发起抽签" }).click();
     await expect(page.getByLabel("访问范围")).toHaveValue("private");
     await page.getByLabel("抽签房间标题").fill(title);
+    await page.getByLabel("候选名单").fill("星云组\n星河组");
     await page.getByRole("button", { name: "创建联机房间" }).click();
     await expect(mainHeading(page, title)).toBeVisible();
     const url = page.url();
@@ -32,12 +71,13 @@ test("workspace on a second device manages a private draw, locking one browser r
     await expect(phone.getByText("仅工作台所有者可访问")).toBeVisible();
     await expect(phone.getByText(title)).toHaveCount(0);
     await openWorkspace(phone);
+    await projects(phone).click();
     await phone.getByRole("button", { name: "我的创建" }).click();
     await phone.getByRole("link", { name: new RegExp(title) }).click();
     await phone.getByRole("button", { name: "抽签", exact: true }).click();
     await expect(page.getByText(/SHA-256: [a-f0-9]{64}/).first()).toBeVisible();
     const otherTab = await context.newPage();
-    await otherTab.goto("/workspace");
+    await otherTab.goto("/workspace?tab=projects");
     await expect(otherTab.getByText(title)).toBeVisible();
     await otherTab.getByRole("button", { name: "锁定工作台" }).click();
     await expect(otherTab.getByLabel("站长口令")).toBeVisible();
@@ -62,6 +102,8 @@ test("existing manager explicitly claims a guest poll, stale links lose authorit
   const url = `/tools/schedule/${poll.code}`;
   const managerUrl = `${url}#manage=${manageToken}`;
   await openWorkspace(page);
+  await projects(page).click();
+  await expect(page.getByRole("button", { name: "最近使用" })).toBeVisible();
   await expect(page.getByText("正在加载项目…")).toHaveCount(0);
   await expect(page.getByText(title)).toHaveCount(0);
   await page.goto(managerUrl);
@@ -75,6 +117,7 @@ test("existing manager explicitly claims a guest poll, stale links lose authorit
   await page.getByRole("button", { name: "确认收纳" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("link", { name: "工作台", exact: true }).click();
+  await projects(page).click();
   await expect(page.getByText(title)).toBeVisible();
   await page.getByRole("button", { name: "我的创建" }).click();
   await expect(page.getByText(title)).toHaveCount(0);
@@ -118,8 +161,8 @@ test("existing manager explicitly claims a guest poll, stale links lose authorit
 
 test("owner can edit and archive a board without a local management token, and withdraw delegated editing", async ({ page, browser }) => {
   await openWorkspace(page);
-  await page.goto("/tools/gantt");
-  await page.getByRole("button", { name: "新建甘特图" }).click();
+  await page.getByRole("button", { name: "新建", exact: true }).click();
+  await page.getByRole("menuitem", { name: "新建甘特图" }).click();
   const title = "仅工作台的校园讲座排期";
   await page.getByLabel("甘特图名称").fill(title);
   await expect(page.getByLabel("访问范围")).toHaveValue("private");
@@ -158,6 +201,7 @@ test("owner can edit and archive a board without a local management token, and w
     await page.getByRole("button", { name: "确认归档看板" }).click();
     await expect(page.getByText("已归档", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "工作台", exact: true }).click();
+    await projects(page).click();
     await page.getByRole("button", { name: "已归档" }).click();
     await expect(page.getByText(title)).toBeVisible();
   } finally { await peer.close(); }

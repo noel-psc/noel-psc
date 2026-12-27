@@ -6,15 +6,17 @@
 
 读者打开首页即可阅读最新一篇，长文点「继续阅读」，旧文按发表时间倒序排列。标题和无题小记的日期都能打开单篇链接。没有公开稿时首页不展示示例或草稿。
 
-解锁工作台后，选择「我的小记 → 写小记」。标题可空，正文按纯文本排版，空行分段。保存草稿后可以换设备继续写。预览不会公开文字，只有确认发布后，访客才能读到这篇小记。
+解锁工作台，选择「新建 → 写小记」。已有文章在「小记」下按最近修改排序，抽签、约时间和甘特图在「协作项目」下。标题可以留空。选中文字调整格式，输入 `/` 插入标题、列表、引用、表格、代码、公式或图片。支持粘贴 Markdown、导入和导出 `.md` 文件。原有纯文字稿不会被当作 Markdown 排版。
+
+图片可从设备选择、粘贴或拖入。支持 PNG、JPEG、GIF 和 WebP，每张不超过 8 MiB、单边不超过 8192 像素、总像素不超过 1600 万。插入后可调整宽度并填写图注。上传和预览不会公开图片；只有确认发布后，读者才能访问公开稿里的图片。撤回或更新后，已无公开稿引用的图片立即恢复私有。Markdown 文件引用本站插图，不包含图片文件。
 
 - **修订**：保存草稿不改变公开内容。确认更新公开稿后，原链接和发表日期不变。
 - **撤回**：首页和单篇链接不再提供该文，草稿仍在工作台。再次发布会恢复原链接。撤回不能收回别人已取得的副本。
-- **保存**：草稿和公开稿都在当前 `DATA_DIR` 的 SQLite 数据库中，不随协作项目过期。切换设备前请保存；未保存的文字不会写入浏览器存储。
+- **保存**：停笔后自动保存私人草稿，也可用 Ctrl/Cmd + S 立即保存。等到「已保存」再换设备。草稿、公开稿和插图都在 `DATA_DIR` 的 SQLite 数据库中，不随协作项目过期。未保存的文字不写入浏览器存储。
 
 ## 甘特图
 
-打开「工具箱 → 项目进度」或「工作台 → 新建 → 项目进度」查看甘特图列表。点击「新建甘特图」从空白开始，或用「导入 JSON」预览并创建独立项目。即使名称和任务 ID 相同，也不会替换原项目。
+打开「工具箱 → 项目进度」查看甘特图列表，或从「工作台 → 新建 → 新建甘特图」直接创建空白项目。列表中的「导入 JSON」会先预览，再创建独立项目。即使名称和任务 ID 相同，也不会替换原项目。
 
 - **保存位置**：解锁后默认存入工作台，访问范围为仅自己。未解锁默认存到当前浏览器，可保留多份本机草稿，旧草稿也会出现在列表里。选择线上保存才会上传内容；本机草稿不受工作台口令保护。
 - **切换与分享**：在单张图顶部点击「全部甘特图」切换项目。本机草稿可创建独立线上看板，线上看板通过访问设置分享。访客需备份管理链接，清除浏览器数据会丢失本机草稿及本机持有的管理凭证。
@@ -57,7 +59,7 @@ export WORKSPACE_PASSPHRASE_HASH
 
 - 领域术语表：[GLOSSARY.md](GLOSSARY.md)
 - 产品需求文档：[docs/PRD.md](docs/PRD.md)
-- 架构决策记录：[0001 模块化单体与前沿栈](docs/adr/0001-modular-monolith-and-stack.md)、[0002 免登录 Capability URL](docs/adr/0002-capability-url-authless-tools.md)、[0003 SSE 实时联机同步](docs/adr/0003-sse-realtime-room-sync.md)、[0004 私有甘特图](docs/adr/0004-private-gantt.md)、[0005 工作台与按项目授权](docs/adr/0005-owner-workspace.md)、[0006 小记发布](docs/adr/0006-journal-publication.md)、[0007 甘特图保留规则](docs/adr/0007-gantt-retention.md)
+- 架构决策记录：[0001 模块化单体与前沿栈](docs/adr/0001-modular-monolith-and-stack.md)、[0002 免登录 Capability URL](docs/adr/0002-capability-url-authless-tools.md)、[0003 SSE 实时联机同步](docs/adr/0003-sse-realtime-room-sync.md)、[0004 私有甘特图](docs/adr/0004-private-gantt.md)、[0005 工作台与按项目授权](docs/adr/0005-owner-workspace.md)、[0006 小记发布](docs/adr/0006-journal-publication.md)、[0007 甘特图保留规则](docs/adr/0007-gantt-retention.md)、[0008 小记正文和插图](docs/adr/0008-journal-documents.md)
 - OpenAPI 契约：[api/openapi.yaml](api/openapi.yaml)
 - 视觉与交互规范：[docs/DESIGN.md](docs/DESIGN.md)
 

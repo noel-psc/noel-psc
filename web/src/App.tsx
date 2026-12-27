@@ -1,18 +1,20 @@
 import { lazy, type ComponentType } from "react";
-import { createBrowserRouter, createRoutesFromElements, Link, Route, RouterProvider } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Route, RouterProvider } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { WorkspaceProvider } from "./access/WorkspaceSession";
 import { ProjectGate } from "./access/ProjectAccess";
 import { ToolsPage } from "./pages/ToolsPage";
-import { WorkspacePage, WorkspaceProjects } from "./pages/WorkspacePage";
+import { WorkspaceHome, WorkspacePage } from "./pages/WorkspacePage";
 import { WorksPage } from "./pages/WorksPage";
 import { HomePage } from "./pages/HomePage";
 
 // Load editors and tools only when their route mounts, after any access gate.
 const pages = import.meta.glob<{ default: ComponentType }>(["./notes/Note{List,Editor}.tsx", "./tools/*/*Page.tsx"]);
+const drawCreation = import.meta.glob<ComponentType>("./tools/draw/DrawPage.tsx", { import: "DrawCreatePage" });
 const NoteList = lazy(pages["./notes/NoteList.tsx"]);
 const NoteEditor = lazy(pages["./notes/NoteEditor.tsx"]);
 const DrawPage = lazy(pages["./tools/draw/DrawPage.tsx"]);
+const DrawCreatePage = lazy(async () => ({ default: await drawCreation["./tools/draw/DrawPage.tsx"]() }));
 const GanttPage = lazy(pages["./tools/gantt/GanttPage.tsx"]);
 const ScheduleCreatePage = lazy(pages["./tools/schedule/ScheduleCreatePage.tsx"]);
 const SchedulePollPage = lazy(pages["./tools/schedule/SchedulePollPage.tsx"]);
@@ -57,10 +59,11 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="notes/:code" element={<HomePage />} />
     <Route path="works" element={<WorksPage />} />
     <Route path="workspace" element={<WorkspacePage />}>
-      <Route index element={<WorkspaceProjects />} />
-      <Route path="notes" element={<NoteList />} />
-      <Route path="notes/new" element={<NoteEditor />} />
+      <Route index element={<WorkspaceHome notes={<NoteList />} />} />
+      <Route path="notes" element={<Navigate to="/workspace" replace />} />
       <Route path="notes/:code" element={<NoteEditor />} />
+      <Route path="draw/new" element={<DrawCreatePage />} />
+      <Route path="schedule/new" element={<ScheduleCreatePage />} />
     </Route>
     <Route path="tools" element={<ToolsPage />} />
     <Route path="tools/draw" element={<DrawPage />} />

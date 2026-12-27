@@ -15,6 +15,14 @@ export default defineConfig({
     outDir: "../server/web/dist",
     emptyOutDir: true,
     sourcemap: false,
+    // Keep the immutable editor engine cached independently of the writing UI.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/prosemirror-")) return "prosemirror";
+        },
+      },
+    },
   },
   server: {
     port: 5173,

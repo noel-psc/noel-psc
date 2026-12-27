@@ -553,19 +553,7 @@ export default function DrawPage() {
                     </button>
                   </div>
 
-                  <textarea
-                    id="candidate-textarea"
-                    rows={5}
-                    value={rawInput}
-                    onChange={(e) => setRawInput(e.target.value)}
-                    placeholder="每行一个名字，或用逗号/制表符分隔..."
-                    className="w-full rounded-2xl border p-3 text-sm"
-                    style={{
-                      backgroundColor: "var(--surface-high)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--ink)",
-                    }}
-                  />
+                  <CandidateInput value={rawInput} onChange={setRawInput} />
 
                   {mode === "pick" && withoutReplacement && localUsedSet.size > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -890,6 +878,42 @@ export default function DrawPage() {
       ) : null}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+    </div>
+  );
+}
+
+function CandidateInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <textarea
+      id="candidate-textarea"
+      rows={5}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder="每行一个名字，或用逗号/制表符分隔..."
+      className="w-full rounded-2xl border p-3 text-sm"
+      style={{
+        backgroundColor: "var(--surface-high)",
+        borderColor: "var(--border-subtle)",
+        color: "var(--ink)",
+      }}
+    />
+  );
+}
+
+export function DrawCreatePage() {
+  const [title, setTitle] = useState("");
+  const [input, setInput] = useState("");
+  const [error, setError] = useState("");
+  const candidates = parseCandidateList(input);
+  return (
+    <div className="space-y-6">
+      <h1 className="site-title">发起抽签</h1>
+      <div className="space-y-4 rounded-[22px] bg-[var(--surface-low)] p-5 sm:p-8">
+        <label className="block text-sm font-semibold" htmlFor="candidate-textarea">候选名单（{candidates.length} 人）</label>
+        <CandidateInput value={input} onChange={setInput} />
+        <RoomCreation title={title} onTitleChange={setTitle} candidates={candidates} onError={setError} />
+        {error && <p role="alert" className="workspace-error">{error}</p>}
+      </div>
     </div>
   );
 }
