@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
@@ -16,8 +17,9 @@ const (
 )
 
 type Handler struct {
-	db *sql.DB
-	q  *store.Queries
+	db     *sql.DB
+	q      *store.Queries
+	upload sync.Mutex
 }
 
 func NewHandler(db *sql.DB) *Handler {
@@ -27,6 +29,8 @@ func NewHandler(db *sql.DB) *Handler {
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+publicPath, h.feed)
 	mux.HandleFunc("GET "+publicPath+"/{code}", h.published)
+	mux.HandleFunc("GET "+imagePath+"{id}", h.image)
+	mux.HandleFunc("POST /api/v1/workspace/note-images", h.ownerOnly(h.uploadImage))
 	mux.HandleFunc("GET "+workspacePath, h.ownerOnly(h.list))
 	mux.HandleFunc("GET "+workspacePath+"/{code}", h.ownerOnly(h.draft))
 	mux.HandleFunc("POST "+workspacePath, h.ownerOnly(h.write(create)))

@@ -1,5 +1,6 @@
 -- name: GetLatestNote :one
-SELECT code, published_title, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at
+SELECT code, published_title, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
+       CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1;
 
 -- name: ListEarlierNotes :many
@@ -8,7 +9,7 @@ SELECT code, published_title, published_at,
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT -1 OFFSET 1;
 
 -- name: GetPublishedNote :one
-SELECT code, published_title, published_body, published_at FROM notes WHERE code = ? AND published_at > 0;
+SELECT code, published_title, published_body, published_document, published_at FROM notes WHERE code = ? AND published_at > 0;
 
 -- name: ListWorkspaceNotes :many
 SELECT code, title, revision, updated_at, published_revision,
@@ -16,29 +17,54 @@ SELECT code, title, revision, updated_at, published_revision,
 FROM notes ORDER BY updated_at DESC, code DESC;
 
 -- name: GetNoteDraft :one
-SELECT code, title, body, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?;
+SELECT code, title, body, document, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?;
 
 -- name: CreateNote :one
-INSERT INTO notes(code, title, body, updated_at) VALUES (?, ?, ?, ?)
-RETURNING code, title, body, revision, updated_at, published_at, published_revision;
+INSERT INTO notes(code, title, body, document, updated_at) VALUES (?, ?, ?, ?, ?)
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: SaveNote :one
-UPDATE notes SET title = ?, body = ?, updated_at = ?, revision = revision + 1
+UPDATE notes SET title = ?, body = ?, document = ?, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ?
-RETURNING code, title, body, revision, updated_at, published_at, published_revision;
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: PublishNote :one
-UPDATE notes SET published_title = title, published_body = body,
+UPDATE notes SET published_title = title, published_body = body, published_document = document,
     published_at = CASE WHEN published_at = 0 THEN sqlc.arg(now_ms) ELSE published_at END,
     updated_at = sqlc.arg(now_ms), published_revision = revision + 1, revision = revision + 1
 WHERE code = sqlc.arg(code) AND revision = sqlc.arg(revision) AND published_revision < revision AND body <> ''
-RETURNING code, title, body, revision, updated_at, published_at, published_revision;
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: WithdrawNote :one
-UPDATE notes SET published_title = '', published_body = '', published_at = 0,
+UPDATE notes SET published_title = '', published_body = '', published_document = '', published_at = 0,
     published_revision = 0, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ? AND published_at > 0
-RETURNING code, title, body, revision, updated_at, published_at, published_revision;
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: DeleteNoteDraft :execrows
 DELETE FROM notes WHERE code = ? AND revision = ? AND published_at = 0;
+
+-- name: CreateNoteImage :exec
+INSERT INTO note_images(id, mime, data, touched_at) VALUES (?, ?, ?, unixepoch());
+
+-- name: GetNoteImage :one
+SELECT mime, data FROM note_images i WHERE i.id = sqlc.arg(id)
+AND (sqlc.arg(owner) = 1 OR EXISTS (
+    SELECT 1 FROM note_image_refs r WHERE r.image_id = i.id AND r.published = 1
+));
+
+-- name: ClearNoteImageRefs :exec
+DELETE FROM note_image_refs WHERE code = ? AND published = ?;
+
+-- name: ReferenceNoteImage :execrows
+INSERT INTO note_image_refs(code, published, image_id)
+SELECT sqlc.arg(code), 0, id FROM note_images WHERE id = sqlc.arg(image_id);
+
+-- name: PublishNoteImages :exec
+INSERT INTO note_image_refs(code, published, image_id)
+SELECT draft.code, 1, draft.image_id FROM note_image_refs draft
+WHERE draft.code = sqlc.arg(code) AND draft.published = 0;
+
+-- name: DeleteUnusedNoteImages :execrows
+DELETE FROM note_images WHERE touched_at < unixepoch() - 86400
+  AND NOT EXISTS (SELECT 1 FROM note_image_refs r WHERE r.image_id = note_images.id);

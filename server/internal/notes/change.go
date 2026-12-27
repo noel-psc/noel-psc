@@ -3,6 +3,7 @@ package notes
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -35,8 +36,9 @@ var (
 )
 
 type noteText struct {
-	Title *string `json:"title"`
-	Body  *string `json:"body"`
+	Title    *string                        `json:"title"`
+	Body     httpx.OptionalNullable[string] `json:"body"`
+	Document jsontext.Value                 `json:"document"`
 }
 
 type noteRevision struct {
@@ -46,6 +48,7 @@ type noteRevision struct {
 type change struct {
 	noteText
 	noteRevision
+	images map[string]struct{}
 }
 
 func (c *change) decode(w http.ResponseWriter, r *http.Request, op operation) error {
@@ -67,21 +70,28 @@ func (c *change) decode(w http.ResponseWriter, r *http.Request, op operation) er
 	if op != create && op != save {
 		return nil
 	}
-	if c.Title == nil || c.Body == nil {
-		return invalidNote("请同时提交标题和正文，无标题时请传空字符串")
+	if c.Title == nil || c.Body.Null || c.Body.Set == (c.Document != nil) {
+		return invalidNote("请提交标题，并选择纯文本或排版正文中的一种")
 	}
-	if strings.ContainsAny(*c.Title, lineBreaks+"\x00") || strings.ContainsRune(*c.Body, '\x00') {
+	if c.Document != nil {
+		var err error
+		c.Body.Value, c.images, err = readDocument(c.Document)
+		if err != nil {
+			return err
+		}
+	}
+	if strings.ContainsAny(*c.Title, lineBreaks+"\x00") || strings.ContainsRune(c.Body.Value, '\x00') {
 		return invalidNote("标题不能换行，标题和正文不能包含空字符")
 	}
-	if utf8.RuneCountInString(*c.Title) > 120 || utf8.RuneCountInString(*c.Body) > 50000 {
+	if utf8.RuneCountInString(*c.Title) > 120 || utf8.RuneCountInString(c.Body.Value) > 50000 {
 		return invalidNote("标题最多 120 字，正文最多 50000 字")
 	}
 	*c.Title = strings.TrimSpace(*c.Title)
-	if strings.TrimSpace(*c.Body) == "" {
+	if strings.TrimSpace(c.Body.Value) == "" {
 		if *c.Title == "" {
 			return invalidNote("请填写标题或正文")
 		}
-		*c.Body = ""
+		c.Body.Value = ""
 	}
 	return nil
 }
@@ -117,16 +127,11 @@ func (h *Handler) changeDraft(ctx context.Context, code string, op operation, c 
 			return store.GetNoteDraftRow{}, err
 		}
 	}
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, q, err := h.beginWrite(ctx)
 	if err != nil {
 		return store.GetNoteDraftRow{}, err
 	}
 	defer tx.Rollback()
-	q := h.q.WithTx(tx)
-	// The owner may have locked the workspace while the request was uploading.
-	if err := access.RequireOwner(ctx, q); err != nil {
-		return store.GetNoteDraftRow{}, err
-	}
 	row, err := c.apply(ctx, q, code, op)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Distinguish a missing note from a failed revision or state predicate.
@@ -142,17 +147,68 @@ func (h *Handler) changeDraft(ctx context.Context, code string, op operation, c 
 	if err != nil {
 		return store.GetNoteDraftRow{}, err
 	}
+	if err := c.updateImages(ctx, q, code, op); err != nil {
+		return store.GetNoteDraftRow{}, err
+	}
 	return row, tx.Commit()
+}
+
+func (h *Handler) beginWrite(ctx context.Context) (*sql.Tx, *store.Queries, error) {
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	q := h.q.WithTx(tx)
+	// The owner may have locked the workspace while a document or image was uploading.
+	if err := access.RequireOwner(ctx, q); err != nil {
+		tx.Rollback()
+		return nil, nil, err
+	}
+	return tx, q, nil
+}
+
+func (c change) updateImages(ctx context.Context, q *store.Queries, code string, op operation) error {
+	switch op {
+	case remove:
+		// Deleting a draft cascades to its references and starts the retention period.
+		return nil
+	case publish, withdraw:
+		if err := q.ClearNoteImageRefs(ctx, store.ClearNoteImageRefsParams{Code: code, Published: 1}); err != nil {
+			return err
+		}
+		if op == publish {
+			return q.PublishNoteImages(ctx, code)
+		}
+		return nil
+	case save:
+		if err := q.ClearNoteImageRefs(ctx, store.ClearNoteImageRefsParams{Code: code}); err != nil {
+			return err
+		}
+	}
+	for id := range c.images {
+		count, err := q.ReferenceNoteImage(ctx, store.ReferenceNoteImageParams{Code: code, ImageID: id})
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return invalidNote("插图不存在，请重新上传")
+		}
+	}
+	return nil
 }
 
 func (c change) apply(ctx context.Context, q *store.Queries, code string, op operation) (store.GetNoteDraftRow, error) {
 	now := time.Now().UnixMilli()
 	switch op {
 	case create:
-		row, err := q.CreateNote(ctx, store.CreateNoteParams{Code: code, Title: *c.Title, Body: *c.Body, UpdatedAt: now})
+		row, err := q.CreateNote(ctx, store.CreateNoteParams{
+			Code: code, Title: *c.Title, Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+		})
 		return store.GetNoteDraftRow(row), err
 	case save:
-		row, err := q.SaveNote(ctx, store.SaveNoteParams{Code: code, Revision: c.Revision, Title: *c.Title, Body: *c.Body, UpdatedAt: now})
+		row, err := q.SaveNote(ctx, store.SaveNoteParams{
+			Code: code, Revision: c.Revision, Title: *c.Title, Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+		})
 		return store.GetNoteDraftRow(row), err
 	case publish:
 		row, err := q.PublishNote(ctx, store.PublishNoteParams{Code: code, Revision: c.Revision, NowMs: now})

@@ -1,6 +1,7 @@
 package notes
 
 import (
+	"encoding/json/jsontext"
 	"net/http"
 	"time"
 
@@ -9,13 +10,14 @@ import (
 )
 
 type draft struct {
-	Code        string    `json:"code"`
-	Title       string    `json:"title"`
-	Body        string    `json:"body"`
-	Revision    int64     `json:"revision"`
-	State       string    `json:"state"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-	PublishedAt time.Time `json:"publishedAt,omitzero"`
+	Code        string         `json:"code"`
+	Title       string         `json:"title"`
+	Body        string         `json:"body"`
+	Document    jsontext.Value `json:"document,omitempty"`
+	Revision    int64          `json:"revision"`
+	State       string         `json:"state"`
+	UpdatedAt   time.Time      `json:"updatedAt"`
+	PublishedAt time.Time      `json:"publishedAt,omitzero"`
 }
 
 type workspaceNote struct {
@@ -38,7 +40,7 @@ func state(revision, publishedRevision int64) string {
 
 func asDraft(row store.GetNoteDraftRow) draft {
 	d := draft{
-		Code: row.Code, Title: row.Title, Body: row.Body, Revision: row.Revision,
+		Code: row.Code, Title: row.Title, Body: row.Body, Document: jsontext.Value(row.Document), Revision: row.Revision,
 		State: state(row.Revision, row.PublishedRevision), UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
 	if row.PublishedAt != 0 {

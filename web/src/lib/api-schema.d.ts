@@ -57,6 +57,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/note-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Store a private inline image before inserting it in a draft
+         * @description Up to 8 MiB per file, 8192 pixels per side and 16 million pixels in total. Unreferenced images expire after 24 hours.
+         */
+        post: operations["uploadNoteImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/note-images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return an image referenced by a current publication, or a private image to the owner */
+        get: operations["readNoteImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/notes": {
         parameters: {
             query?: never;
@@ -637,24 +674,66 @@ export interface components {
         NoteCode: string;
         /** @description Single line. Use an empty string for an untitled note. */
         NoteTitle: string;
-        /** @description Plain text with line breaks */
+        /** @description Literal text or the server-extracted text of a rich document */
         NoteBody: string;
+        NoteImage: {
+            src: string;
+        };
+        NoteMark: {
+            /** @enum {string} */
+            type: "bold" | "italic" | "underline" | "strike" | "code" | "highlight" | "link";
+            /** @description Only links take attributes. HTTP, HTTPS and mailto links are allowed. */
+            attrs?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description Restricted document tree. Headings have level 2 or 3. Images are blocks with a NoteImage src, an optional alt, caption in title and width as a percentage (25–100). Math uses latex. No embedded HTML, executable attributes or external media. */
+        NoteNode: {
+            /** @enum {string} */
+            type: "paragraph" | "heading" | "text" | "hardBreak" | "blockquote" | "horizontalRule" | "bulletList" | "orderedList" | "listItem" | "taskList" | "taskItem" | "codeBlock" | "inlineMath" | "blockMath" | "table" | "tableRow" | "tableHeader" | "tableCell" | "image";
+            text?: string;
+            attrs?: {
+                [key: string]: unknown;
+            };
+            marks?: components["schemas"]["NoteMark"][];
+            content?: components["schemas"]["NoteNode"][];
+        };
+        NoteDocument: {
+            /** @constant */
+            type: "doc";
+            content: components["schemas"]["NoteNode"][];
+        };
         /** @enum {string} */
         NoteState: "draft" | "published" | "revised";
-        /** @description Title and body cannot both be blank. */
-        NoteText: {
+        /** @description Supply either a literal body or a document. At least the title or the content must be nonempty. */
+        CreateNoteRequest: {
             title: components["schemas"]["NoteTitle"];
+            body?: components["schemas"]["NoteBody"];
+            document?: components["schemas"]["NoteDocument"];
+        } & ({
             body: components["schemas"]["NoteBody"];
-        };
+            document?: never;
+        } | {
+            body?: never;
+            document: components["schemas"]["NoteDocument"];
+        });
         SaveNoteRequest: {
             revision: number;
             title: components["schemas"]["NoteTitle"];
+            body?: components["schemas"]["NoteBody"];
+            document?: components["schemas"]["NoteDocument"];
+        } & ({
             body: components["schemas"]["NoteBody"];
-        };
+            document?: never;
+        } | {
+            body?: never;
+            document: components["schemas"]["NoteDocument"];
+        });
         NoteDraft: {
             code: components["schemas"]["NoteCode"];
             title: components["schemas"]["NoteTitle"];
             body: components["schemas"]["NoteBody"];
+            document?: components["schemas"]["NoteDocument"];
             revision: number;
             state: components["schemas"]["NoteState"];
             /** Format: date-time */
@@ -674,6 +753,8 @@ export interface components {
             code: components["schemas"]["NoteCode"];
             title: components["schemas"]["NoteTitle"];
             body: components["schemas"]["NoteBody"];
+            /** @description Absent for plain text and truncated feed excerpts. */
+            document?: components["schemas"]["NoteDocument"];
             /** Format: date-time */
             publishedAt: string;
         };
@@ -1170,6 +1251,72 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    uploadNoteImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+                "image/gif": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Same-origin image source, initially visible only to the owner */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteImage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Image exceeds 8 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    readNoteImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No-store inline image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/gif": string;
+                    "image/webp": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     listWorkspaceNotes: {
         parameters: {
             query?: never;
@@ -1200,7 +1347,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoteText"];
+                "application/json": components["schemas"]["CreateNoteRequest"];
             };
         };
         responses: {

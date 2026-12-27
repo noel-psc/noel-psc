@@ -48,7 +48,8 @@ async function requestJSON<T>(
   } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
-  if (options.body !== undefined) {
+  const { body } = options;
+  if (body !== undefined && !(body instanceof Blob)) {
     headers["Content-Type"] = "application/json";
   }
   if (options.manageToken) {
@@ -61,7 +62,7 @@ async function requestJSON<T>(
   const resp = await fetch(url, {
     method: options.method ?? "GET",
     headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    body: body instanceof Blob ? body : JSON.stringify(body),
   });
 
   if (!resp.ok) {
@@ -109,7 +110,10 @@ export const workspaceApi = {
 };
 
 export type NoteState = components["schemas"]["NoteState"];
-export type NoteText = components["schemas"]["NoteText"];
+export type NoteDocument = components["schemas"]["NoteDocument"];
+export type NoteNode = components["schemas"]["NoteNode"];
+export type NoteMark = components["schemas"]["NoteMark"];
+export type NoteImage = components["schemas"]["NoteImage"];
 export type NoteDraft = components["schemas"]["NoteDraft"];
 export type WorkspaceNote = components["schemas"]["WorkspaceNote"];
 export type NoteFeed = components["schemas"]["NoteFeed"];
@@ -123,7 +127,8 @@ export const notesApi = {
   published: (code: string) => requestJSON<PublishedNote>(`/api/v1/notes/${encodeURIComponent(code)}`),
   list: () => requestJSON<WorkspaceNote[]>(drafts),
   draft: (code: string) => requestJSON<NoteDraft>(draftPath(code)),
-  create: (body: NoteText) => requestJSON<NoteDraft>(drafts, { method: "POST", body }),
+  uploadImage: (file: File) => requestJSON<NoteImage>("/api/v1/workspace/note-images", { method: "POST", body: file }),
+  create: (body: components["schemas"]["CreateNoteRequest"]) => requestJSON<NoteDraft>(drafts, { method: "POST", body }),
   save: (code: string, body: components["schemas"]["SaveNoteRequest"]) =>
     requestJSON<NoteDraft>(draftPath(code), { method: "PUT", body }),
   publish: (code: string, revision: number) => requestJSON<NoteDraft>(`${draftPath(code)}/publish`, {

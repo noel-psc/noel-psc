@@ -9,15 +9,30 @@ import (
 	"context"
 )
 
+const clearNoteImageRefs = `-- name: ClearNoteImageRefs :exec
+DELETE FROM note_image_refs WHERE code = ? AND published = ?
+`
+
+type ClearNoteImageRefsParams struct {
+	Code      string
+	Published int64
+}
+
+func (q *Queries) ClearNoteImageRefs(ctx context.Context, arg ClearNoteImageRefsParams) error {
+	_, err := q.db.ExecContext(ctx, clearNoteImageRefs, arg.Code, arg.Published)
+	return err
+}
+
 const createNote = `-- name: CreateNote :one
-INSERT INTO notes(code, title, body, updated_at) VALUES (?, ?, ?, ?)
-RETURNING code, title, body, revision, updated_at, published_at, published_revision
+INSERT INTO notes(code, title, body, document, updated_at) VALUES (?, ?, ?, ?, ?)
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision
 `
 
 type CreateNoteParams struct {
 	Code      string
 	Title     string
 	Body      string
+	Document  string
 	UpdatedAt int64
 }
 
@@ -25,6 +40,7 @@ type CreateNoteRow struct {
 	Code              string
 	Title             string
 	Body              string
+	Document          string
 	Revision          int64
 	UpdatedAt         int64
 	PublishedAt       int64
@@ -36,6 +52,7 @@ func (q *Queries) CreateNote(ctx context.Context, arg CreateNoteParams) (CreateN
 		arg.Code,
 		arg.Title,
 		arg.Body,
+		arg.Document,
 		arg.UpdatedAt,
 	)
 	var i CreateNoteRow
@@ -43,12 +60,28 @@ func (q *Queries) CreateNote(ctx context.Context, arg CreateNoteParams) (CreateN
 		&i.Code,
 		&i.Title,
 		&i.Body,
+		&i.Document,
 		&i.Revision,
 		&i.UpdatedAt,
 		&i.PublishedAt,
 		&i.PublishedRevision,
 	)
 	return i, err
+}
+
+const createNoteImage = `-- name: CreateNoteImage :exec
+INSERT INTO note_images(id, mime, data, touched_at) VALUES (?, ?, ?, unixepoch())
+`
+
+type CreateNoteImageParams struct {
+	ID   string
+	Mime string
+	Data []byte
+}
+
+func (q *Queries) CreateNoteImage(ctx context.Context, arg CreateNoteImageParams) error {
+	_, err := q.db.ExecContext(ctx, createNoteImage, arg.ID, arg.Mime, arg.Data)
+	return err
 }
 
 const deleteNoteDraft = `-- name: DeleteNoteDraft :execrows
@@ -68,16 +101,31 @@ func (q *Queries) DeleteNoteDraft(ctx context.Context, arg DeleteNoteDraftParams
 	return result.RowsAffected()
 }
 
+const deleteUnusedNoteImages = `-- name: DeleteUnusedNoteImages :execrows
+DELETE FROM note_images WHERE touched_at < unixepoch() - 86400
+  AND NOT EXISTS (SELECT 1 FROM note_image_refs r WHERE r.image_id = note_images.id)
+`
+
+func (q *Queries) DeleteUnusedNoteImages(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnusedNoteImages)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getLatestNote = `-- name: GetLatestNote :one
-SELECT code, published_title, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at
+SELECT code, published_title, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
+       CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1
 `
 
 type GetLatestNoteRow struct {
-	Code           string
-	PublishedTitle string
-	Excerpt        string
-	PublishedAt    int64
+	Code              string
+	PublishedTitle    string
+	Excerpt           string
+	PublishedAt       int64
+	PublishedDocument string
 }
 
 func (q *Queries) GetLatestNote(ctx context.Context) (GetLatestNoteRow, error) {
@@ -88,18 +136,20 @@ func (q *Queries) GetLatestNote(ctx context.Context) (GetLatestNoteRow, error) {
 		&i.PublishedTitle,
 		&i.Excerpt,
 		&i.PublishedAt,
+		&i.PublishedDocument,
 	)
 	return i, err
 }
 
 const getNoteDraft = `-- name: GetNoteDraft :one
-SELECT code, title, body, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?
+SELECT code, title, body, document, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?
 `
 
 type GetNoteDraftRow struct {
 	Code              string
 	Title             string
 	Body              string
+	Document          string
 	Revision          int64
 	UpdatedAt         int64
 	PublishedAt       int64
@@ -113,6 +163,7 @@ func (q *Queries) GetNoteDraft(ctx context.Context, code string) (GetNoteDraftRo
 		&i.Code,
 		&i.Title,
 		&i.Body,
+		&i.Document,
 		&i.Revision,
 		&i.UpdatedAt,
 		&i.PublishedAt,
@@ -121,15 +172,40 @@ func (q *Queries) GetNoteDraft(ctx context.Context, code string) (GetNoteDraftRo
 	return i, err
 }
 
+const getNoteImage = `-- name: GetNoteImage :one
+SELECT mime, data FROM note_images i WHERE i.id = ?1
+AND (?2 = 1 OR EXISTS (
+    SELECT 1 FROM note_image_refs r WHERE r.image_id = i.id AND r.published = 1
+))
+`
+
+type GetNoteImageParams struct {
+	ID    string
+	Owner interface{}
+}
+
+type GetNoteImageRow struct {
+	Mime string
+	Data []byte
+}
+
+func (q *Queries) GetNoteImage(ctx context.Context, arg GetNoteImageParams) (GetNoteImageRow, error) {
+	row := q.db.QueryRowContext(ctx, getNoteImage, arg.ID, arg.Owner)
+	var i GetNoteImageRow
+	err := row.Scan(&i.Mime, &i.Data)
+	return i, err
+}
+
 const getPublishedNote = `-- name: GetPublishedNote :one
-SELECT code, published_title, published_body, published_at FROM notes WHERE code = ? AND published_at > 0
+SELECT code, published_title, published_body, published_document, published_at FROM notes WHERE code = ? AND published_at > 0
 `
 
 type GetPublishedNoteRow struct {
-	Code           string
-	PublishedTitle string
-	PublishedBody  string
-	PublishedAt    int64
+	Code              string
+	PublishedTitle    string
+	PublishedBody     string
+	PublishedDocument string
+	PublishedAt       int64
 }
 
 func (q *Queries) GetPublishedNote(ctx context.Context, code string) (GetPublishedNoteRow, error) {
@@ -139,6 +215,7 @@ func (q *Queries) GetPublishedNote(ctx context.Context, code string) (GetPublish
 		&i.Code,
 		&i.PublishedTitle,
 		&i.PublishedBody,
+		&i.PublishedDocument,
 		&i.PublishedAt,
 	)
 	return i, err
@@ -231,11 +308,11 @@ func (q *Queries) ListWorkspaceNotes(ctx context.Context) ([]ListWorkspaceNotesR
 }
 
 const publishNote = `-- name: PublishNote :one
-UPDATE notes SET published_title = title, published_body = body,
+UPDATE notes SET published_title = title, published_body = body, published_document = document,
     published_at = CASE WHEN published_at = 0 THEN ?1 ELSE published_at END,
     updated_at = ?1, published_revision = revision + 1, revision = revision + 1
 WHERE code = ?2 AND revision = ?3 AND published_revision < revision AND body <> ''
-RETURNING code, title, body, revision, updated_at, published_at, published_revision
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision
 `
 
 type PublishNoteParams struct {
@@ -248,6 +325,7 @@ type PublishNoteRow struct {
 	Code              string
 	Title             string
 	Body              string
+	Document          string
 	Revision          int64
 	UpdatedAt         int64
 	PublishedAt       int64
@@ -261,6 +339,7 @@ func (q *Queries) PublishNote(ctx context.Context, arg PublishNoteParams) (Publi
 		&i.Code,
 		&i.Title,
 		&i.Body,
+		&i.Document,
 		&i.Revision,
 		&i.UpdatedAt,
 		&i.PublishedAt,
@@ -269,15 +348,45 @@ func (q *Queries) PublishNote(ctx context.Context, arg PublishNoteParams) (Publi
 	return i, err
 }
 
+const publishNoteImages = `-- name: PublishNoteImages :exec
+INSERT INTO note_image_refs(code, published, image_id)
+SELECT draft.code, 1, draft.image_id FROM note_image_refs draft
+WHERE draft.code = ?1 AND draft.published = 0
+`
+
+func (q *Queries) PublishNoteImages(ctx context.Context, code string) error {
+	_, err := q.db.ExecContext(ctx, publishNoteImages, code)
+	return err
+}
+
+const referenceNoteImage = `-- name: ReferenceNoteImage :execrows
+INSERT INTO note_image_refs(code, published, image_id)
+SELECT ?1, 0, id FROM note_images WHERE id = ?2
+`
+
+type ReferenceNoteImageParams struct {
+	Code    string
+	ImageID string
+}
+
+func (q *Queries) ReferenceNoteImage(ctx context.Context, arg ReferenceNoteImageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, referenceNoteImage, arg.Code, arg.ImageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const saveNote = `-- name: SaveNote :one
-UPDATE notes SET title = ?, body = ?, updated_at = ?, revision = revision + 1
+UPDATE notes SET title = ?, body = ?, document = ?, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ?
-RETURNING code, title, body, revision, updated_at, published_at, published_revision
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision
 `
 
 type SaveNoteParams struct {
 	Title     string
 	Body      string
+	Document  string
 	UpdatedAt int64
 	Code      string
 	Revision  int64
@@ -287,6 +396,7 @@ type SaveNoteRow struct {
 	Code              string
 	Title             string
 	Body              string
+	Document          string
 	Revision          int64
 	UpdatedAt         int64
 	PublishedAt       int64
@@ -297,6 +407,7 @@ func (q *Queries) SaveNote(ctx context.Context, arg SaveNoteParams) (SaveNoteRow
 	row := q.db.QueryRowContext(ctx, saveNote,
 		arg.Title,
 		arg.Body,
+		arg.Document,
 		arg.UpdatedAt,
 		arg.Code,
 		arg.Revision,
@@ -306,6 +417,7 @@ func (q *Queries) SaveNote(ctx context.Context, arg SaveNoteParams) (SaveNoteRow
 		&i.Code,
 		&i.Title,
 		&i.Body,
+		&i.Document,
 		&i.Revision,
 		&i.UpdatedAt,
 		&i.PublishedAt,
@@ -315,10 +427,10 @@ func (q *Queries) SaveNote(ctx context.Context, arg SaveNoteParams) (SaveNoteRow
 }
 
 const withdrawNote = `-- name: WithdrawNote :one
-UPDATE notes SET published_title = '', published_body = '', published_at = 0,
+UPDATE notes SET published_title = '', published_body = '', published_document = '', published_at = 0,
     published_revision = 0, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ? AND published_at > 0
-RETURNING code, title, body, revision, updated_at, published_at, published_revision
+RETURNING code, title, body, document, revision, updated_at, published_at, published_revision
 `
 
 type WithdrawNoteParams struct {
@@ -331,6 +443,7 @@ type WithdrawNoteRow struct {
 	Code              string
 	Title             string
 	Body              string
+	Document          string
 	Revision          int64
 	UpdatedAt         int64
 	PublishedAt       int64
@@ -344,6 +457,7 @@ func (q *Queries) WithdrawNote(ctx context.Context, arg WithdrawNoteParams) (Wit
 		&i.Code,
 		&i.Title,
 		&i.Body,
+		&i.Document,
 		&i.Revision,
 		&i.UpdatedAt,
 		&i.PublishedAt,

@@ -66,7 +66,7 @@ function ReadingPage({ code }: { code?: string }) {
         </section>
       ) : (
         <>
-          <NoteArticle title={note.title} body={note.body} publishedAt={note.publishedAt}
+          <NoteArticle title={note.title} body={note.body} document={note.document} publishedAt={note.publishedAt}
             permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
           {content.earlier.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
             <h2 id="earlier-notes">更早的小记</h2>

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
 	"log/slog"
@@ -25,20 +26,22 @@ const (
 )
 
 type draftResponse struct {
-	Code        string    `json:"code"`
-	Title       string    `json:"title"`
-	Body        string    `json:"body"`
-	Revision    int64     `json:"revision"`
-	State       string    `json:"state"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Code        string          `json:"code"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	Revision    int64           `json:"revision"`
+	State       string          `json:"state"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+	PublishedAt time.Time       `json:"publishedAt"`
+	Document    *jsontext.Value `json:"document"`
 }
 
 type publicResponse struct {
-	Code        string    `json:"code"`
-	Title       string    `json:"title"`
-	Body        string    `json:"body"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Code        string          `json:"code"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	PublishedAt time.Time       `json:"publishedAt"`
+	Document    *jsontext.Value `json:"document"`
 }
 
 type feedResponse struct {
@@ -196,7 +199,7 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 		w.request("POST", path+"/"+op, map[string]int{"revision": 2}, desktop, 409)
 	}
 	w.request("DELETE", path, map[string]int{"revision": 3}, desktop, 409)
-	original := publicResponse{d.Code, d.Title, d.Body, published.PublishedAt}
+	original := publicResponse{d.Code, d.Title, d.Body, published.PublishedAt, nil}
 	for _, headers := range []map[string]string{nil, phone} {
 		got := noteRequest[publicResponse](w, "GET", public, nil, headers, 200)
 		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, headers, 200)
@@ -206,7 +209,7 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 	}
 	updated := changePublication(w, desktop, revised, "publish")
 	got := noteRequest[publicResponse](w, "GET", public, nil, nil, 200)
-	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{d.Code, "三片树叶", "仅限草稿的第二版", published.PublishedAt}) {
+	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{d.Code, "三片树叶", "仅限草稿的第二版", published.PublishedAt, nil}) {
 		t.Fatal("updating a publication lost its URL, date or text")
 	}
 	pending := updateDraft(w, phone, updated, "四片树叶", "在撤回时仍要保留的第三版")
@@ -414,6 +417,182 @@ func TestNotesOrderAcrossRevisionsAndRepublication(t *testing.T) {
 	if !again.PublishedAt.After(latest.PublishedAt) || feed.Latest == nil || feed.Latest.Code != old.Code || feed.Latest.PublishedAt != again.PublishedAt || len(feed.Earlier) != 2 || feed.Earlier[0].Label != latest.Title || feed.Earlier[1].Code != middle.Code {
 		t.Fatal("publishing after withdrawal should reuse the URL with a new date")
 	}
+}
+
+func expectDocument(t *testing.T, got *jsontext.Value, want jsontext.Value) {
+	t.Helper()
+	want = want.Clone()
+	if got == nil || got.Canonicalize() != nil || want.Canonicalize() != nil || !bytes.Equal(*got, want) {
+		t.Fatalf("lost or changed document: got %s, want %s", got, want)
+	}
+}
+
+func TestNotesDocumentPublication(t *testing.T) {
+	w := workspaceServer(t)
+	owner := w.unlock()
+	doc := jsontext.Value(`{"type":"doc","content":[
+		{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"纸船"}]},
+		{"type":"paragraph"},
+		{"type":"paragraph","content":[
+			{"type":"text","text":"沿着","marks":[{"type":"bold"},{"type":"italic"},{"type":"underline"},{"type":"highlight"}]},
+			{"type":"text","text":"小河","marks":[{"type":"link","attrs":{"href":"https://example.test/river","target":"_blank","rel":"noopener noreferrer nofollow","class":null,"title":null}}]},
+			{"type":"hardBreak"},{"type":"text","text":"漂流","marks":[{"type":"strike"}]},{"type":"inlineMath","attrs":{"latex":"x^2"}}
+		]},
+		{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"晚风","marks":[{"type":"code"}]}]}]},
+		{"type":"horizontalRule"},
+		{"type":"orderedList","attrs":{"start":2,"type":null},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"起航"}]}]}]},
+		{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"靠岸"}]}]}]},
+		{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","attrs":{"colspan":1,"rowspan":1,"colwidth":null,"align":null},"content":[{"type":"paragraph","content":[{"type":"text","text":"港口"}]}]},{"type":"tableCell","attrs":{"colspan":1,"rowspan":1,"colwidth":null,"align":"center"},"content":[{"type":"paragraph","content":[{"type":"text","text":"码头"}]}]}]}]},
+		{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"a\nb"}]},
+		{"type":"blockMath","attrs":{"latex":"y=2"}}
+	]}`)
+	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]any{"title": "", "document": doc}, owner, 201)
+	expectDocument(t, d.Document, doc)
+	if d.Body != "纸船\n\n\n\n沿着小河\n漂流x^2\n\n晚风\n\n起航\n\n靠岸\n\n港口\n\n码头\n\na\nb\n\ny=2" {
+		t.Fatalf("lost block boundaries or inline content: %q", d.Body)
+	}
+	if list := noteRequest[[]noteListing](w, "GET", draftsPath, nil, owner, 200); len(list) != 1 || list[0].Label != "纸船" {
+		t.Fatal("untitled document lost its opening line")
+	}
+	d = changePublication(w, owner, d, "publish")
+	long := strings.Repeat("潮", 361)
+	second := jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"` + long + `"}]}]}`)
+	d = noteRequest[draftResponse](w, "PUT", draftsPath+"/"+d.Code, map[string]any{"revision": d.Revision, "title": "", "document": second}, owner, 200)
+	short := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
+	if short.Latest == nil || short.Truncated {
+		t.Fatal("short publication unexpectedly missing or truncated")
+	}
+	expectDocument(t, short.Latest.Document, doc)
+	expectDocument(t, noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, owner, 200).Document, doc)
+	expectDocument(t, noteRequest[draftResponse](w, "GET", draftsPath+"/"+d.Code, nil, owner, 200).Document, second)
+	changePublication(w, owner, d, "publish")
+	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
+	if feed.Latest == nil || !feed.Truncated || feed.Latest.Body != strings.Repeat("潮", 360) || feed.Latest.Document != nil {
+		t.Fatal("long document should yield only a plain-text excerpt in the feed")
+	}
+	expectDocument(t, noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, nil, 200).Document, second)
+}
+
+func TestNotesDocumentValidation(t *testing.T) {
+	w := workspaceServer(t)
+	owner := w.unlock()
+	formula := jsontext.Value(`{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"s=vt"}}]}`)
+	for _, body := range []map[string]any{
+		{"title": "", "body": "另一个正文", "document": formula},
+		{"title": "", "body": nil, "document": formula},
+		{"title": "", "body": "正文", "document": nil},
+		{"title": "题", "document": nil},
+		{"title": "题", "document": map[string]any{"type": "doc", "content": []any{}}},
+		{"title": "题", "document": map[string]any{"type": "doc", "content": nil}},
+	} {
+		w.request("POST", draftsPath, body, owner, 400)
+	}
+	empty := jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"hardBreak"}]},{"type":"horizontalRule"},{"type":"paragraph"}]}`)
+	w.request("POST", draftsPath, map[string]any{"title": "", "document": empty}, owner, 400)
+	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]any{"title": "只有标题", "document": empty}, owner, 201)
+	path := draftsPath + "/" + d.Code
+	w.request("POST", path+"/publish", map[string]int{"revision": 1}, owner, 400)
+	deep := strings.Repeat(`{"type":"blockquote","content":[`, 40) + `{"type":"paragraph"}` + strings.Repeat(`]}`, 40)
+	for _, block := range []string{
+		`null`, `{"type":"doc"}`, `{"type":"script"}`, `{"type":"text","text":"脱离段落"}`,
+		`{"type":"paragraph","attrs":null}`, `{"type":"paragraph","content":null}`, `{"type":"paragraph","text":null}`,
+		`{"type":"paragraph","unknown":null}`, `{"type":"paragraph","marks":[]}`, `{"type":"paragraph","attrs":{"onclick":"x"}}`,
+		`{"type":"heading","attrs":{"level":1}}`, `{"type":"heading","attrs":{"level":2,"style":"color:red"}}`,
+		`{"type":"paragraph","content":[{"type":"paragraph"}]}`, `{"type":"paragraph","content":[{"type":"text","text":""}]}`,
+		`{"type":"paragraph","content":[{"type":"text","text":"\u0000"}]}`, `{"type":"paragraph","content":[{"type":"text","text":"` + strings.Repeat("风", 50001) + `"}]}`,
+		`{"type":"blockquote"}`, `{"type":"orderedList","attrs":{"start":1.5},"content":[{"type":"listItem","content":[{"type":"paragraph"}]}]}`,
+		`{"type":"bulletList","content":[{"type":"paragraph"}]}`, `{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":null},"content":[{"type":"paragraph"}]}]}`,
+		`{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colwidth":[400]},"content":[{"type":"paragraph"}]}]}]}`,
+		`{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"rowspan":2},"content":[{"type":"paragraph"}]}]}]}`,
+		`{"type":"codeBlock","attrs":{"language":"html class=bad"}}`, `{"type":"codeBlock","content":[{"type":"hardBreak"}]}`,
+		`{"type":"blockMath","attrs":{"latex":" "}}`, `{"type":"image","attrs":{"src":"https://example.test/photo.jpg"}}`,
+		`{"type":"image","attrs":{"src":"data:image/png;base64,AAAA"}}`, deep,
+	} {
+		doc := jsontext.Value(`{"type":"doc","content":[` + block + `]}`)
+		w.request("PUT", path, map[string]any{"revision": 1, "title": "题", "document": doc}, owner, 400)
+	}
+	for _, marks := range []string{
+		`null`, `[null]`, `[{"type":"unknown"}]`, `[{"type":"bold","attrs":null}]`, `[{"type":"bold"},{"type":"bold"}]`,
+		`[{"type":"highlight","attrs":{"color":"red"}}]`, `[{"type":"code"},{"type":"italic"}]`,
+		`[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]`, `[{"type":"link","attrs":{"href":"//example.test"}}]`,
+		`[{"type":"link","attrs":{"href":"https://example.test","target":"frame"}}]`, `[{"type":"link","attrs":{"href":"https://example.test","class":"overlay"}}]`,
+		`[{"type":"link","attrs":{"href":"https://example.test","rel":"opener"}}]`, `[{"type":"link","attrs":{"href":"mailto:demo@example.test","onload":null}}]`,
+	} {
+		doc := jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"文字","marks":` + marks + `}]}]}`)
+		w.request("PUT", path, map[string]any{"revision": 1, "title": "题", "document": doc}, owner, 400)
+	}
+	d = noteRequest[draftResponse](w, "PUT", path, map[string]any{"revision": 1, "title": "", "document": formula}, owner, 200)
+	if d.Body != "s=vt" {
+		t.Fatal("formula alone must provide a publishable body")
+	}
+	changePublication(w, owner, d, "publish")
+}
+
+func TestNotesNestedListsAndMergedTable(t *testing.T) {
+	w := workspaceServer(t)
+	owner := w.unlock()
+	doc := jsontext.Value(`{"type":"doc","content":[
+		{"type":"heading","attrs":{"level":3},"content":[{"type":"text","text":"工作安排"}]},
+		{"type":"bulletList","content":[{"type":"listItem","content":[
+			{"type":"paragraph","content":[{"type":"text","text":"联系","marks":[{"type":"link","attrs":{"href":"mailto:demo@example.test","title":"收件人"}}]}]},
+			{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":true},"content":[
+				{"type":"paragraph","content":[{"type":"text","text":"发信"}]},
+				{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"收信"}]}]}]}
+			]}]}
+		]}]},
+		{"type":"table","content":[
+			{"type":"tableRow","content":[
+				{"type":"tableHeader","attrs":{"rowspan":2,"align":"left"},"content":[{"type":"paragraph"}]},
+				{"type":"tableCell","attrs":{"colspan":2,"align":"right"},"content":[{"type":"paragraph"}]}
+			]},
+			{"type":"tableRow","content":[{"type":"tableCell","content":[{"type":"paragraph"}]},{"type":"tableCell","content":[{"type":"paragraph"}]}]}
+		]}
+	]}`)
+	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]any{"title": "", "document": doc}, owner, 201)
+	changePublication(w, owner, d, "publish")
+	p := noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, nil, 200)
+	if !strings.HasPrefix(p.Body, "工作安排\n\n联系\n\n发信\n\n收信") {
+		t.Fatalf("lost nested text: %q", p.Body)
+	}
+	expectDocument(t, p.Document, doc)
+}
+
+func TestNotesMigrateVersionFive(t *testing.T) {
+	database, provider := migrationDatabase(t, 5)
+	const code = "oldnote12345"
+	const privateText = "**尚未公开**\r\n\r\n# 这是原文\n保留换行"
+	const publicText = "[链接](https://example.test)\n\n<em>旧稿</em>"
+	if _, err := database.Exec(`INSERT INTO notes(code,title,body,revision,updated_at,published_title,published_body,published_at,published_revision)
+		VALUES(?, '旧草稿', ?, 9, 2000, '旧公开稿', ?, 1000, 6)`, code, privateText, publicText); err != nil {
+		t.Fatal(err)
+	}
+	w := migrateWorkspace(t, database, provider)
+	owner := w.unlock()
+	path, public := draftsPath+"/"+code, notesPath+"/"+code
+	d := noteRequest[draftResponse](w, "GET", path, nil, owner, 200)
+	if d.Body != privateText || d.Document != nil || d.Title != "旧草稿" || d.State != "revised" || d.Revision != 9 || d.PublishedAt.UnixMilli() != 1000 {
+		t.Fatal("migration changed the legacy draft or revision")
+	}
+	for _, url := range []string{path, public, notesPath} {
+		if _, raw := w.request("GET", url, nil, owner, 200); bytes.Contains(raw, []byte(`"document"`)) {
+			t.Fatal("legacy text unexpectedly acquired a document field")
+		}
+	}
+	doc := jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"第一行"},{"type":"hardBreak"},{"type":"text","text":"第二行"}]},{"type":"paragraph","content":[{"type":"text","text":"另起一段"}]}]}`)
+	w.request("PUT", path, map[string]any{"revision": 6, "title": "", "document": doc}, owner, 409)
+	d = noteRequest[draftResponse](w, "PUT", path, map[string]any{"revision": 9, "title": "", "document": doc}, owner, 200)
+	if d.Revision != 10 || d.Body != "第一行\n第二行\n\n另起一段" {
+		t.Fatalf("lost revision or paragraph boundaries after the first edit: %q", d.Body)
+	}
+	if p := noteRequest[publicResponse](w, "GET", public, nil, nil, 200); p.Body != publicText || p.Title != "旧公开稿" || p.Document != nil {
+		t.Fatal("editing a migrated draft changed its original publication")
+	}
+	changePublication(w, owner, d, "publish")
+	p := noteRequest[publicResponse](w, "GET", public, nil, nil, 200)
+	if p.PublishedAt.UnixMilli() != 1000 || p.Body != d.Body {
+		t.Fatal("editing lost the original publication date or the new text")
+	}
+	expectDocument(t, p.Document, doc)
 }
 
 func TestNotesMigrationAndProjectCleanup(t *testing.T) {

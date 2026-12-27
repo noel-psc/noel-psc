@@ -90,6 +90,21 @@ type Note struct {
 	PublishedBody     string
 	PublishedAt       int64
 	PublishedRevision int64
+	Document          string
+	PublishedDocument string
+}
+
+type NoteImage struct {
+	ID        string
+	Mime      string
+	Data      []byte
+	TouchedAt int64
+}
+
+type NoteImageRef struct {
+	Code      string
+	Published int64
+	ImageID   string
 }
 
 type ProjectCatalog struct {

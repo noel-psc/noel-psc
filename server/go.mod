@@ -2,6 +2,8 @@ module github.com/noel-psc/noel-psc/server
 
 go 1.27
 
+require golang.org/x/image v0.48.0
+
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect

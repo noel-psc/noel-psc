@@ -3,6 +3,7 @@ package notes
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"errors"
 	"net/http"
 	"time"
@@ -11,10 +12,11 @@ import (
 )
 
 type publication struct {
-	Code        string    `json:"code"`
-	Title       string    `json:"title"`
-	Body        string    `json:"body"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Code        string         `json:"code"`
+	Title       string         `json:"title"`
+	Body        string         `json:"body"`
+	Document    jsontext.Value `json:"document,omitempty"`
+	PublishedAt time.Time      `json:"publishedAt"`
 }
 
 type earlierNote struct {
@@ -37,7 +39,7 @@ func (h *Handler) published(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, publication{
 		Code: row.Code, Title: row.PublishedTitle, Body: row.PublishedBody,
-		PublishedAt: time.UnixMilli(row.PublishedAt).UTC(),
+		Document: jsontext.Value(row.PublishedDocument), PublishedAt: time.UnixMilli(row.PublishedAt).UTC(),
 	})
 }
 
@@ -74,7 +76,10 @@ func (h *Handler) readFeed(ctx context.Context) (feed, error) {
 	}
 	body, truncated := excerpt(latest.Excerpt)
 	items := feed{
-		Latest:    &publication{Code: latest.Code, Title: latest.PublishedTitle, Body: body, PublishedAt: time.UnixMilli(latest.PublishedAt).UTC()},
+		Latest: &publication{
+			Code: latest.Code, Title: latest.PublishedTitle, Body: body,
+			Document: jsontext.Value(latest.PublishedDocument), PublishedAt: time.UnixMilli(latest.PublishedAt).UTC(),
+		},
 		Truncated: truncated, Earlier: make([]earlierNote, len(rows)),
 	}
 	for i, row := range rows {
