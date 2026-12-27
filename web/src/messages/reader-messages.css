@@ -184,6 +184,10 @@
   font-family: var(--reader-serif);
   font-size: 1.0625rem;
   line-height: 1.85;
+  line-break: strict;
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+  hanging-punctuation: first last;
   white-space: pre-wrap;
 }
 

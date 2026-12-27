@@ -33,8 +33,12 @@ test.describe("noel-psc end-to-end", () => {
     const initialTheme = await page.evaluate(() =>
       document.documentElement.getAttribute("data-theme"),
     );
-    const toggleBtn = page.getByRole("button", { name: /切换为/ });
-    await toggleBtn.click();
+    const appearanceBtn = page.getByRole("button", { name: "外观", exact: true });
+    await appearanceBtn.click();
+    const targetMode = initialTheme === "dark" ? "白昼" : "夜幕";
+    await page.getByRole("dialog", { name: "外观设置" }).getByRole("button", { name: targetMode, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(appearanceBtn).toBeFocused();
 
     const toggledTheme = await page.evaluate(() =>
       document.documentElement.getAttribute("data-theme"),
@@ -46,6 +50,58 @@ test.describe("noel-psc end-to-end", () => {
       document.documentElement.getAttribute("data-theme"),
     );
     expect(persistedTheme).toBe(toggledTheme);
+  });
+
+  test("visitor appearance popover supports presets, custom OKLCH accent, persistence, reset, and inclusive modes", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const appearanceBtn = page.getByRole("button", { name: "外观", exact: true });
+    await appearanceBtn.click();
+    const dialog = page.getByRole("dialog", { name: "外观设置" });
+    await expect(dialog).toBeVisible();
+
+    // Popover must fit cleanly inside 390px mobile viewport without horizontal overflow.
+    const box = await dialog.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    // Switch light/dark mode to dark and verify preset cobalt persists across routes.
+    await dialog.getByRole("button", { name: "夜幕", exact: true }).click();
+    await dialog.getByRole("button", { name: "清泉钴蓝" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "cobalt");
+    const cobaltBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(appearanceBtn).toBeFocused();
+
+    await page.goto("/tools");
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(cobaltBg);
+    await page.goto("/workspace");
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(cobaltBg);
+
+    // Switch to custom hue via slider and verify persistence across full reload.
+    await appearanceBtn.click();
+    await dialog.getByLabel("主色色相").fill("210");
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "custom");
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "custom");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    const customHue = await page.evaluate(() => document.documentElement.style.getPropertyValue("--custom-h"));
+    expect(customHue).toBe("210");
+
+    // Reset restores default paper palette while keeping current dark mode.
+    await appearanceBtn.click();
+    await dialog.getByRole("button", { name: "恢复默认" }).click();
+    await expect(page.locator("html")).not.toHaveAttribute("data-palette");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.keyboard.press("Escape");
+
+    // Emulate prefers-contrast: more and prefers-reduced-motion: reduce.
+    await page.emulateMedia({ contrast: "more", reducedMotion: "reduce" });
+    await page.goto("/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
   });
 
   test("team draw live multiplayer sync between creator and teammate without refresh", async ({

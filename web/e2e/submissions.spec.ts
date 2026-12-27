@@ -30,7 +30,10 @@ test("submissions: anonymous quote one-click publish and titled Markdown article
 
     await reader.getByLabel("正文").fill(quoteBody);
     await reader.getByLabel(/回信邮箱/).fill(quoteEmail);
-    await reader.getByRole("button", { name: /切换为/ }).click();
+    await reader.getByRole("button", { name: "外观", exact: true }).click();
+    const modeLabel = await reader.locator("html").getAttribute("data-theme") === "dark" ? "白昼" : "夜幕";
+    await reader.getByRole("dialog", { name: "外观设置" }).getByRole("button", { name: modeLabel, exact: true }).click();
+    await reader.keyboard.press("Escape");
     await expect(reader.getByLabel("正文")).toHaveValue(quoteBody);
     await expect(reader.getByLabel(/回信邮箱/)).toHaveValue(quoteEmail);
 

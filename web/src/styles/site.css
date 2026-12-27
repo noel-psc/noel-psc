@@ -16,7 +16,7 @@ html { scroll-padding-block: 1.5rem max(4rem, env(safe-area-inset-bottom)); }
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms, color 150ms;
+  transition: background-color var(--motion-effects), color var(--motion-effects);
 }
 
 .workspace-filters button {
@@ -44,7 +44,7 @@ html { scroll-padding-block: 1.5rem max(4rem, env(safe-area-inset-bottom)); }
 }
 
 .workspace-primary:not(:disabled):hover {
-  background: color-mix(in oklab, var(--primary) 86%, var(--ink));
+  background: color-mix(in oklch, var(--primary) 86%, var(--ink));
 }
 
 .site-control:disabled,
@@ -54,7 +54,7 @@ html { scroll-padding-block: 1.5rem max(4rem, env(safe-area-inset-bottom)); }
 }
 
 .workspace-error {
-  color: color-mix(in oklab, var(--danger) 75%, var(--ink));
+  color: color-mix(in oklch, var(--danger) 75%, var(--ink));
   font-size: 0.875rem;
 }
 
@@ -132,6 +132,7 @@ html { scroll-padding-block: 1.5rem max(4rem, env(safe-area-inset-bottom)); }
 .workspace-columns {
   color: var(--ink-muted);
   font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .workspace-heading {

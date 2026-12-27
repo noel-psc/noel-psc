@@ -1,15 +1,16 @@
 import { Suspense, useLayoutEffect, useState } from "react";
 import { Outlet, useLocation, useNavigationType } from "react-router";
-import { LockKeyhole, Moon, Sun } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import { Modal } from "./Modal";
 import { JournalHeader } from "./JournalHeader";
+import { ThemePopover } from "./ThemePopover";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { ApiError } from "../lib/api";
 import { useTheme } from "../lib/theme";
 import "../styles/site.css";
 
 export function AppShell() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, setTheme, palette, setPalette, resetPalette } = useTheme();
   const { pathname, state, key } = useLocation();
   const pageKey = pathname.startsWith("/workspace/notes/") ? state?.draftKey ?? key : pathname;
   const navigation = useNavigationType();
@@ -21,7 +22,6 @@ export function AppShell() {
   const [confirmLock, setConfirmLock] = useState(false);
   const [locking, setLocking] = useState(false);
   const [lockError, setLockError] = useState("");
-  const isDark = theme === "dark";
   const section = pathname.split("/")[1].toLowerCase();
   const reading = !section || section === "notes" || section === "submit";
   const active = reading ? "/" : `/${section}`;
@@ -45,7 +45,6 @@ export function AppShell() {
 
   if (lockError && status?.unlocked === false) setLockError("");
   if (confirmLock && !dirty) setConfirmLock(false);
-  const toggleLabel = isDark ? "切换为白昼主题" : "切换为夜幕主题";
   const content = (
     <Suspense key={pageKey} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
       <Outlet context={{ setDirty, lockPending: confirmLock || locking }} />
@@ -67,15 +66,13 @@ export function AppShell() {
             <LockKeyhole size={18} aria-hidden />
           </button>
         )}
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={toggleLabel}
-          title={toggleLabel}
-          className="site-control"
-        >
-          {isDark ? <Sun size={19} aria-hidden /> : <Moon size={19} aria-hidden />}
-        </button>
+        <ThemePopover
+          theme={theme}
+          setTheme={setTheme}
+          palette={palette}
+          setPalette={setPalette}
+          resetPalette={resetPalette}
+        />
       </JournalHeader>
       {lockError && (
         <div className="journal-main">

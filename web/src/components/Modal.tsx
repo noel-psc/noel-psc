@@ -14,9 +14,13 @@ export function Modal({ title, children, busy, wide, onClose }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useLayoutEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const element = dialog.current!;
     element.showModal();
-    return () => element.close();
+    return () => {
+      element.close();
+      if (previous?.isConnected) previous.focus();
+    };
   }, []);
 
   return (

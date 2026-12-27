@@ -1,6 +1,8 @@
 import type { ToolId } from "./api";
+import { DEFAULT_PALETTE, parseStoredPalette, type PaletteState } from "./palette";
 
 const THEME_KEY = "noel_psc:theme";
+const PALETTE_KEY = "noel_psc:palette";
 const SCHEDULE_PARTICIPANT_PREFIX = "noel_psc:schedule:participant:";
 
 export type ThemeMode = "light" | "dark";
@@ -20,6 +22,33 @@ export function readStoredTheme(): ThemeMode {
 export function saveStoredTheme(mode: ThemeMode): void {
   try {
     localStorage.setItem(THEME_KEY, mode);
+  } catch {
+    // Ignore storage quota / private-browsing failures.
+  }
+}
+
+export function readStoredPalette(): PaletteState {
+  try {
+    return parseStoredPalette(localStorage.getItem(PALETTE_KEY));
+  } catch {
+    return DEFAULT_PALETTE;
+  }
+}
+
+export function saveStoredPalette(palette: PaletteState): void {
+  try {
+    if (palette.id === "paper") {
+      localStorage.removeItem(PALETTE_KEY);
+      return;
+    }
+    localStorage.setItem(
+      PALETTE_KEY,
+      JSON.stringify(
+        palette.id === "custom"
+          ? { id: "custom", hue: palette.hue, chroma: palette.chroma }
+          : { id: palette.id },
+      ),
+    );
   } catch {
     // Ignore storage quota / private-browsing failures.
   }

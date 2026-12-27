@@ -46,6 +46,9 @@
   font-size: clamp(1.04rem, 0.95rem + 0.3vw, 1.125rem);
   line-height: 1.95;
   line-break: strict;
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+  hanging-punctuation: first last;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

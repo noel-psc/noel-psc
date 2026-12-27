@@ -11,7 +11,7 @@ body:has(.site-modal[open]) { overflow: hidden; }
   width: min(460px, 100vw - 24px);
   max-width: none;
   max-height: calc(100dvh - 32px);
-  border: 0;
+  border: 1px solid var(--border-subtle);
   border-radius: 22px;
   padding: 20px 24px 24px;
   overscroll-behavior: contain;
@@ -33,12 +33,12 @@ body:has(.site-modal[open]) { overflow: hidden; }
   flex: none;
   justify-content: center;
   align-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   color: var(--ink-muted);
   cursor: pointer;
-  transition: background-color .18s ease, color .18s ease;
+  transition: background-color var(--motion-effects), color var(--motion-effects);
 }
 .site-modal-close:disabled { cursor: default; opacity: .55; }
 .site-modal-close:enabled:active { filter: brightness(.9); }

@@ -44,7 +44,10 @@ test("guestbook: visitors can only read approved messages, not private replies o
     await expect(guest.getByRole("heading", { name: "留言板" })).toBeVisible();
     await guest.getByLabel(/邮箱/).fill(email);
     await input(guest).fill("切换时保留的文字");
-    await guest.getByRole("button", { name: /切换为/ }).click();
+    await guest.getByRole("button", { name: "外观", exact: true }).click();
+    const nextMode = await guest.locator("html").getAttribute("data-theme") === "dark" ? "白昼" : "夜幕";
+    await guest.getByRole("dialog", { name: "外观设置" }).getByRole("button", { name: nextMode, exact: true }).click();
+    await guest.keyboard.press("Escape");
     await expect(input(guest)).toHaveValue("切换时保留的文字");
     await expect(guest.getByLabel(/邮箱/)).toHaveValue(email);
     await send(guest, text);
@@ -119,7 +122,10 @@ test("article messages: per-note switch, separate thread, concurrent moderation,
       await guest.setViewportSize({ width, height });
       for (const theme of ["dark", "light"]) {
         if (await guest.locator("html").getAttribute("data-theme") !== theme) {
-          await guest.getByRole("button", { name: /切换为/ }).click();
+          await guest.getByRole("button", { name: "外观", exact: true }).click();
+          await guest.getByRole("dialog", { name: "外观设置" })
+            .getByRole("button", { name: theme === "dark" ? "夜幕" : "白昼", exact: true }).click();
+          await guest.keyboard.press("Escape");
         }
         await expect(guest.locator("html")).toHaveAttribute("data-theme", theme);
         const cover = await guest.getByRole("img", { name: /黑胶唱片/ }).boundingBox();
