@@ -1,6 +1,6 @@
 .note-tools {
   position: sticky;
-  top: 5.25rem;
+  top: 0;
   z-index: 25;
   min-height: 44px;
   min-width: 0;
@@ -108,7 +108,7 @@
   .note-tool-bar[data-focused] {
     position: fixed;
     inset-inline: 0;
-    bottom: calc(4.125rem + max(0.75rem, env(safe-area-inset-bottom)));
+    bottom: env(safe-area-inset-bottom);
     padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right));
     background: var(--surface-low);
     border-block: 1px solid var(--border-subtle);
@@ -118,7 +118,6 @@
   .note-tool-bar[data-focused] button[aria-haspopup] span { display: none; }
   .note-tool-bar[data-focused] .note-tool-dismiss { border-inline-start: 1px solid var(--border-subtle); border-radius: 0; }
   .note-tool-bar[data-focused] .note-tool-scroll { scrollbar-width: none; }
-  body:has(.note-tool-bar[data-keyboard]) .site-nav { display: none; }
   .note-writing.note-reading:has(.note-tool-bar[data-focused]) {
     padding-block-end: calc(4rem + var(--note-keyboard, 0px));
   }

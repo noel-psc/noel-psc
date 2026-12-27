@@ -20,7 +20,7 @@ export function useMobileBar(editor: Editor, bar: RefObject<HTMLDivElement | nul
         if (!editor.isFocused || editor.isDestroyed || !element.getClientRects().length) return;
         const caret = editor.view.coordsAtPos(editor.state.selection.head);
         const bottom = element.getBoundingClientRect().top - 8;
-        const top = Math.max(viewport?.offsetTop ?? 0, document.querySelector(".site-bar")?.getBoundingClientRect().bottom ?? 0) + 8;
+        const top = Math.max(viewport?.offsetTop ?? 0, Math.max(0, document.querySelector(".journal-header")?.getBoundingClientRect().bottom ?? 0)) + 8;
         if (caret.bottom > bottom) window.scrollBy(0, caret.bottom - bottom);
         else if (caret.top < top) window.scrollBy(0, caret.top - top);
       });
@@ -77,10 +77,9 @@ export function ToolPopover({ editor, bar, trigger, children, selection }: Ancho
       const edge = (viewport?.offsetLeft ?? 0) + 8;
       const rail = bar.current!.getBoundingClientRect();
       const docked = mobile && bar.current!.hasAttribute("data-focused");
-      const header = mobile || trigger ? document.querySelector(".site-bar")?.getBoundingClientRect().bottom : rail.bottom;
-      const nav = mobile && !docked ? document.querySelector(".site-nav")?.getBoundingClientRect().top : undefined;
-      const top = Math.max(offset, header ?? 0) + 8;
-      const bottom = (docked ? rail.top : nav || offset + (viewport?.height ?? window.innerHeight)) - 8;
+      const header = mobile || trigger ? Math.max(0, document.querySelector(".journal-header")?.getBoundingClientRect().bottom ?? 0) : rail.bottom;
+      const top = Math.max(offset, header) + 8;
+      const bottom = (docked ? rail.top : offset + (viewport?.height ?? window.innerHeight)) - 8;
       const { from, to } = editor.state.selection;
       const anchor = trigger?.getBoundingClientRect() ?? editor.view.coordsAtPos(from);
       const end = selection ? editor.view.coordsAtPos(to, -1) : anchor;

@@ -299,19 +299,23 @@ test.describe("noel-psc end-to-end", () => {
     }
   });
 
-  test("mobile viewport has no horizontal overflow", async ({ page }) => {
+  test("mobile viewport has no horizontal overflow and unified theme across all routes", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/", "/works", "/guestbook", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
+    let expectedBg = "";
+    for (const path of ["/", "/submit", "/works", "/guestbook", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
       await page.goto(path);
-      const reading = ["/", "/works", "/guestbook"].includes(path);
       await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link"))
-        .toHaveText(["小记", "作品", "工具箱", reading ? "留言板" : "工作台"]);
+        .toHaveText(["小记", "作品", "工具箱", "留言板"]);
+      await expect(page.getByRole("link", { name: "工作台", exact: true })).toBeVisible();
+      const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      if (!expectedBg) expectedBg = bg;
+      else expect(bg, `background color mismatch on ${path}`).toBe(expectedBg);
       if (path === "/workspace") await expect(page.getByLabel("站长口令")).toBeVisible();
       if (path === "/tools/draw" || path === "/tools/schedule") await expect(page.getByLabel("访问范围")).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );
-      expect(overflow).toBe(false);
+      expect(overflow, `horizontal overflow on ${path}`).toBe(false);
     }
   });
 

@@ -118,7 +118,8 @@ test("journal: protect edits across devices, navigation and session lock", async
     await expect(phone.getByLabel("正文", { exact: true })).toHaveText("一篇没有标题的小记");
     const remove = await button(phone, "删除草稿").boundingBox();
     const navigation = await phone.getByRole("navigation").boundingBox();
-    expect(remove!.y + remove!.height).toBeLessThanOrEqual(navigation!.y);
+    expect(remove!.y).toBeGreaterThanOrEqual(navigation!.y + navigation!.height);
+    expect(remove!.y + remove!.height).toBeLessThanOrEqual(phone.viewportSize()!.height);
     await button(phone, "预览").click();
     await expect(phone.locator("article h1 time")).toBeVisible();
     await button(phone, "继续编辑").click();

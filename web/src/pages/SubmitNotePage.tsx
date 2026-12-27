@@ -141,11 +141,11 @@ export default function SubmitNotePage() {
         aria-busy={sending} onChange={() => { setError(""); setReceipt(""); }}>
         <fieldset disabled={sending}>
           <div className="submit-field">
-            <label htmlFor={`${id}-title`}>标题 <span>（选填，写一句话可留空）</span></label>
+            <label htmlFor={`${id}-title`}>标题 <span>（选填）</span></label>
             <input
               id={`${id}-title`}
               type="text"
-              placeholder="给这篇文章起个标题"
+              placeholder="给文章起个标题；若只写短句，可留空"
               value={title}
               aria-invalid={titleLength > 120}
               onChange={(event) => setTitle(event.target.value)}

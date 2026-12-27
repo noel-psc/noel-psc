@@ -24,7 +24,14 @@ export function JournalHeader({ active, children }: { active: string; children: 
       </nav>
       <div className="journal-utils">
         {children}
-        <Link to="/workspace" title="工作台" aria-label="工作台"><BriefcaseBusiness size={19} aria-hidden /></Link>
+        <Link
+          to="/workspace"
+          title="工作台"
+          aria-label="工作台"
+          aria-current={active === "/workspace" ? "page" : undefined}
+        >
+          <BriefcaseBusiness size={19} aria-hidden />
+        </Link>
       </div>
     </header>
   );

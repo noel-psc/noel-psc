@@ -1,18 +1,5 @@
-/* The journal is a reading surface. Tool pages keep their own workbench palette. */
+/* Unified site shell and reading spread layout. Color tokens live in theme.css. */
 .journal {
-  --surface: #ecebe6;
-  --surface-low: #f9f9f5;
-  --surface-high: #e3e1da;
-  --surface-hover: #e1ded7;
-  --ink: #222;
-  --ink-muted: #66635d;
-  --border-subtle: #cbc9c1;
-  --primary: #b4370a;
-  --primary-soft: #efcebd;
-  --primary-ink: white;
-  --danger: #a32720;
-  --reader-body: #353430;
-  --reader-serif: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", serif;
   --spread-width: min(89%, 1340px);
   --spread-gutter: clamp(46px, 6vw, 94px);
   --spread: minmax(0, 1.04fr) minmax(0, 1fr);
@@ -20,25 +7,8 @@
   color: var(--ink);
   background-color: var(--surface);
   padding-bottom: max(5rem, env(safe-area-inset-bottom));
-  color-scheme: light;
-}
-[data-theme="dark"] .journal {
-  --surface: #212120;
-  --surface-low: #2b2b2a;
-  --surface-high: #353533;
-  --surface-hover: #3b3a37;
-  --ink: #f5f1e9;
-  --ink-muted: #bfbbb3;
-  --border-subtle: #484743;
-  --primary: #ff824f;
-  --primary-soft: #72402b;
-  --primary-ink: #211711;
-  --danger: #ff9382;
-  --reader-body: #dad8d1;
-  color-scheme: dark;
 }
 .journal :focus-visible { outline-color: var(--primary); outline-offset: 4px; }
-.journal ::selection { background: var(--primary-soft); color: var(--ink); }
 .journal-header,
 .journal-main { width: var(--spread-width); margin-inline: auto; }
 .journal-header,
@@ -88,6 +58,8 @@
 .journal-header [aria-current="page"] { color: var(--primary); }
 .journal-header button:hover { background: transparent; }
 .journal-page { max-width: 42rem; margin-inline: auto; }
+.journal-content { width: 100%; min-width: 0; max-width: 51rem; margin-inline: auto; }
+.journal-wide { width: 100%; min-width: 0; max-width: 72.5rem; margin-inline: auto; }
 .journal-main > [aria-labelledby="works-title"] { max-width: 51rem; margin-inline: auto; }
 .journal-reading > * { grid-column: 2; min-width: 0; }
 .journal-reading > .record-layout {
