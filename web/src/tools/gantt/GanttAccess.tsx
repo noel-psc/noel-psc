@@ -1,48 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { AccessFields, useCreateAccess } from "../../access/CreateAccess";
 import { Modal } from "../../components/Modal";
-import { ganttApi } from "../../lib/api";
-import type { GanttBoardData } from "./engine";
 
 export function errorText(error: unknown) {
   return error instanceof Error && !(error instanceof TypeError)
     ? error.message
     : "连接失败，请检查网络后重试";
-}
-
-export function PublishBoard({ data, onClose }: { data: GanttBoardData; onClose: () => void }) {
-  const creation = useCreateAccess("gantt");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy || !creation.ready) return;
-    setBusy(true);
-    setError("");
-    try {
-      const created = await ganttApi.create({ data, access: creation.options });
-      creation.complete(created.board.code, created.manageToken);
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title="创建线上看板" onClose={onClose} busy={busy}>
-      <form onSubmit={submit} onChange={() => setError("")}>
-        <fieldset className="gantt-form" disabled={busy}>
-          <p>上传当前排期，保留本机草稿。</p>
-          <AccessFields creation={creation} />
-          {error && <p role="alert" className="gantt-error">{error}</p>}
-          <button type="submit" className="gantt-btn primary" disabled={busy || !creation.ready}>
-            {busy ? "正在创建…" : creation.options.mode === "private" ? "创建看板" : "创建并分享"}
-          </button>
-        </fieldset>
-      </form>
-    </Modal>
-  );
 }
 
 export function ConfirmAction({ title, children, onConfirm, onClose }: {

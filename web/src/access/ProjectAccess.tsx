@@ -214,7 +214,10 @@ function ProjectSession({ tool, code, children }: { tool: ToolId; code: string; 
   if (state === "loading" || unlocked === undefined || (typeof state === "object" && state.info.role === "owner" && !unlocked)) {
     return <p className="access-gate" role="status">正在验证访问权限…</p>;
   }
-  if (state === "missing") return <h1 className="access-gate">项目不存在或已过期</h1>;
+  if (state === "missing") return <section className="access-gate">
+    <h1>项目不存在或已过期</h1>
+    {tool === "gantt" && <Link className="access-button" to="/tools/gantt">全部甘特图</Link>}
+  </section>;
   if (state === "private") return <section className="access-gate">
     <LockKeyhole size={28} aria-hidden />
     <h1>仅工作台所有者可访问</h1>

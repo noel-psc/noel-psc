@@ -162,11 +162,17 @@ export function projectApi(tool: ToolId, code: string) {
 }
 
 export type GanttBoard = components["schemas"]["GanttBoard"];
+export type GanttSummary = components["schemas"]["GanttSummary"];
 export type UpdateGanttBoardRequest = components["schemas"]["UpdateGanttBoardRequest"];
 const boardsPath = "/api/v1/gantt/boards";
 const boardPath = (code: string) => `${boardsPath}/${encodeURIComponent(code)}`;
 
 export const ganttApi = {
+  list: () => requestJSON<GanttSummary[]>("/api/v1/workspace/gantt"),
+  summary: (code: string, manageToken: string) =>
+    requestJSON<GanttSummary>(`${boardPath(code)}/summary`, { manageToken }),
+  remove: (code: string, manageToken: string, body: components["schemas"]["DeleteGanttBoardRequest"]) =>
+    requestJSON<void>(boardPath(code), { method: "DELETE", manageToken, body }),
   create(body: components["schemas"]["CreateGanttBoardRequest"]) {
     return requestJSON<components["schemas"]["CreateGanttBoardResponse"]>(boardsPath, {
       method: "POST", body,

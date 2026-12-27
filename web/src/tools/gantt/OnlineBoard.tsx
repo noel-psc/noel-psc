@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { saveManageToken } from "../../lib/storage";
 import { useProjectAccess } from "../../access/ProjectAccess";
 import { ApiError, ganttApi, type GanttBoard, type UpdateGanttBoardRequest } from "../../lib/api";
 import { useRoomEvents } from "../../lib/realtime";
@@ -18,7 +20,7 @@ function LiveStatus({ code, refresh }: { code: string; refresh: () => Promise<vo
 type BoardState = GanttBoard | "loading" | "missing" | "unavailable";
 
 export function OnlineBoard({ code }: { code: string }) {
-  const { manageToken, refresh: refreshAccess } = useProjectAccess();
+  const { info, manageToken, refresh: refreshAccess } = useProjectAccess();
   const [state, setState] = useState<BoardState>("loading");
   const [notice, setNotice] = useState("");
   const generation = useRef(0);
@@ -73,8 +75,29 @@ export function OnlineBoard({ code }: { code: string }) {
     }
   }
 
+  async function remove(revision: number) {
+    try {
+      await ganttApi.remove(code, manageToken, { revision });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        void refresh();
+        throw new Error("甘特图已更新，未执行删除。请核对新内容后再试。");
+      }
+      handleAccessError(error);
+      throw new Error(errorText(error));
+    }
+    if (manageToken) {
+      try { saveManageToken("gantt", code, ""); } catch {
+        // The deleted capability is no longer valid, even if local storage is disabled.
+      }
+    }
+  }
+
   if (state === "loading") return <p className="gantt-lock" role="status">正在读取看板…</p>;
-  if (state === "missing") return <h1 className="gantt-lock">看板不存在或已过期</h1>;
+  if (state === "missing") return <div className="gantt-lock">
+    <h1>看板不存在或已过期</h1>
+    <Link to="/tools/gantt" className="gantt-btn">全部甘特图</Link>
+  </div>;
   if (state === "unavailable") return <div className="gantt-lock">
     <p role="alert">{notice}</p>
     <button className="gantt-btn mt-4" onClick={() => void refresh()}>重新加载</button>
@@ -82,6 +105,10 @@ export function OnlineBoard({ code }: { code: string }) {
   return <GanttWorkspace
     board={state.data}
     notice={notice}
-    source={{ kind: "online", snapshot: state, update, live: <LiveStatus code={code} refresh={refresh} /> }}
+    source={{
+      kind: "online", snapshot: state, update,
+      remove: info.role === "owner" || (info.role === "manager" && !info.owned) ? remove : undefined,
+      live: <LiveStatus code={code} refresh={refresh} />,
+    }}
   />;
 }

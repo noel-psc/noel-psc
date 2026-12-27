@@ -30,7 +30,7 @@ export function AppShell() {
   const section = pathname.split("/")[1].toLowerCase();
   const reading = !section || section === "notes";
   const active = reading ? "/" : `/${section}`;
-  const wideTool = section === "tools" && pathname !== "/tools" && pathname !== "/tools/schedule";
+  const wideTool = section === "tools" && !["/tools", "/tools/schedule", "/tools/gantt"].includes(pathname);
   const shellWidth = wideTool ? "max-w-[1160px]" : "max-w-[820px]";
 
   async function lockWorkspace() {

@@ -237,6 +237,89 @@ export function TaskEditorDrawer({ board, editingTask, onClose, onSave }: TaskEd
   );
 }
 
+interface PreparedImport {
+  data: GanttBoardData;
+  incoming: GanttTask[];
+}
+
+interface JsonImportDraft {
+  raw: string;
+  edit: (value: string) => void;
+  reading: boolean;
+  readFile: (event: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
+  setPreviewing: (active: boolean) => void;
+  preview: PreparedImport | null;
+  problem: string;
+}
+
+export function useJsonImport(mergeInto?: GanttBoardData): JsonImportDraft {
+  const [reading, setReading] = useState(false);
+  const [raw, setRaw] = useState("");
+  const [readError, setReadError] = useState("");
+  const [previewing, setPreviewing] = useState(false);
+  const result = useMemo(
+    () => previewing ? prepareBoardImport(raw, mergeInto) : null,
+    [previewing, raw, mergeInto],
+  );
+
+  function edit(value: string) {
+    setRaw(value);
+    setReadError("");
+    setPreviewing(false);
+  }
+
+  async function readFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || reading) return;
+    event.target.value = "";
+    setReading(true);
+    setPreviewing(false);
+    setReadError("");
+    try {
+      setRaw(await file.text());
+    } catch {
+      setReadError("文件读取失败，请重新选择文件或粘贴 JSON 内容。");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  return {
+    raw, edit, reading, readFile, setPreviewing,
+    preview: result?.ok ? result : null,
+    problem: result && !result.ok ? result.error : readError,
+  };
+}
+
+export function JsonImportSource({ draft, onClose }: {
+  draft: JsonImportDraft;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <div>
+        <div className="gantt-editor-source">
+          <span>粘贴排期 JSON</span>
+          <label className="gantt-btn gantt-editor-upload">
+            <Upload size={15} aria-hidden />
+            {draft.reading ? "读取中…" : "选择 JSON 文件"}
+            <input className="sr-only" type="file" accept=".json,application/json" onChange={draft.readFile} />
+          </label>
+        </div>
+        <textarea className="gantt-field gantt-editor-json" rows={9} aria-label="排期 JSON 内容"
+          spellCheck={false} placeholder={'{\n  "title": "校园影展筹备",\n  "tasks": []\n}'}
+          value={draft.raw} onChange={(e) => draft.edit(e.target.value)} />
+      </div>
+      {draft.problem && <p className="gantt-error" role="alert">{draft.problem}</p>}
+      <div className="gantt-editor-actions">
+        <button type="button" className="gantt-btn" onClick={onClose}>取消</button>
+        <button type="button" className="gantt-btn primary" disabled={!draft.raw.trim()}
+          onClick={() => draft.setPreviewing(true)}>预览导入</button>
+      </div>
+    </>
+  );
+}
+
 interface JsonImportModalProps {
   board: GanttBoardData;
   onClose: () => void;
@@ -245,147 +328,98 @@ interface JsonImportModalProps {
 
 export function JsonImportModal({ board, onClose, onImport }: JsonImportModalProps) {
   const { busy: saving, error, setError, save } = useBoardSave(onImport);
-  const [reading, setReading] = useState(false);
-  const [raw, setRaw] = useState("");
-  const [merge, setMerge] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
-  const busy = saving || reading;
-  const preview = useMemo(
-    () => previewing ? prepareBoardImport(raw, merge ? board : undefined) : null,
-    [previewing, raw, merge, board],
-  );
-  const problem = preview && !preview.ok ? preview.error : error;
-
-  async function readFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file || busy) return;
-    event.target.value = "";
-    setReading(true);
-    setPreviewing(false);
-    setError("");
-    try {
-      setRaw(await file.text());
-    } catch {
-      setError("文件读取失败，请重新选择文件或粘贴 JSON 内容。");
-    } finally {
-      setReading(false);
-    }
-  }
-
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    if (preview?.ok) {
-      void save(preview.data);
-    } else {
-      setError("");
-      setPreviewing(true);
-    }
-  }
+  const [merge, setMerge] = useState(true);
+  const draft = useJsonImport(merge ? board : undefined);
+  const { preview } = draft;
+  const busy = saving || draft.reading;
 
   return (
-    <Modal title="导入 JSON" onClose={onClose} busy={busy} wide>
-      <form onSubmit={submit}>
-        <fieldset className="gantt-editor" disabled={busy}>
-          <div className="gantt-editor-modes" role="radiogroup" aria-label="导入方式">
-            <label className="gantt-editor-choice">
-              <input type="radio" name="import-mode" checked={!merge}
-                onChange={() => { setMerge(false); setError(""); }} />
-              覆盖看板
-            </label>
-            <label className="gantt-editor-choice">
-              <input type="radio" name="import-mode" checked={merge}
-                onChange={() => { setMerge(true); setError(""); }} />
-              按 ID 合并
-            </label>
-          </div>
-          <p className="gantt-editor-hint">
-            {merge
-              ? "保留当前看板标题、备注和其他任务。同 ID 的任务会被整项替换，新任务追加在末尾。"
-              : "替换当前看板的标题、备注和全部任务。文件中没有的任务将被删除。"}
-          </p>
-          {preview?.ok ? (
-            <ImportPreview board={board} data={preview.data} incoming={preview.incoming} merge={merge} />
-          ) : (
-            <div>
-              <div className="gantt-editor-source">
-                <span>粘贴排期 JSON</span>
-                <label className="gantt-btn gantt-editor-upload">
-                  <Upload size={15} aria-hidden />
-                  {reading ? "读取中…" : "选择 JSON 文件"}
-                  <input className="sr-only" type="file" accept=".json,application/json" onChange={readFile} />
-                </label>
-              </div>
-              <textarea
-                className="gantt-field gantt-editor-json"
-                rows={9}
-                aria-label="排期 JSON 内容"
-                spellCheck={false}
-                placeholder={'{\n  "title": "校园影展筹备",\n  "tasks": []\n}'}
-                value={raw}
-                onChange={(e) => {
-                  setRaw(e.target.value);
-                  setError("");
-                  setPreviewing(false);
-                }}
-              />
-            </div>
-          )}
-          {problem && <p className="gantt-error" role="alert">{problem}</p>}
-          <div className="gantt-editor-actions">
-            {preview?.ok ? (
+    <Modal title="更新当前排期" onClose={onClose} busy={busy} wide>
+      <fieldset className="gantt-editor" disabled={busy}>
+        <div className="gantt-editor-modes" role="radiogroup" aria-label="导入方式">
+          <label className="gantt-editor-choice">
+            <input type="radio" name="import-mode" checked={merge}
+              onChange={() => { setMerge(true); setError(""); }} />
+            按 ID 合并
+          </label>
+          <label className="gantt-editor-choice">
+            <input type="radio" name="import-mode" checked={!merge}
+              onChange={() => { setMerge(false); setError(""); }} />
+            覆盖看板
+          </label>
+        </div>
+        <p className="gantt-editor-hint">
+          {merge
+            ? `保留「${board.title}」的名称、备注和其他任务。同 ID 的任务会被整项替换，新任务追加在末尾。`
+            : `替换「${board.title}」的名称、备注和全部任务。文件中没有的任务将被删除。`}
+        </p>
+        {preview ? (
+          <>
+            <ImportPreview preview={preview} board={board} merge={merge} />
+            <p className="gantt-error">更新后无法撤销。</p>
+            {error && <p className="gantt-error" role="alert">{error}</p>}
+            <div className="gantt-editor-actions">
               <button type="button" className="gantt-btn" onClick={() => {
-                setPreviewing(false);
+                draft.setPreviewing(false);
                 setError("");
               }}>返回修改</button>
-            ) : (
-              <button type="button" className="gantt-btn" onClick={onClose}>取消</button>
-            )}
-            <button className="gantt-btn primary" type="submit" disabled={!raw.trim()}>
-              {saving ? "导入中…" : !preview?.ok ? "预览导入" : merge ? "确认合并" : "确认覆盖"}
-            </button>
-          </div>
-        </fieldset>
-      </form>
+              <button type="button" className="gantt-btn danger" onClick={() => save(preview.data)}>
+                {saving ? "更新中…" : merge ? "确认合并" : "确认覆盖"}
+              </button>
+            </div>
+          </>
+        ) : <JsonImportSource draft={draft} onClose={onClose} />}
+      </fieldset>
     </Modal>
   );
 }
 
 interface ImportPreviewProps {
-  board: GanttBoardData;
-  data: GanttBoardData;
-  incoming: GanttTask[];
-  merge: boolean;
+  preview: PreparedImport;
+  board?: GanttBoardData;
+  merge?: boolean;
 }
 
-function ImportPreview({ board, data, incoming, merge }: ImportPreviewProps) {
-  const current = new Map(board.tasks.map((task) => [task.id, task]));
-  const conflicts = incoming.reduce((n, task) => n + Number(current.has(task.id)), 0);
-  const removed = board.tasks.length - conflicts;
+export function ImportPreview({ board, preview: { data, incoming }, merge }: ImportPreviewProps) {
+  const current = board && new Map(board.tasks.map((task) => [task.id, task]));
+  const conflicts = current ? incoming.reduce((n, task) => n + Number(current.has(task.id)), 0) : 0;
+  const unchanged = board && board.tasks.length - conflicts;
+  const replacing = board && !merge && unchanged ? new Set(incoming.map((task) => task.id)) : null;
+  const removed = replacing && board ? board.tasks.filter((task) => !replacing.has(task.id)) : [];
   return (
     <div>
       <div role="status">
-        <strong>导入后「{data.title}」共 {data.tasks.length} 项任务</strong>
-        <p>
-          新增 {incoming.length - conflicts} 项，替换 {conflicts} 项
-          {merge ? `，保留 ${removed} 项。` : `，删除 ${removed} 项。`}
-        </p>
+        <strong>{board && `更新后「${data.title}」`}共 {data.tasks.length} 项任务</strong>
+        {board && (
+          <p>
+            新增 {incoming.length - conflicts} 项，替换 {conflicts} 项
+            {merge ? `，保留 ${unchanged} 项。` : `，删除 ${removed.length} 项。`}
+          </p>
+        )}
       </div>
-      {incoming.length > 0 && (
-        <ul className="gantt-editor-list" aria-label="导入任务">
+      {(incoming.length > 0 || removed.length > 0) && (
+        <ul className="gantt-editor-list" aria-label="导入任务" tabIndex={0}>
           {incoming.map((task) => {
-            const previous = current.get(task.id);
+            const previous = current?.get(task.id);
             return (
               <li key={task.id}>
-                <span className="gantt-editor-operation">{previous ? "替换" : "新增"}</span>
+                {board && <span className={previous ? "gantt-editor-operation danger" : "gantt-editor-operation"}>
+                  {previous ? "替换" : "新增"}
+                </span>}
                 <div>
-                  {previous && previous.task !== task.task && <del>{previous.task}</del>}
+                  {previous && <del>{previous.task}　{previous.start} 至 {previous.end}　{STATUS_LABEL[previous.status]}　{previous.owner}</del>}
                   {task.task} <small>{task.id}</small>
                   <p>{task.start}{task.start !== task.end && ` 至 ${task.end}`}　{STATUS_LABEL[task.status]}　{task.owner}</p>
                 </div>
               </li>
             );
           })}
+          {removed.map((task) => (
+            <li key={task.id}>
+              <span className="gantt-editor-operation danger">删除</span>
+              <del>{task.task}　{task.id}</del>
+            </li>
+          ))}
         </ul>
       )}
     </div>

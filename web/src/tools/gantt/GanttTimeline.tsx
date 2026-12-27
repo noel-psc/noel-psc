@@ -361,7 +361,7 @@ export function GanttTimeline({ allTasks, ...view }: GanttTimelineProps) {
       <div className="gtl-empty" role="status">
         <strong>{allTasks.length ? "暂无匹配任务" : "暂无任务"}</strong>
         {allTasks.length ? "调整上方的筛选条件查看其他任务。"
-          : view.onChangeStatus && "在上方添加任务或导入排期。"}
+          : view.onChangeStatus && "点击「新建任务」开始排期。"}
       </div>
     );
   }

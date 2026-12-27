@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   collectBoardOwners,
   computeTimelineRange,
-  createDemoBoard,
   diffDays,
   extractOwnerNames,
   formatProgressBroadcast,
   isValidDateKey,
   matchesOwnerFilter,
   nextTaskId,
-  parseBoardJson,
   prepareBoardImport,
   removeBoardTask,
   shiftDateKey,
@@ -79,7 +77,7 @@ describe("gantt engine validation & parsing", () => {
         },
       ],
     });
-    const res = parseBoardJson(raw);
+    const res = prepareBoardImport(raw);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.data.note).toBe("");
@@ -90,10 +88,10 @@ describe("gantt engine validation & parsing", () => {
   });
 
   it("rejects malformed or incorrectly typed imports without coercing fields", () => {
-    expect(parseBoardJson("{").ok).toBe(false);
+    expect(prepareBoardImport("{").ok).toBe(false);
     for (const input of [null, [], { tasks: [] }, { title: "试映" },
       { title: "试映", note: null, tasks: [] }, { title: "试映", tasks: [null] }]) {
-      expect(parseBoardJson(JSON.stringify(input)).ok).toBe(false);
+      expect(prepareBoardImport(JSON.stringify(input)).ok).toBe(false);
     }
     for (const fields of [
       { id: 1 }, { task: " " }, { status: "started" }, { owner: null }, { milestone: "false" },
@@ -101,7 +99,7 @@ describe("gantt engine validation & parsing", () => {
       { dependsOn: "T1" }, { dependsOn: [1] },
     ]) {
       const raw = JSON.stringify({ title: "试映", tasks: [{ ...task("T1"), ...fields }] });
-      expect(parseBoardJson(raw).ok).toBe(false);
+      expect(prepareBoardImport(raw).ok).toBe(false);
     }
   });
 
@@ -109,7 +107,7 @@ describe("gantt engine validation & parsing", () => {
     for (const invalid of ["", "   ", "\t", "T99", " T2 "]) {
       const invalidBoard = board(task("T1"), task("T2", { dependsOn: ["T1", invalid] }));
       expect(validateBoardData(invalidBoard)).toContain("T2");
-      expect(parseBoardJson(JSON.stringify(invalidBoard)).ok).toBe(false);
+      expect(prepareBoardImport(JSON.stringify(invalidBoard)).ok).toBe(false);
     }
     expect(validateBoardData(board(task("T1"), task("T1")))).toContain("重复");
     expect(validateBoardData(board(
@@ -139,14 +137,14 @@ describe("gantt engine validation & parsing", () => {
       note: character.repeat(500),
       tasks: [first, task("T2", { dependsOn: [first.id] })],
     };
-    expect(parseBoardJson(JSON.stringify(data))).toEqual({ ok: true, data });
+    expect(prepareBoardImport(JSON.stringify(data))).toEqual({ ok: true, data, incoming: data.tasks });
     for (const field of ["title", "note"] as const) {
       const long = { ...data, [field]: data[field] + "字" };
-      expect(parseBoardJson(JSON.stringify(long)).ok).toBe(false);
+      expect(prepareBoardImport(JSON.stringify(long)).ok).toBe(false);
     }
     for (const field of ["id", "task", "owner", "deliverable"] as const) {
       const long = { ...first, [field]: first[field] + "字" };
-      expect(parseBoardJson(JSON.stringify(board(long))).ok).toBe(false);
+      expect(prepareBoardImport(JSON.stringify(board(long))).ok).toBe(false);
     }
   });
 
@@ -154,7 +152,7 @@ describe("gantt engine validation & parsing", () => {
     const tasks = Array.from({ length: 99 }, (_, n) => task(`A${n}`));
     tasks.push(task("B", { dependsOn: tasks.map((item) => item.id) }));
     const full = board(...tasks);
-    expect(parseBoardJson(JSON.stringify(full)).ok).toBe(true);
+    expect(prepareBoardImport(JSON.stringify(full)).ok).toBe(true);
     expect(validateBoardData(board(...tasks, task("C")))).toContain("100");
     expect(prepareBoardImport(JSON.stringify(board(task("C"))), full).ok).toBe(false);
   });
@@ -236,17 +234,6 @@ describe("gantt engine owners, timeline & broadcast", () => {
     expect(range.days[3].isWeekend).toBe(true);
     expect(computeTimelineRange([], "2026-12-30").endDate).toBe("2027-01-05");
     expect(computeTimelineRange([task("A")], "2027-01-01").todayIndex).toBe(-1);
-  });
-
-  it("offers a valid example with current work, blockers and an upcoming team milestone", () => {
-    const today = "2026-12-31";
-    const demo = createDemoBoard(today);
-    expect(validateBoardData(demo)).toBe(null);
-    const active = demo.tasks.filter((item) => item.start <= today && item.end >= today);
-    const states = active.map((item) => item.status);
-    expect(states).toContain("in_progress");
-    expect(states).toContain("blocked");
-    expect(demo.tasks.some((item) => item.start > today && item.milestone && item.owner === "全员")).toBe(true);
   });
 
   it("formats both Markdown and plain-text broadcasts, giving blockers priority", () => {

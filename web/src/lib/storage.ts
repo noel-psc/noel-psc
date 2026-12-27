@@ -2,7 +2,6 @@ import type { ToolId } from "./api";
 
 const THEME_KEY = "noel_psc:theme";
 const SCHEDULE_PARTICIPANT_PREFIX = "noel_psc:schedule:participant:";
-const GANTT_LOCAL_KEY = "noel_psc:gantt:local:v1";
 
 export type ThemeMode = "light" | "dark";
 
@@ -54,15 +53,6 @@ export function clearScheduleParticipantToken(code: string): void {
   } catch {
     // Ignore storage failures.
   }
-}
-
-export function readLocalGanttJson(): string | null {
-  return localStorage.getItem(GANTT_LOCAL_KEY);
-}
-
-export function saveLocalGanttJson(raw: string | null): void {
-  if (raw === null) localStorage.removeItem(GANTT_LOCAL_KEY);
-  else localStorage.setItem(GANTT_LOCAL_KEY, raw);
 }
 
 // Strip capabilities before any network operation, but only persist a verified one.

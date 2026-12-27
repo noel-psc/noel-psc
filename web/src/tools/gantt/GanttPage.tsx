@@ -1,70 +1,12 @@
-import { useState } from "react";
 import { useParams } from "react-router";
-import { readLocalGanttJson, saveLocalGanttJson } from "../../lib/storage";
-import { createDemoBoard, parseBoardJson, type GanttBoardData } from "./engine";
-import { ConfirmAction } from "./GanttAccess";
+import { GanttLibrary } from "./GanttLibrary";
+import { LocalBoard } from "./LocalBoard";
 import { OnlineBoard } from "./OnlineBoard";
-import { GanttWorkspace, downloadJson } from "./GanttWorkspace";
 import "./gantt.css";
 
-type Draft = { data: GanttBoardData; notice: string } | { invalid: string };
-
-function loadDraft(): Draft {
-  let raw: string | null;
-  try {
-    raw = readLocalGanttJson();
-  } catch {
-    return { data: createDemoBoard(), notice: "无法读取本机草稿，请在离开前导出 JSON" };
-  }
-  if (raw === null) return { data: createDemoBoard(), notice: "" };
-  const result = parseBoardJson(raw);
-  return result.ok ? { data: result.data, notice: "" } : { invalid: raw };
-}
-
-function LocalBoard() {
-  const [draft, setDraft] = useState(loadDraft);
-  const [clearing, setClearing] = useState(false);
-
-  async function save(data: GanttBoardData) {
-    let notice = "";
-    try {
-      saveLocalGanttJson(JSON.stringify(data));
-    } catch {
-      notice = "本机保存失败，改动仅在本页有效。请在离开前导出 JSON。";
-    }
-    setDraft({ data, notice });
-  }
-
-  async function clear() {
-    try {
-      saveLocalGanttJson(null);
-    } catch {
-      throw new Error("未能清除本机草稿，请检查浏览器的存储权限");
-    }
-    setDraft({ data: { title: "未命名排期", note: "", tasks: [] }, notice: "" });
-    setClearing(false);
-  }
-
-  if ("invalid" in draft) {
-    return (
-      <section className="gantt-lock">
-        <h1>无法读取本机排期</h1>
-        <p>原始内容仍在本机。请先下载备份，修正格式后再导入。</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <button className="gantt-btn primary" onClick={() => downloadJson(draft.invalid)}>下载原始内容</button>
-          <button className="gantt-btn danger" onClick={() => setClearing(true)}>清除本机草稿</button>
-        </div>
-        {clearing && <ConfirmAction title="清除草稿" onClose={() => setClearing(false)} onConfirm={clear}>
-          删除后无法恢复这份排期。
-        </ConfirmAction>}
-      </section>
-    );
-  }
-
-  return <GanttWorkspace board={draft.data} notice={draft.notice} source={{ kind: "local", save, clear }} />;
-}
-
 export default function GanttPage() {
-  const { code } = useParams<{ code: string }>();
-  return code ? <OnlineBoard code={code} /> : <LocalBoard />;
+  const { code, id } = useParams();
+  if (code) return <OnlineBoard code={code} />;
+  if (id) return <LocalBoard id={id} />;
+  return <GanttLibrary />;
 }

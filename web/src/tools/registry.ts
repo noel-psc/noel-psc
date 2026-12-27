@@ -29,6 +29,6 @@ export const TOOL_REGISTRY: ToolModuleMeta[] = [
     icon: ChartGantt,
     name: "项目进度",
     path: "/tools/gantt",
-    tagline: "用甘特图安排任务，跟踪每个人的进度。",
+    tagline: "用甘特图管理多个项目的排期与进度。",
   },
 ];

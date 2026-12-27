@@ -192,26 +192,20 @@ export function validateBoardData(board: GanttBoardData): string | null {
   return null;
 }
 
-export type ParseBoardResult =
-  | { ok: true; data: GanttBoardData }
-  | { ok: false; error: string };
-
-export function parseBoardJson(raw: string): ParseBoardResult {
-  const parsed = prepareBoardImport(raw);
-  return parsed.ok ? { ok: true, data: parsed.data } : parsed;
+export function prepareBoardImport(raw: string, mergeInto?: GanttBoardData) {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "JSON 格式错误，无法解析" } as const;
+  }
+  return parseBoardValue(value, mergeInto);
 }
 
-export function prepareBoardImport(
-  raw: string,
+export function parseBoardValue(
+  parsed: unknown,
   mergeInto?: GanttBoardData,
 ): { ok: true; data: GanttBoardData; incoming: GanttTask[] } | { ok: false; error: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { ok: false, error: "JSON 格式错误，无法解析" };
-  }
-
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return { ok: false, error: "JSON 顶层必须是对象，包含 title 与 tasks" };
   }
@@ -449,78 +443,3 @@ export function formatProgressBroadcast(
   return lines.join("\n");
 }
 
-export function createDemoBoard(anchorDateKey: string = getTodayDateKey()): GanttBoardData {
-  const day = (offset: number) => shiftDateKey(anchorDateKey, offset);
-  return {
-    title: "校园影展筹备",
-    note: "小剧场连映三部学生短片，映后留半小时交流。",
-    tasks: [
-      {
-        id: "T1",
-        task: "敲定片单和场次",
-        owner: "小禾",
-        start: day(-3),
-        end: day(-2),
-        status: "done",
-        milestone: false,
-        dependsOn: [],
-        deliverable: "放映顺序、片长及主创名单",
-      },
-      {
-        id: "T2",
-        task: "设计海报与节目单",
-        owner: "阿蓝（海报）、小禾（文案）",
-        start: day(-1),
-        end: day(1),
-        status: "in_progress",
-        milestone: false,
-        dependsOn: ["T1"],
-        deliverable: "竖版海报和双面节目单印刷稿",
-      },
-      {
-        id: "T3",
-        task: "确认短片放映授权",
-        owner: "木舟",
-        start: day(-1),
-        end: day(0),
-        status: "blocked",
-        milestone: false,
-        dependsOn: ["T1"],
-        deliverable: "还差一部短片的授权回执，今天向导演确认。",
-      },
-      {
-        id: "T4",
-        task: "发布预告并开放预约",
-        owner: "阿蓝",
-        start: day(1),
-        end: day(2),
-        status: "pending",
-        milestone: false,
-        dependsOn: ["T2", "T3"],
-        deliverable: "附预约入口的预告和入场须知",
-      },
-      {
-        id: "T5",
-        task: "试放母带与校对字幕",
-        owner: "木舟、小禾",
-        start: day(2),
-        end: day(3),
-        status: "pending",
-        milestone: false,
-        dependsOn: ["T3"],
-        deliverable: "逐片核对字幕、声音和画面比例",
-      },
-      {
-        id: "T6",
-        task: "小剧场首映",
-        owner: "全员",
-        start: day(4),
-        end: day(4),
-        status: "pending",
-        milestone: true,
-        dependsOn: ["T4", "T5"],
-        deliverable: "18:30 检票，19:00 开场，映后主持主创交流。",
-      },
-    ],
-  };
-}

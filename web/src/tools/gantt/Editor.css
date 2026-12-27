@@ -223,6 +223,15 @@
   font-weight: 550;
 }
 
+.gantt-editor-operation.danger {
+  color: var(--gantt-danger-ink);
+}
+
+.gantt-editor .access-row .access-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .gantt-editor-actions {
   justify-content: flex-end;
   padding-top: 14px;
@@ -243,6 +252,10 @@
 
   .gantt-editor-actions .gantt-btn {
     padding-inline: 12px;
+  }
+
+  .gantt-editor-modes .gantt-editor-choice {
+    min-height: 44px;
   }
 }
 

@@ -44,7 +44,7 @@ export function BoardDetails({ board, onClose, onSave }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <Modal title="编辑看板" busy={busy} onClose={onClose}>
+    <Modal title="重命名与备注" busy={busy} onClose={onClose}>
       <form className="gantt-form" onSubmit={async (e) => {
         e.preventDefault();
         const raw = new FormData(e.currentTarget);
@@ -60,7 +60,7 @@ export function BoardDetails({ board, onClose, onSave }: {
           setBusy(false);
         }
       }}>
-        <label>看板标题<input className="gantt-field" name="title" defaultValue={board.title} required /></label>
+        <label>甘特图名称<input className="gantt-field" name="title" defaultValue={board.title} required /></label>
         <label>看板备注<textarea className="gantt-field" name="note" rows={3} defaultValue={board.note} /></label>
         {error && <p role="alert" className="gantt-error">{error}</p>}
         <button className="gantt-btn primary" disabled={busy}>{busy ? "正在保存…" : "保存"}</button>

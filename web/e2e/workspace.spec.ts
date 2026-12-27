@@ -119,13 +119,12 @@ test("existing manager explicitly claims a guest poll, stale links lose authorit
 test("owner can edit and archive a board without a local management token, and withdraw delegated editing", async ({ page, browser }) => {
   await openWorkspace(page);
   await page.goto("/tools/gantt");
-  await page.getByRole("button", { name: "编辑看板" }).click();
+  await page.getByRole("button", { name: "新建甘特图" }).click();
   const title = "仅工作台的校园讲座排期";
-  await page.getByLabel("看板标题").fill(title);
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await page.getByRole("button", { name: "创建线上看板" }).click();
+  await page.getByLabel("甘特图名称").fill(title);
+  await expect(page.getByLabel("访问范围")).toHaveValue("private");
   await page.getByLabel("访问范围").selectOption("link");
-  await page.getByRole("button", { name: "创建并分享" }).click();
+  await page.getByRole("button", { name: "创建", exact: true }).click();
   await page.getByRole("button", { name: "生成管理链接" }).click();
   await page.getByRole("button", { name: "确认生成" }).click();
   await expect(page.getByRole("button", { name: "复制管理链接" })).toBeVisible();
@@ -140,6 +139,10 @@ test("owner can edit and archive a board without a local management token, and w
     await member.goto(delegated);
     await expect(member.getByRole("button", { name: "新建任务" })).toBeVisible();
     await expect(member.getByRole("button", { name: "锁定工作台" })).toHaveCount(0);
+    await member.getByRole("button", { name: "更多操作" }).click();
+    await expect(member.getByRole("button", { name: "归档看板" })).toBeVisible();
+    await expect(member.getByRole("button", { name: "删除甘特图" })).toHaveCount(0);
+    await member.keyboard.press("Escape");
     await page.getByRole("button", { name: "撤销管理链接" }).click();
     await page.getByRole("button", { name: "确认撤销" }).click();
     await expect(member.getByText("管理链接无效或已撤销")).toBeVisible();

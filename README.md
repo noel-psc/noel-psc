@@ -12,6 +12,15 @@
 - **撤回**：首页和单篇链接不再提供该文，草稿仍在工作台。再次发布会恢复原链接。撤回不能收回别人已取得的副本。
 - **保存**：草稿和公开稿都在当前 `DATA_DIR` 的 SQLite 数据库中，不随协作项目过期。切换设备前请保存；未保存的文字不会写入浏览器存储。
 
+## 甘特图
+
+打开「工具箱 → 项目进度」或「工作台 → 新建 → 项目进度」查看甘特图列表。点击「新建甘特图」从空白开始，或用「导入 JSON」预览并创建独立项目。即使名称和任务 ID 相同，也不会替换原项目。
+
+- **保存位置**：解锁后默认存入工作台，访问范围为仅自己。未解锁默认存到当前浏览器，可保留多份本机草稿，旧草稿也会出现在列表里。选择线上保存才会上传内容；本机草稿不受工作台口令保护。
+- **切换与分享**：在单张图顶部点击「全部甘特图」切换项目。本机草稿可创建独立线上看板，线上看板通过访问设置分享。访客需备份管理链接，清除浏览器数据会丢失本机草稿及本机持有的管理凭证。
+- **更多操作**：重命名、复制、导出、归档和删除只作用于当前甘特图。副本不继承分享权限。要修改现有排期，使用「更新当前排期」，预览后按任务 ID 合并或明确覆盖。
+- **保留期限**：工作台创建或收纳的甘特图长期保存，归档后仍可查看、复制或导出。访客看板连续 30 天无写入或归档后 90 天会自动清理。删除不可撤销；受托管理人不能删除工作台看板。
+
 ## 私人工作台
 
 在项目根目录运行：
@@ -48,7 +57,7 @@ export WORKSPACE_PASSPHRASE_HASH
 
 - 领域术语表：[GLOSSARY.md](GLOSSARY.md)
 - 产品需求文档：[docs/PRD.md](docs/PRD.md)
-- 架构决策记录：[0001 模块化单体与前沿栈](docs/adr/0001-modular-monolith-and-stack.md)、[0002 免登录 Capability URL](docs/adr/0002-capability-url-authless-tools.md)、[0003 SSE 实时联机同步](docs/adr/0003-sse-realtime-room-sync.md)、[0004 私有甘特图](docs/adr/0004-private-gantt.md)、[0005 工作台与按项目授权](docs/adr/0005-owner-workspace.md)、[0006 小记发布](docs/adr/0006-journal-publication.md)
+- 架构决策记录：[0001 模块化单体与前沿栈](docs/adr/0001-modular-monolith-and-stack.md)、[0002 免登录 Capability URL](docs/adr/0002-capability-url-authless-tools.md)、[0003 SSE 实时联机同步](docs/adr/0003-sse-realtime-room-sync.md)、[0004 私有甘特图](docs/adr/0004-private-gantt.md)、[0005 工作台与按项目授权](docs/adr/0005-owner-workspace.md)、[0006 小记发布](docs/adr/0006-journal-publication.md)、[0007 甘特图保留规则](docs/adr/0007-gantt-retention.md)
 - OpenAPI 契约：[api/openapi.yaml](api/openapi.yaml)
 - 视觉与交互规范：[docs/DESIGN.md](docs/DESIGN.md)
 

@@ -68,6 +68,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="tools/schedule" element={<ScheduleCreatePage />} />
     <Route path="tools/schedule/:code" element={<ProjectGate tool="schedule"><SchedulePollPage /></ProjectGate>} />
     <Route path="tools/gantt" element={<GanttPage />} />
+    <Route path="tools/gantt/local/:id" element={<GanttPage />} />
     <Route path="tools/gantt/:code" element={<ProjectGate tool="gantt"><GanttPage /></ProjectGate>} />
     <Route path="*" element={<NotFoundPage />} />
   </Route>,

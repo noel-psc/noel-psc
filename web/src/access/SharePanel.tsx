@@ -76,7 +76,8 @@ export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, on
     },
     claim: {
       title: "收纳到工作台",
-      text: "此项目将归入你的工作台。原管理链接和已解锁的成员会话会失效，成员链接及访问范围不变。",
+      text: (tool === "gantt" ? "收纳后，这张甘特图将由工作台长期保存。" : "此项目将归入你的工作台。") +
+        "原管理链接和已解锁的成员会话会失效，成员链接及访问范围不变。",
       submit: "确认收纳",
     },
     issue: {

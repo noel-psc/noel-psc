@@ -155,7 +155,7 @@ test.describe("noel-psc end-to-end", () => {
     page,
   }) => {
     await page.goto("/tools/gantt");
-    await page.getByRole("button", { name: "更多操作" }).click();
+    await expect(page.getByRole("heading", { name: "项目进度" })).toBeVisible();
 
     const imported = JSON.stringify({
       title: "端到端验收排期",
@@ -200,7 +200,9 @@ test.describe("noel-psc end-to-end", () => {
     await page.getByRole("button", { name: "导入 JSON" }).click();
     await page.getByLabel("排期 JSON 内容").fill(imported);
     await page.getByRole("button", { name: "预览导入" }).click();
-    await page.getByRole("button", { name: "确认覆盖" }).click();
+    await expect(page.getByLabel("保存位置")).toHaveValue("local");
+    await page.getByRole("button", { name: "导入为新甘特图" }).click();
+    await expect(page).toHaveURL(/\/tools\/gantt\/local\/.+$/);
 
     await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
     await expect(page.getByText("方案对齐")).toBeVisible();
@@ -228,10 +230,15 @@ test.describe("noel-psc end-to-end", () => {
     const replacement = "本周排期已重新分享";
     try {
       await page.goto("/tools/gantt");
-      const title = await page.locator("main h1").innerText();
+      const title = "排练计划";
+      await page.getByRole("button", { name: "新建甘特图" }).click();
+      await page.getByLabel("甘特图名称").fill(title);
+      await page.getByRole("button", { name: "创建", exact: true }).click();
+      await expect(page).toHaveURL(/\/tools\/gantt\/local\/.+$/);
+      const localPath = new URL(page.url()).pathname;
       await page.getByRole("button", { name: "创建线上看板" }).click();
       await page.getByLabel("项目口令", { exact: true }).fill(passphrase);
-      await page.getByRole("button", { name: "创建并分享" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "创建线上看板" }).click();
       await page.waitForURL(/\/tools\/gantt\/[a-z0-9]{10}$/);
       await expect(page.getByRole("button", { name: "复制管理链接" })).toBeVisible();
       await page.keyboard.press("Escape");
@@ -281,6 +288,11 @@ test.describe("noel-psc end-to-end", () => {
       await expect(page.getByRole("button", { name: "新建任务" })).toHaveCount(0);
       await enter(replacement);
       await expect(member.getByText("已归档", { exact: true })).toBeVisible();
+      await page.getByRole("link", { name: "全部甘特图" }).click();
+      await expect(page.locator(`a[href="${new URL(shareUrl).pathname}"]`)).toContainText(title);
+      await page.getByRole("button", { name: "进行中", exact: true }).click();
+      await page.locator(`a[href="${localPath}"]`).click();
+      await expect(page.getByText("暂无任务", { exact: true })).toBeVisible();
     } finally {
       await peer.close();
     }
