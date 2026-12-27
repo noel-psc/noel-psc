@@ -57,6 +57,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/guestbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getGuestbook"];
+        put?: never;
+        post: operations["signGuestbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes/{code}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        get: operations["getNoteComments"];
+        put?: never;
+        post: operations["commentOnNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes/{code}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        get: operations["getCommentSettings"];
+        put: operations["setCommentSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Publish, hide, or edit one reply. A private message can only be hidden without a reply. */
+        put: operations["moderateMessage"];
+        post?: never;
+        delete: operations["deleteMessage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/note-images": {
         parameters: {
             query?: never;
@@ -671,6 +758,69 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        MessageStatus: "pending" | "published" | "hidden";
+        NewMessage: {
+            /** @description Leave blank for anonymous. */
+            nickname?: string;
+            /** @description Optional bare email address */
+            email?: string;
+            body: string;
+            /**
+             * @description Immutable. True prohibits publication and public replies.
+             * @default false
+             */
+            private: boolean;
+        };
+        PublicMessage: {
+            id: number;
+            /** @description Empty for anonymous */
+            nickname: string;
+            body: string;
+            /** @description Single author reply or empty string */
+            reply: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        MessageThread: {
+            /** @description Always true on the guestbook. Closed articles return false and an empty items array. */
+            enabled: boolean;
+            items: components["schemas"]["PublicMessage"][];
+            nextBefore?: number;
+        };
+        InboxMessage: {
+            id: number;
+            /** @description Empty for anonymous */
+            nickname: string;
+            body: string;
+            /** @description Single author reply or empty string */
+            reply: string;
+            /** Format: date-time */
+            createdAt: string;
+            status: components["schemas"]["MessageStatus"];
+            email: string;
+            private: boolean;
+            revision: number;
+            noteCode?: components["schemas"]["NoteCode"];
+            /** @description Last public title */
+            noteTitle?: string;
+            /** @description True only for published articles accepting comments */
+            noteOpen?: boolean;
+        };
+        MessageInbox: {
+            items: components["schemas"]["InboxMessage"][];
+            nextBefore?: number;
+        };
+        ModerateMessage: {
+            /** @enum {string} */
+            status: "published" | "hidden";
+            reply: string;
+            revision: number;
+        };
+        CommentSettings: {
+            enabled: boolean;
+            revision: number;
+        };
         NoteCode: string;
         /** @description Single line. Use an empty string for an untitled note. */
         NoteTitle: string;
@@ -1160,6 +1310,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Pass nextBefore from the previous page to read the next 20 entries. */
+        BeforeMessage: number;
         NoteCode: components["schemas"]["NoteCode"];
         ToolParam: components["schemas"]["ToolId"];
         /** @description Only draw/rooms, schedule/polls and gantt/boards are valid pairs. */
@@ -1249,6 +1401,254 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    getGuestbook: {
+        parameters: {
+            query?: {
+                /** @description Pass nextBefore from the previous page to read the next 20 entries. */
+                before?: components["parameters"]["BeforeMessage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only approved entries, newest first, without contact information */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    signGuestbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            /** @description Received for moderation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getNoteComments: {
+        parameters: {
+            query?: {
+                /** @description Pass nextBefore from the previous page to read the next 20 entries. */
+                before?: components["parameters"]["BeforeMessage"];
+            };
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only approved entries, newest first, without contact information */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    commentOnNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            /** @description Received for moderation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getCommentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Comment policy, versioned separately from the note */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setCommentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentSettings"];
+            };
+        };
+        responses: {
+            /** @description Comment policy, versioned separately from the note */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listInbox: {
+        parameters: {
+            query: {
+                status: components["schemas"]["MessageStatus"];
+                /** @description Pass nextBefore from the previous page to read the next 20 entries. */
+                before?: components["parameters"]["BeforeMessage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owner-only inbox by review state; optionally includes a contact email for manual replies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageInbox"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    moderateMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModerateMessage"];
+            };
+        };
+        responses: {
+            /** @description Message updated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Permanently removed the message */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
     uploadNoteImage: {

@@ -92,6 +92,8 @@ type Note struct {
 	PublishedRevision int64
 	Document          string
 	PublishedDocument string
+	CommentsEnabled   int64
+	CommentsRevision  int64
 }
 
 type NoteImage struct {
@@ -113,6 +115,19 @@ type ProjectCatalog struct {
 	Title     string
 	Archived  int64
 	ExpiresAt interface{}
+}
+
+type ReaderMessage struct {
+	ID        int64
+	NoteCode  sql.NullString
+	Nickname  string
+	Email     string
+	Body      string
+	Private   int64
+	Status    string
+	Reply     string
+	Revision  int64
+	CreatedAt int64
 }
 
 type ScheduleAvailability struct {

@@ -83,7 +83,7 @@ async function requestJSON<T>(
     throw new ApiError(resp.status, "HTTP_ERROR", `请求失败 (${resp.status})`);
   }
 
-  if (resp.status === 204) return undefined as T;
+  if (resp.status === 202 || resp.status === 204) return undefined as T;
   return (await resp.json()) as T;
 }
 
@@ -140,6 +140,31 @@ export const notesApi = {
   remove: (code: string, revision: number) => requestJSON<void>(draftPath(code), {
     method: "DELETE", body: { revision },
   }),
+};
+
+export type MessageStatus = components["schemas"]["MessageStatus"];
+export type NewMessage = components["schemas"]["NewMessage"];
+export type PublicMessage = components["schemas"]["PublicMessage"];
+export type InboxMessage = components["schemas"]["InboxMessage"];
+export type MessageThread = components["schemas"]["MessageThread"];
+export type MessageInbox = components["schemas"]["MessageInbox"];
+export type ModerateMessage = components["schemas"]["ModerateMessage"];
+export type CommentSettings = components["schemas"]["CommentSettings"];
+
+const threadPath = (code?: string) => code === undefined ? "/api/v1/guestbook" : `/api/v1/notes/${encodeURIComponent(code)}/comments`;
+const inboxPath = "/api/v1/workspace/messages";
+export const messagesApi = {
+  thread: (code?: string, before?: number) => requestJSON<MessageThread>(
+    threadPath(code) + (before === undefined ? "" : `?before=${before}`),
+  ),
+  submit: (body: NewMessage, code?: string) => requestJSON<void>(threadPath(code), { method: "POST", body }),
+  inbox: (status: MessageStatus, before?: number) => requestJSON<MessageInbox>(
+    `${inboxPath}?status=${status}` + (before === undefined ? "" : `&before=${before}`),
+  ),
+  moderate: (id: number, body: ModerateMessage) => requestJSON<void>(`${inboxPath}/${id}`, { method: "PUT", body }),
+  remove: (id: number, revision: number) => requestJSON<void>(`${inboxPath}/${id}`, { method: "DELETE", body: { revision } }),
+  settings: (code: string) => requestJSON<CommentSettings>(`${draftPath(code)}/comments`),
+  setSettings: (code: string, body: CommentSettings) => requestJSON<CommentSettings>(`${draftPath(code)}/comments`, { method: "PUT", body }),
 };
 
 const collections: Record<ToolId, string> = { draw: "rooms", schedule: "polls", gantt: "boards" };

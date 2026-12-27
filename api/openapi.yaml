@@ -62,6 +62,142 @@ paths:
               schema: { $ref: '#/components/schemas/PublishedNote' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/v1/guestbook:
+    get:
+      operationId: getGuestbook
+      tags: [messages]
+      parameters: &messagePage
+        - $ref: '#/components/parameters/BeforeMessage'
+      responses: &publicMessages
+        '200':
+          description: Only approved entries, newest first, without contact information
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageThread' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      operationId: signGuestbook
+      tags: [messages]
+      requestBody: &messageRequest
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewMessage' }
+      responses: &messageAccepted
+        '202': { description: Received for moderation, nothing published }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/notes/{code}/comments:
+    parameters: *noteParams
+    get:
+      operationId: getNoteComments
+      tags: [messages]
+      parameters: *messagePage
+      responses:
+        <<: *publicMessages
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: commentOnNote
+      tags: [messages]
+      requestBody: *messageRequest
+      responses:
+        <<: *messageAccepted
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/workspace/notes/{code}/comments:
+    parameters: *noteParams
+    get:
+      operationId: getCommentSettings
+      tags: [messages]
+      security: [{ Workspace: [] }]
+      responses: &commentSettingsResult
+        '200':
+          description: Comment policy, versioned separately from the note
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: setCommentSettings
+      tags: [messages]
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommentSettings' }
+      responses:
+        <<: *commentSettingsResult
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/messages:
+    get:
+      operationId: listInbox
+      tags: [messages]
+      security: [{ Workspace: [] }]
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/MessageStatus' }
+        - $ref: '#/components/parameters/BeforeMessage'
+      responses:
+        '200':
+          description: Owner-only inbox by review state; optionally includes a contact email for manual replies
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageInbox' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/workspace/messages/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    put:
+      operationId: moderateMessage
+      tags: [messages]
+      summary: Publish, hide, or edit one reply. A private message can only be hidden without a reply.
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModerateMessage' }
+      responses: &moderationResult
+        '204': { description: Message updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: deleteMessage
+      tags: [messages]
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        <<: *moderationResult
+        '204': { description: Permanently removed the message, email and reply }
+
   /api/v1/workspace/note-images:
     post:
       operationId: uploadNoteImage
@@ -918,6 +1054,11 @@ components:
     ScheduleSession: { type: apiKey, in: cookie, name: schedule_view }
     GanttSession: { type: apiKey, in: cookie, name: gantt_view }
   parameters:
+    BeforeMessage:
+      name: before
+      in: query
+      description: Pass nextBefore from the previous page to read the next 20 entries.
+      schema: { type: integer, minimum: 1 }
     NoteCode:
       name: code
       in: path
@@ -1038,6 +1179,73 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
+    MessageStatus: { type: string, enum: [pending, published, hidden] }
+    NewMessage:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        nickname: { type: string, maxLength: 32, description: Leave blank for anonymous. }
+        email: { type: string, maxLength: 254, description: Optional bare email address, never public. }
+        body: { type: string, minLength: 1, maxLength: 1000 }
+        private: { type: boolean, default: false, description: Immutable. True prohibits publication and public replies. }
+    PublicMessage:
+      type: object
+      additionalProperties: false
+      required: [id, nickname, body, reply, createdAt]
+      properties: &publicMessageFields
+        id: { type: integer, minimum: 1 }
+        nickname: { type: string, description: Empty for anonymous }
+        body: { type: string }
+        reply: { type: string, description: Single author reply or empty string }
+        createdAt: { type: string, format: date-time }
+    MessageThread:
+      type: object
+      additionalProperties: false
+      required: [enabled, items]
+      properties:
+        enabled: { type: boolean, description: Always true on the guestbook. Closed articles return false and an empty items array. }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicMessage' }
+        nextBefore: { type: integer, minimum: 1 }
+    InboxMessage:
+      type: object
+      additionalProperties: false
+      required: [id, nickname, body, reply, createdAt, status, email, private, revision]
+      properties:
+        <<: *publicMessageFields
+        status: { $ref: '#/components/schemas/MessageStatus' }
+        email: { type: string }
+        private: { type: boolean }
+        revision: { type: integer, minimum: 1 }
+        noteCode: { $ref: '#/components/schemas/NoteCode' }
+        noteTitle: { type: string, description: Last public title, blank for withdrawn or untitled notes }
+        noteOpen: { type: boolean, description: True only for published articles accepting comments }
+    MessageInbox:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InboxMessage' }
+        nextBefore: { type: integer, minimum: 1 }
+    ModerateMessage:
+      type: object
+      additionalProperties: false
+      required: [status, reply, revision]
+      properties:
+        status: { type: string, enum: [published, hidden] }
+        reply: { type: string, maxLength: 1000 }
+        revision: { type: integer, minimum: 1 }
+    CommentSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled, revision]
+      properties:
+        enabled: { type: boolean }
+        revision: { type: integer, minimum: 1 }
     NoteCode: { type: string, pattern: '^[a-z0-9]{12}$' }
     NoteTitle: { type: string, maxLength: 120, description: Single line. Use an empty string for an untitled note. }
     NoteBody: { type: string, maxLength: 50000, description: Literal text or the server-extracted text of a rich document }
