@@ -110,6 +110,7 @@ function renderNode({ type, text, attrs, marks, content }: NoteNode, key: number
 }
 
 interface ArticleProps {
+  cover?: ReactNode;
   title: string;
   body: string;
   document?: NoteDocument;
@@ -118,16 +119,17 @@ interface ArticleProps {
   truncated?: boolean;
 }
 
-export function NoteArticle({ title, body, document, publishedAt, permalink, truncated }: ArticleProps) {
+export function NoteArticle({ title, body, document, publishedAt, permalink, truncated, cover }: ArticleProps) {
   const date = <NoteDate value={publishedAt} />;
   const heading = title || date;
   return (
-    <article className="note-article">
+    <article className={cover ? "note-article record-layout" : "note-article"}>
+      {cover}
       <header>
-        {title && date}
         <h1>
           {permalink ? <Link to={permalink}>{heading}</Link> : heading}
         </h1>
+        {title && date}
       </header>
       <div className="note-text">
         {document && !truncated ? document.content.map(renderNode) :

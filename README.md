@@ -14,6 +14,14 @@
 - **撤回**：首页和单篇链接不再提供该文，草稿仍在工作台。再次发布会恢复原链接。撤回不能收回别人已取得的副本。
 - **保存**：停笔后自动保存私人草稿，也可用 Ctrl/Cmd + S 立即保存。等到「已保存」再换设备。草稿、公开稿和插图都在 `DATA_DIR` 的 SQLite 数据库中，不随协作项目过期。未保存的文字不写入浏览器存储。
 
+## 留言
+
+读者可以从站头进入 `/guestbook` 留言板。文章留言默认关闭。保存小记后，在正文下方勾选「允许文章留言」，发表后读者就能在单篇页留言。开关独立保存，不用重新发布正文。关闭留言或撤回文章时隐藏该文的所有留言，重新开放时恢复已经审核的内容。
+
+- 只填正文即可匿名留言。可选填昵称和邮箱，邮箱只给站长手动回信用，不显示在文章或留言板，也不发送自动邮件。
+- 在「工作台 → 留言」审核、回复、隐藏或删除留言。读者选择「只给 Noel 看」的文字不能公开；标为已读后可到「已隐藏」查看。
+- 永久删除留言会连同邮箱和回复一起删除。删除已撤回的小记时，也会删除该篇的所有留言。
+
 ## 甘特图
 
 打开「工具箱 → 项目进度」查看甘特图列表，或从「工作台 → 新建 → 新建甘特图」直接创建空白项目。列表中的「导入 JSON」会先预览，再创建独立项目。即使名称和任务 ID 相同，也不会替换原项目。
@@ -59,7 +67,7 @@ export WORKSPACE_PASSPHRASE_HASH
 
 - 领域术语表：[GLOSSARY.md](GLOSSARY.md)
 - 产品需求文档：[docs/PRD.md](docs/PRD.md)
-- 架构决策记录：[0001 模块化单体与前沿栈](docs/adr/0001-modular-monolith-and-stack.md)、[0002 免登录 Capability URL](docs/adr/0002-capability-url-authless-tools.md)、[0003 SSE 实时联机同步](docs/adr/0003-sse-realtime-room-sync.md)、[0004 私有甘特图](docs/adr/0004-private-gantt.md)、[0005 工作台与按项目授权](docs/adr/0005-owner-workspace.md)、[0006 小记发布](docs/adr/0006-journal-publication.md)、[0007 甘特图保留规则](docs/adr/0007-gantt-retention.md)、[0008 小记正文和插图](docs/adr/0008-journal-documents.md)
+- 架构决策记录：[0001 模块化单体与前沿栈](docs/adr/0001-modular-monolith-and-stack.md)、[0002 免登录 Capability URL](docs/adr/0002-capability-url-authless-tools.md)、[0003 SSE 实时联机同步](docs/adr/0003-sse-realtime-room-sync.md)、[0004 私有甘特图](docs/adr/0004-private-gantt.md)、[0005 工作台与按项目授权](docs/adr/0005-owner-workspace.md)、[0006 小记发布](docs/adr/0006-journal-publication.md)、[0007 甘特图保留规则](docs/adr/0007-gantt-retention.md)、[0008 小记正文和插图](docs/adr/0008-journal-documents.md)、[0009 读者留言](docs/adr/0009-reader-messages.md)
 - OpenAPI 契约：[api/openapi.yaml](api/openapi.yaml)
 - 视觉与交互规范：[docs/DESIGN.md](docs/DESIGN.md)
 

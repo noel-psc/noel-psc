@@ -104,7 +104,7 @@
   color: color-mix(in oklab, var(--danger) 75%, var(--ink));
 }
 @media (max-width: 47.999rem) {
-  .note-canvas .ProseMirror { min-height: clamp(10rem, 100svh - 31rem, 40rem); }
+  .note-canvas .ProseMirror { min-height: clamp(10rem, 100svh - 34rem - env(safe-area-inset-bottom), 40rem); }
 }
 @media (max-width: 39.99rem) {
   .note-state { margin-inline-start: auto; }

@@ -15,7 +15,7 @@ const CREATIONS = [
   { label: "发起抽签", icon: TOOLS.get("draw")!.icon, to: "/workspace/draw/new" },
   { label: "发起约时间", icon: TOOLS.get("schedule")!.icon, to: "/workspace/schedule/new" },
 ];
-const TABS = [{ id: "notes", label: "小记" }, { id: "projects", label: "协作项目" }];
+const TABS = [{ id: "notes", label: "小记" }, { id: "projects", label: "协作项目" }, { id: "messages", label: "留言" }] as const;
 const OPENED_AT = new Intl.DateTimeFormat("zh-CN", {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
 });
@@ -269,11 +269,12 @@ function CreateMenu() {
   );
 }
 
-export function WorkspaceHome({ notes }: { notes: ReactNode }) {
+export function WorkspaceHome({ notes, messages }: { notes: ReactNode; messages: ReactNode }) {
   const { concealed, error } = useWorkspace();
   const { state } = useLocation();
   const [params, setParams] = useSearchParams();
-  const active = params.get("tab") === "projects" ? "projects" : "notes";
+  const active = TABS.find(({ id }) => id === params.get("tab"))?.id ?? "notes";
+  const panels = { notes, projects: <WorkspaceProjects />, messages };
   return (
     <div className="space-y-5 sm:space-y-7 sm:pt-3">
       <div className="flex items-center justify-between gap-2">
@@ -286,14 +287,14 @@ export function WorkspaceHome({ notes }: { notes: ReactNode }) {
             aria-selected={active === id} tabIndex={active === id ? 0 : -1}
             onKeyDown={(event) => moveFocus(event, "tablist")}
             onClick={() => {
-              if (active !== id) setParams(id === "projects" ? { tab: id } : {}, { state });
+              if (active !== id) setParams(id === "notes" ? {} : { tab: id }, { state });
             }}>{label}</button>
         ))}
       </div>
       {TABS.map(({ id }) => (
         <div key={id} role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={active !== id} tabIndex={0}>
-          {/* Re-read the active list only after the session has been verified again. */}
-          {active === id && !concealed && !error && (id === "projects" ? <WorkspaceProjects /> : notes)}
+          {/* Inbox hides private rows itself, retaining a reply in progress until re-verification. */}
+          {active === id && (id === "messages" || (!concealed && !error)) && panels[id]}
         </div>
       ))}
     </div>

@@ -2,6 +2,7 @@ import { Suspense, useLayoutEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigationType } from "react-router";
 import { BookOpen, BriefcaseBusiness, FolderOpen, LayoutGrid, LockKeyhole, Moon, Sun } from "lucide-react";
 import { Modal } from "./Modal";
+import { JournalHeader } from "./JournalHeader";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { ApiError } from "../lib/api";
 import { useTheme } from "../lib/theme";
@@ -31,6 +32,7 @@ export function AppShell() {
   const section = pathname.split("/")[1].toLowerCase();
   const reading = !section || section === "notes";
   const active = reading ? "/" : `/${section}`;
+  const journal = reading || section === "guestbook" || section === "works";
   const wideTool = section === "tools" && !["/tools", "/tools/schedule", "/tools/gantt"].includes(pathname);
   const shellWidth = wideTool ? "max-w-[1160px]" : "max-w-[820px]";
 
@@ -51,8 +53,23 @@ export function AppShell() {
 
   if (lockError && status?.unlocked === false) setLockError("");
   if (confirmLock && !dirty) setConfirmLock(false);
+  const toggleLabel = isDark ? "切换为白昼主题" : "切换为夜幕主题";
+  const controls = <>
+    {(status?.unlocked || locking || lockError) && (
+      <button type="button" className="site-control px-2.5" aria-label="锁定工作台" title="锁定工作台"
+        onClick={() => dirty ? setConfirmLock(true) : void lockWorkspace()} disabled={locking}>
+        <LockKeyhole size={journal ? 18 : 16} aria-hidden />
+        {!journal && (locking ? "锁定中…" : "锁定工作台")}
+      </button>
+    )}
+    <button type="button" onClick={toggleTheme} aria-label={toggleLabel} title={toggleLabel}
+      className={journal ? "site-control" : "site-control w-11 bg-[var(--surface-high)]"}>
+      {isDark ? <Sun size={19} aria-hidden /> : <Moon size={19} aria-hidden />}
+    </button>
+  </>;
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className={journal ? "journal" : "flex min-h-dvh flex-col"}>
+      {journal ? <JournalHeader active={active}>{controls}</JournalHeader> : (
       <header className="sticky top-0 z-40 px-4 pt-3 sm:px-6">
         <div className={`site-bar mx-auto ${shellWidth}`}>
           <Link
@@ -69,36 +86,12 @@ export function AppShell() {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center justify-self-end gap-1">
-            {(status?.unlocked || locking || lockError) && (
-              <button type="button" className="site-control px-2.5"
-                onClick={() => dirty ? setConfirmLock(true) : void lockWorkspace()} disabled={locking}>
-                <LockKeyhole className="size-4" aria-hidden="true" />
-                {locking ? "锁定中…" : "锁定工作台"}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? "切换为白昼主题" : "切换为 DMS 夜幕主题"}
-              className="site-control w-11 bg-[var(--surface-high)]"
-            >
-              {isDark ? (
-                <Sun className="size-[18px] text-[var(--gold)]" aria-hidden="true" />
-              ) : (
-                <Moon className="size-[18px] text-[var(--primary)]" aria-hidden="true" />
-              )}
-            </button>
-          </div>
+          <div className="flex items-center justify-self-end gap-1">{controls}</div>
         </div>
-        {lockError && (
-          <p role="alert" className={`mx-auto mt-2 ${shellWidth} rounded-xl bg-[var(--danger-soft)] px-4 py-2 text-sm`}>
-            {lockError}
-          </p>
-        )}
       </header>
-
-      <main className={`mx-auto w-full ${shellWidth} flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pb-14`}>
+      )}
+      {lockError && <p role="alert" className={`mx-auto mt-2 ${shellWidth} rounded-xl bg-[var(--danger-soft)] px-4 py-2 text-sm`}>{lockError}</p>}
+      <main className={journal ? "journal-main" : `mx-auto w-full ${shellWidth} flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pb-14`}>
         <Suspense key={pageKey} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
           <Outlet context={{ setDirty, lockPending: confirmLock || locking }} />
         </Suspense>
@@ -113,7 +106,7 @@ export function AppShell() {
           </div>
         </Modal>
       )}
-      {!reading && section !== "works" && (
+      {!journal && (
         <footer className={`mx-auto hidden w-full ${shellWidth} items-center justify-between border-t border-[var(--border-subtle)] px-6 py-4 text-xs text-[var(--ink-muted)] md:flex`}>
           <span>noel-psc.cn</span>
           <a

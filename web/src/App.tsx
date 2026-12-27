@@ -9,10 +9,14 @@ import { WorksPage } from "./pages/WorksPage";
 import { HomePage } from "./pages/HomePage";
 
 // Load editors and tools only when their route mounts, after any access gate.
-const pages = import.meta.glob<{ default: ComponentType }>(["./notes/Note{List,Editor}.tsx", "./tools/*/*Page.tsx"]);
+const pages = import.meta.glob<{ default: ComponentType }>([
+  "./notes/Note{List,Editor}.tsx", "./tools/*/*Page.tsx", "./messages/MessageInbox.tsx", "./pages/Guestbook.tsx",
+]);
 const drawCreation = import.meta.glob<ComponentType>("./tools/draw/DrawPage.tsx", { import: "DrawCreatePage" });
 const NoteList = lazy(pages["./notes/NoteList.tsx"]);
 const NoteEditor = lazy(pages["./notes/NoteEditor.tsx"]);
+const MessageInbox = lazy(pages["./messages/MessageInbox.tsx"]);
+const Guestbook = lazy(pages["./pages/Guestbook.tsx"]);
 const DrawPage = lazy(pages["./tools/draw/DrawPage.tsx"]);
 const DrawCreatePage = lazy(async () => ({ default: await drawCreation["./tools/draw/DrawPage.tsx"]() }));
 const GanttPage = lazy(pages["./tools/gantt/GanttPage.tsx"]);
@@ -58,8 +62,9 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route index element={<HomePage />} />
     <Route path="notes/:code" element={<HomePage />} />
     <Route path="works" element={<WorksPage />} />
+    <Route path="guestbook" element={<Guestbook />} />
     <Route path="workspace" element={<WorkspacePage />}>
-      <Route index element={<WorkspaceHome notes={<NoteList />} />} />
+      <Route index element={<WorkspaceHome notes={<NoteList />} messages={<MessageInbox />} />} />
       <Route path="notes" element={<Navigate to="/workspace" replace />} />
       <Route path="notes/:code" element={<NoteEditor />} />
       <Route path="draw/new" element={<DrawCreatePage />} />

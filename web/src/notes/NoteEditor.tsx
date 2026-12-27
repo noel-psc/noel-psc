@@ -8,6 +8,7 @@ import { notesApi, type NoteDocument, type NoteDraft } from "../lib/api";
 import { NoteArticle } from "./NoteArticle";
 import { NoteData, NOTE_STATES } from "./NoteData";
 import { EditorTools } from "./EditorTools";
+import { CommentSwitch } from "../messages/CommentSwitch";
 import { literalDocument } from "./document";
 import { makeExtensions } from "./extensions";
 import { useNoteDraft, type Confirmation } from "./useNoteDraft";
@@ -18,7 +19,7 @@ const CONFIRMATIONS = {
   publish: { title: "发布小记？", action: "确认发布", detail: "发布后，任何人都可以在首页和小记链接中阅读正文、查看插图。" },
   update: { title: "更新公开稿？", action: "确认更新", detail: "当前草稿将替换公开稿，任何人都可以阅读。原链接和发布日期不变。" },
   withdraw: { title: "撤回小记？", action: "确认撤回", detail: "小记将从首页移除，原链接也将无法访问。草稿会保留。" },
-  remove: { title: "删除草稿？", action: "确认删除", detail: "这篇小记和未保存的修改都将永久删除，无法恢复。" },
+  remove: { title: "删除草稿？", action: "确认删除", detail: "这篇小记、未保存的修改及该文的留言和回复都会永久删除，无法恢复。" },
   reload: { title: "重新读取？", action: "确认重新读取", detail: "将用最近保存的草稿替换当前内容，未保存的修改会丢失。" },
 } satisfies Record<Confirmation, { title: string; action: string; detail: string }>;
 
@@ -120,6 +121,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
             <EditorContent editor={editor} />
           </div>
         </div>
+        {draft && !conflict && <CommentSwitch key={draft.code} code={draft.code} checkAccess={checkAccess} />}
         {draft && !conflict && (
           <div className="note-secondary">
             <button type="button" className="site-control note-remove" disabled={pending}

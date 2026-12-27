@@ -1,0 +1,204 @@
+.reader-messages {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.reader-guestbook h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.42em;
+  margin-bottom: clamp(1.5rem, 4vw, 2.25rem);
+}
+
+.reader-guestbook h1::after {
+  content: "";
+  width: 0.87em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side,
+    var(--surface) 8%, var(--primary) 10% 34%, var(--ink) 36% 57%,
+    var(--ink-muted) 59% 62%, var(--ink) 64% 75%, var(--ink-muted) 77% 80%, var(--ink) 82%);
+}
+
+.reader-comments {
+  margin-top: clamp(2.75rem, 6vw, 4.5rem);
+  padding-top: 1.125rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.reader-messages-heading,
+.reader-message-caption,
+.reader-message-actions,
+.reader-message-list header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.reader-messages-heading h2 {
+  font-size: 1.375rem;
+  font-weight: 650;
+}
+
+.reader-messages .site-control {
+  padding-inline: 0.875rem;
+  color: var(--primary);
+}
+
+.reader-messages .site-control:hover {
+  background: var(--surface-high);
+}
+
+.reader-messages-heading .site-control {
+  margin-right: -0.875rem;
+}
+
+.reader-comments form {
+  margin-top: 1rem;
+}
+
+.reader-messages form {
+  margin-bottom: 2rem;
+  font-size: 0.9375rem;
+}
+
+.reader-messages fieldset {
+  min-width: 0;
+}
+
+.reader-message-caption span,
+.reader-message-contact span,
+.reader-messages fieldset p,
+.reader-messages-status,
+.reader-message-list time {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+
+.reader-message-caption span,
+.reader-message-list time {
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-messages textarea,
+.reader-message-contact input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: 0.375rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  background: var(--surface-low);
+  font-size: max(16px, 1rem);
+  line-height: 1.5;
+}
+
+.reader-messages textarea {
+  min-height: 7rem;
+  line-height: 1.8;
+  resize: vertical;
+}
+
+.reader-messages :is(textarea, input)::placeholder {
+  color: var(--ink-muted);
+}
+
+.reader-message-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-block: 1rem 0.5rem;
+}
+
+.reader-message-contact label {
+  min-width: 0;
+  flex: 1 1 10rem;
+}
+
+.reader-message-contact label:last-child {
+  flex: 1.5 1 14rem;
+}
+
+.reader-message-actions {
+  flex-wrap: wrap;
+  margin-block: 0.875rem 0.375rem;
+}
+
+.reader-message-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.reader-message-actions input {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--primary);
+}
+
+.reader-messages [role="alert"],
+.reader-messages fieldset .reader-message-error {
+  color: var(--danger);
+}
+
+.reader-messages fieldset p.reader-message-error {
+  margin-top: 0.375rem;
+}
+
+.reader-messages-status {
+  margin-top: 1.25rem;
+}
+
+.reader-messages-status .site-control {
+  margin-left: -0.875rem;
+}
+
+.reader-message-list li {
+  padding-block: 1.5rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.reader-comments .reader-message-list li:first-child {
+  border-top: none;
+}
+
+.reader-message-list header {
+  align-items: baseline;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.reader-message-list time {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
+.reader-message-list p {
+  margin-top: 0.5rem;
+  font-family: var(--reader-serif);
+  font-size: 1.0625rem;
+  line-height: 1.85;
+  white-space: pre-wrap;
+}
+
+.reader-message-reply {
+  margin: 1rem 0 0 clamp(0.625rem, 3vw, 1.5rem);
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--primary);
+}
+
+.reader-message-reply strong {
+  color: var(--primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.reader-message-reply p {
+  margin-top: 0.25rem;
+}

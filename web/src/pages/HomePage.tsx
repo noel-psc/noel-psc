@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { ApiError, notesApi, type NoteFeed } from "../lib/api";
 import { NoteArticle, NoteDate } from "../notes/NoteArticle";
+import { Vinyl } from "../notes/Vinyl";
+import type { ReaderMessages } from "../messages/ReaderMessages";
+
+const thread = import.meta.glob<typeof ReaderMessages>("../messages/ReaderMessages.tsx", { import: "ReaderMessages" });
+const Comments = lazy(async () => ({ default: await thread["../messages/ReaderMessages.tsx"]() }));
 
 function ReadingPage({ code }: { code?: string }) {
   const [content, setContent] = useState<NoteFeed | "missing" | "failed" | null>(null);
@@ -45,8 +50,9 @@ function ReadingPage({ code }: { code?: string }) {
   }, [pageTitle]);
 
   return (
-    <div className="note-reading">
-      {code && <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>}
+    <div className="journal-reading">
+      {code && (content === "missing" || content === "failed") &&
+        <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>}
       {content === null ? (
         <p role="status" className="text-[var(--ink-muted)]">正在读取小记…</p>
       ) : content === "failed" ? (
@@ -60,14 +66,20 @@ function ReadingPage({ code }: { code?: string }) {
           <p>链接有误，或这篇小记已撤回。</p>
         </section>
       ) : !note ? (
-        <section className="note-message">
-          <h1 className="site-title">小记</h1>
-          <p>还没有公开的小记。</p>
+        <section className="record-layout">
+          <Vinyl />
+          <div className="note-message"><h1 className="site-title">小记</h1>
+            <p>还没有公开的小记。</p><Link className="note-link" to="/guestbook">去留言板</Link>
+          </div>
         </section>
       ) : (
         <>
           <NoteArticle title={note.title} body={note.body} document={note.document} publishedAt={note.publishedAt}
-            permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
+            cover={<Vinyl />} permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
+          {code && <div className="after-article">
+            <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>
+            <Suspense fallback={null}><Comments code={code} /></Suspense>
+          </div>}
           {content.earlier.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
             <h2 id="earlier-notes">更早的小记</h2>
             <ul>

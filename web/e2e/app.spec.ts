@@ -4,7 +4,8 @@ test.describe("noel-psc end-to-end", () => {
   test("journal and works have separate routes with verified projects and a persistent theme", async ({ page }) => {
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "主导航" });
-    await expect(nav.getByRole("link")).toHaveText(["小记", "作品", "工具箱", "工作台"]);
+    await expect(nav.getByRole("link")).toHaveText(["小记", "作品", "工具箱", "留言板"]);
+    await expect(page.getByRole("link", { name: "工作台", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "小记" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeAttached();
     await expect(page.getByRole("main").getByRole("link", { name: /程园小二|团队抽签/ })).toHaveCount(0);
@@ -300,9 +301,11 @@ test.describe("noel-psc end-to-end", () => {
 
   test("mobile viewport has no horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/", "/works", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
+    for (const path of ["/", "/works", "/guestbook", "/tools", "/workspace", "/tools/draw", "/tools/schedule", "/tools/gantt"]) {
       await page.goto(path);
-      await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["小记", "作品", "工具箱", "工作台"]);
+      const reading = ["/", "/works", "/guestbook"].includes(path);
+      await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link"))
+        .toHaveText(["小记", "作品", "工具箱", reading ? "留言板" : "工作台"]);
       if (path === "/workspace") await expect(page.getByLabel("站长口令")).toBeVisible();
       if (path === "/tools/draw" || path === "/tools/schedule") await expect(page.getByLabel("访问范围")).toBeVisible();
       const overflow = await page.evaluate(

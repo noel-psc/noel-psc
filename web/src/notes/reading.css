@@ -10,7 +10,7 @@
   padding-block: clamp(1rem, 3vw, 2.5rem) 2rem;
 }
 
-.note-article > header { margin-bottom: clamp(1.5rem, 3vw, 2rem); }
+:where(.note-article) > header { margin-bottom: clamp(1.5rem, 3vw, 2rem); }
 .note-article > header > time,
 .note-archive time {
   display: block;
@@ -19,14 +19,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.note-article h1 {
+:where(.note-article) h1 {
   font-size: clamp(1.625rem, 3vw, 2.125rem);
   font-weight: 680;
   letter-spacing: -0.02em;
   line-height: 1.4;
   text-wrap: pretty;
 }
-.note-article header > time + h1 { margin-top: 0.75rem; }
+:where(.note-article) header > h1 + time { margin-top: 0.75rem; }
 .note-article h1 a { color: inherit; }
 .note-article h1 time { font-size: 0.8em; font-weight: 550; }
 
@@ -197,7 +197,6 @@
 }
 .note-text + .note-link { margin-top: 1.125rem; }
 .note-back { margin-bottom: 1.75rem; font-size: 0.9rem; }
-.note-reading:has(.note-back) { padding-top: 0; }
 .note-message p { margin-top: 1.25rem; color: var(--ink-muted); }
 
 .note-archive {
