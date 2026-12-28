@@ -47,7 +47,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the last published text, never unpublished edits */
+        /** Read the last published text and its immediate public neighbours */
         get: operations["getPublishedNote"];
         put?: never;
         post?: never;
@@ -1034,7 +1034,12 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        PublishedNote: {
+        NoteLink: {
+            code: components["schemas"]["NoteCode"];
+            /** @description Public title or opening of an untitled note */
+            label: string;
+        };
+        NoteExcerpt: {
             code: components["schemas"]["NoteCode"];
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
@@ -1044,8 +1049,22 @@ export interface components {
             /** Format: date-time */
             publishedAt: string;
         };
+        PublishedNote: {
+            code: components["schemas"]["NoteCode"];
+            title: components["schemas"]["NoteTitle"];
+            author?: components["schemas"]["NoteAuthor"];
+            body: components["schemas"]["NoteBody"];
+            /** @description Absent for plain text and truncated feed excerpts. */
+            document?: components["schemas"]["NoteDocument"];
+            /** Format: date-time */
+            publishedAt: string;
+            /** @description Previous older publication */
+            older?: components["schemas"]["NoteLink"];
+            /** @description Next newer publication */
+            newer?: components["schemas"]["NoteLink"];
+        };
         NoteFeed: {
-            latest?: components["schemas"]["PublishedNote"];
+            latest?: components["schemas"]["NoteExcerpt"];
             /** @description True only if latest.body is an excerpt */
             truncated?: boolean;
             earlier: {
@@ -1500,7 +1519,9 @@ export interface operations {
     getNoteFeed: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1509,18 +1530,31 @@ export interface operations {
             /** @description Newest first. No drafts, even for the owner. */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["NoteFeed"];
                 };
             };
+            /** @description The current public representation matches the supplied validator. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getPublishedNote: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
             path: {
                 code: components["parameters"]["NoteCode"];
             };
@@ -1528,14 +1562,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Full public text */
+            /** @description Full public text. Ordered by publication instant and then code, both descending. Absent neighbours are omitted. */
             200: {
                 headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PublishedNote"];
                 };
+            };
+            /** @description The current public representation matches the supplied validator. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: components["responses"]["NotFound"];
         };

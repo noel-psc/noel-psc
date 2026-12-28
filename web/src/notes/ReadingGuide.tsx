@@ -97,7 +97,7 @@ export function ReadingGuide({ code, metadata, headings }: GuideProps) {
   const { guide, active } = useReadingPosition(headings);
   const current = headings[active];
   const chapter = current?.parent ?? current?.id;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => !!document.querySelector(".reading-toc details[open]"));
   const contents = useRef<HTMLDivElement>(null);
   const listId = useId();
 

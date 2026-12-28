@@ -1,5 +1,5 @@
 -- name: GetLatestNote :one
-SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at, published_revision,
+SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
        CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1;
 
@@ -9,7 +9,23 @@ SELECT code, published_title, published_author, published_at,
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT -1 OFFSET 1;
 
 -- name: GetPublishedNote :one
-SELECT code, published_title, published_author, published_body, published_document, published_at, published_revision FROM notes WHERE code = ? AND published_at > 0;
+SELECT n.code, n.published_title, n.published_author, n.published_body, n.published_document, n.published_at,
+       older.code AS older_code, older.published_title AS older_title,
+       CAST(CASE WHEN older.published_title = '' THEN substr(older.published_body, 1, 60) ELSE '' END AS TEXT) AS older_opening,
+       newer.code AS newer_code, newer.published_title AS newer_title,
+       CAST(CASE WHEN newer.published_title = '' THEN substr(newer.published_body, 1, 60) ELSE '' END AS TEXT) AS newer_opening
+FROM notes n
+LEFT JOIN notes older ON older.code = (
+    SELECT p.code FROM notes p
+    WHERE p.published_at > 0 AND (p.published_at, p.code) < (n.published_at, n.code)
+    ORDER BY p.published_at DESC, p.code DESC LIMIT 1
+)
+LEFT JOIN notes newer ON newer.code = (
+    SELECT p.code FROM notes p
+    WHERE p.published_at > 0 AND (p.published_at, p.code) > (n.published_at, n.code)
+    ORDER BY p.published_at, p.code LIMIT 1
+)
+WHERE n.code = ? AND n.published_at > 0;
 
 -- name: ListWorkspaceNotes :many
 SELECT code, title, author, revision, updated_at, published_revision,
@@ -26,10 +42,10 @@ RETURNING code, title, author, body, document, revision, updated_at, published_a
 -- name: CreatePublishedNote :one
 INSERT INTO notes(
     code, title, author, body, document, updated_at, revision,
-    published_title, published_author, published_body, published_document, published_at, published_revision
+    published_title, published_author, published_body, published_document, published_at, published_revision, published_updated_at
 ) VALUES (
     sqlc.arg(code), sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1,
-    sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1
+    sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1, sqlc.arg(now_ms)
 )
 RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
 
@@ -47,13 +63,14 @@ RETURNING code, title, author, body, document, revision, updated_at, published_a
 -- name: PublishNote :one
 UPDATE notes SET published_title = title, published_author = author, published_body = body, published_document = document,
     published_at = CASE WHEN published_at = 0 THEN sqlc.arg(now_ms) ELSE published_at END,
-    updated_at = sqlc.arg(now_ms), published_revision = revision + 1, revision = revision + 1
+    updated_at = sqlc.arg(now_ms), published_updated_at = sqlc.arg(now_ms),
+    published_revision = revision + 1, revision = revision + 1
 WHERE code = sqlc.arg(code) AND revision = sqlc.arg(revision) AND published_revision < revision AND body <> ''
 RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: WithdrawNote :one
 UPDATE notes SET published_title = '', published_author = '', published_body = '', published_document = '', published_at = 0,
-    published_revision = 0, updated_at = ?, revision = revision + 1
+    published_revision = 0, published_updated_at = NULL, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ? AND published_at > 0
 RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
 
@@ -91,9 +108,9 @@ DELETE FROM note_images WHERE touched_at < unixepoch() - 86400
 SELECT COUNT(*) FROM note_submissions WHERE status = 'pending';
 
 -- name: ListPublishedNotesForRSS :many
-SELECT code, published_title, published_author, CAST(substr(published_body, 1, 320) AS TEXT) AS excerpt, published_at, updated_at
+SELECT code, published_title, published_author, CAST(substr(published_body, 1, 320) AS TEXT) AS excerpt, published_at
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 20;
 
 -- name: ListPublishedNoteSlugs :many
-SELECT code, published_at, updated_at
+SELECT code, published_updated_at
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC;

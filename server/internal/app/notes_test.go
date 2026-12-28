@@ -44,6 +44,8 @@ type publicResponse struct {
 	Body        string          `json:"body"`
 	PublishedAt time.Time       `json:"publishedAt"`
 	Document    *jsontext.Value `json:"document"`
+	Older       *publicNoteLink `json:"older"`
+	Newer       *publicNoteLink `json:"newer"`
 }
 
 type feedResponse struct {

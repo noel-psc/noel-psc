@@ -1,0 +1,89 @@
+{{define "head" -}}
+<title>{{.Title}} · Noel</title>
+{{if .Canonical}}<link data-reading-head rel="canonical" href="{{.Canonical}}" />{{end}}
+{{if and .Note (not .Feed)}}
+<meta data-reading-head name="description" content="{{.Description}}" />
+<meta data-reading-head property="og:title" content="{{.Title}}" />
+<meta data-reading-head property="og:description" content="{{.Description}}" />
+<meta data-reading-head property="og:type" content="article" />
+<meta data-reading-head property="og:url" content="{{.Canonical}}" />
+{{else if not .Feed}}<meta data-reading-head name="robots" content="noindex" />{{end}}
+{{- end}}
+
+{{define "date"}}<time datetime="{{timestamp .}}">{{date .}}</time>{{end}}
+{{define "author"}}{{if .}}<span class="note-byline">投稿 · <bdi>{{.}}</bdi></span>{{end}}{{end}}
+{{define "heading"}}{{if .Title}}{{.Title}}{{else}}{{template "date" .PublishedAt}}{{end}}{{end}}
+
+{{define "reading" -}}
+<div class="journal">
+  <a href="#main-content" class="skip-link">跳至正文</a>
+  <header class="journal-header">
+    <a href="/" class="noel-wordmark" aria-label="Noel">
+      <svg viewBox="0 0 154 70" width="154" height="70" aria-hidden="true"><use href="#noel-signature" /></svg>
+    </a>
+    <nav aria-label="主导航"><a href="/" aria-current="page">小记</a><a href="/works">作品</a><a href="/tools">工具箱</a><a href="/guestbook">留言板</a></nav>
+    <div class="journal-utils"><a href="/workspace">工作台</a></div>
+  </header>
+  <main id="main-content" tabindex="-1" class="journal-main">
+    <div class="journal-reading">
+      {{with .Note}}
+      {{$body := .RenderBody}}{{$truncated := and $.Feed $.Feed.Truncated}}
+      <article class="note-article reading-spread">
+        <header><h1{{if not .Title}} class="untitled"{{end}}>{{if $.Feed}}<a href="/notes/{{.Code}}">{{template "heading" .}}</a>{{else}}{{template "heading" .}}{{end}}</h1></header>
+        <aside class="reading-guide" aria-label="文章导览">
+          <div class="reading-imprint">
+            <div class="mini-record" aria-hidden="true"><span></span></div>
+            {{$minutes := and (not $.Feed) $body.Minutes}}
+            {{if or .Title .Author $minutes}}
+            <div class="note-meta">
+              {{if .Title}}{{template "date" .PublishedAt}}{{end}}{{template "author" .Author}}
+              {{if $minutes}}<span class="note-reading-time">约 {{$minutes}} 分钟</span>{{end}}
+            </div>
+            {{end}}
+          </div>
+          {{if ge (len $body.Headings) 2}}
+          <nav aria-label="本文目录" class="reading-toc">
+            <details>
+              <summary class="toc-toggle">本文目录<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
+              <div class="toc-sections">{{range $body.Headings}}
+                <a href="#{{.ID}}"{{if .Subsection}} class="toc-subsection"{{end}}>{{.Text}}</a>
+              {{end}}</div>
+            </details>
+          </nav>
+          {{end}}
+        </aside>
+        <div class="note-text{{if and $body.ShortQuote (not $truncated)}} short-quote{{end}}"{{if not $truncated}} data-complete="true"{{end}}>{{$body.HTML}}</div>
+        {{if $truncated}}<a class="note-link" href="/notes/{{.Code}}">继续阅读</a>{{end}}
+      </article>
+      {{else with .Feed}}
+      <section class="note-message"><h1 class="site-title">小记</h1><p>还没有公开的小记。</p></section>
+      {{else}}
+      <section class="note-message"><h1 class="site-title">找不到这篇小记</h1><p>链接有误，或这篇小记已撤回。</p><a class="note-link" href="/">返回小记列表</a></section>
+      {{end}}
+      {{with .Feed}}
+      {{if .Earlier}}
+      <section class="note-archive" aria-labelledby="earlier-notes">
+        <h2 id="earlier-notes">更早的小记</h2>
+        <ul>{{range .Earlier}}<li><a class="note-archive-entry" href="/notes/{{.Code}}">
+          <span class="note-archive-label">{{.Label}}</span><span class="note-archive-leader" aria-hidden="true"></span>
+          <span class="note-archive-meta">{{template "author" .Author}}{{template "date" .PublishedAt}}</span>
+        </a></li>{{end}}</ul>
+      </section>
+      {{end}}
+      <div class="after-article"><a class="note-rss-link" href="/rss.xml">RSS 订阅</a></div>
+      {{else with .Note}}
+      <footer class="after-article">
+        <div class="article-utilities"><a class="note-link" href="/">返回小记</a></div>
+        {{if or .Older .Newer}}
+        <nav class="note-pager" aria-label="相邻小记">
+          {{with .Older}}<a href="/notes/{{.Code}}" rel="prev"><small>上一篇</small><span><bdi>{{.Label}}</bdi></span></a>{{end}}
+          {{with .Newer}}<a href="/notes/{{.Code}}" rel="next"><small>下一篇</small><span><bdi>{{.Label}}</bdi></span></a>{{end}}
+        </nav>
+        {{end}}
+      </footer>
+      {{end}}
+    </div>
+  </main>
+</div>
+<script id="public-reading" type="application/json">{{.Initial}}</script>
+{{- end}}

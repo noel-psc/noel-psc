@@ -13,7 +13,6 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
@@ -111,10 +110,7 @@ func (h *Handler) image(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if row.IsPublished == 1 {
 		etag := `"img-` + id + `"`
-		w.Header().Set("Cache-Control", "public, no-cache")
-		w.Header().Set("ETag", etag)
-		if matchETag(r.Header.Get("If-None-Match"), etag) {
-			w.WriteHeader(http.StatusNotModified)
+		if httpx.NotModified(w, r, etag) {
 			return
 		}
 	} else {
@@ -125,16 +121,6 @@ func (h *Handler) image(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(row.Data)
 	}
-}
-
-func matchETag(header, etag string) bool {
-	for part := range strings.SplitSeq(header, ",") {
-		tag := strings.TrimSpace(part)
-		if tag == "*" || tag == etag || strings.TrimPrefix(tag, "W/") == etag {
-			return true
-		}
-	}
-	return false
 }
 
 // DeleteUnusedImages removes images left unreferenced for over a day.

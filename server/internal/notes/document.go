@@ -149,22 +149,36 @@ type documentText struct {
 }
 
 func readDocument(raw jsontext.Value) (string, map[string]struct{}, error) {
-	var root struct {
-		Type    string         `json:"type"`
-		Content elements[node] `json:"content"`
-	}
-	if err := json.Unmarshal(raw, &root, json.RejectUnknownMembers(true)); err != nil || root.Type != "doc" {
-		return "", nil, invalidDocument
-	}
 	var d documentText
-	if !d.blocks(root.Content) {
-		return "", nil, invalidDocument
+	if _, err := decodeDocument(raw, &d); err != nil {
+		return "", nil, err
 	}
 	return d.text.String(), d.images, nil
 }
 
+// A nil collector validates the tree without rebuilding the published text and image index.
+func decodeDocument(raw jsontext.Value, d *documentText) ([]node, error) {
+	var root struct {
+		Type    string         `json:"type"`
+		Content elements[node] `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &root, json.RejectUnknownMembers(true)); err != nil || root.Type != "doc" || !d.blocks(root.Content) {
+		return nil, invalidDocument
+	}
+	return root.Content, nil
+}
+
+func (d *documentText) writeText(s string) {
+	if d != nil {
+		d.text.WriteString(s)
+	}
+}
+
 // Track empty paragraphs separately from the number of bytes written.
 func (d *documentText) startBlock() {
+	if d == nil {
+		return
+	}
 	if d.started {
 		d.text.WriteString("\n\n")
 	}
@@ -221,9 +235,9 @@ func (d *documentText) inline(nodes []node, code bool) bool {
 		}
 		switch n.Type {
 		case "text":
-			d.text.WriteString(string(n.Text))
+			d.writeText(string(n.Text))
 		case "hardBreak":
-			d.text.WriteByte('\n')
+			d.writeText("\n")
 		case "inlineMath":
 			if !d.math(n.Attrs) {
 				return false
@@ -240,7 +254,7 @@ func (d *documentText) math(a attributes) bool {
 	if !a.only("latex") || strings.TrimSpace(latex) == "" {
 		return false
 	}
-	d.text.WriteString(latex)
+	d.writeText(latex)
 	return true
 }
 
@@ -254,6 +268,9 @@ func (d *documentText) image(a attributes) bool {
 		if !ok || width < 25 || width > 100 {
 			return false
 		}
+	}
+	if d == nil {
+		return true
 	}
 	if d.images == nil {
 		d.images = make(map[string]struct{})

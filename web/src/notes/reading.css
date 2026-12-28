@@ -198,6 +198,9 @@
   font-size: 0.75rem;
 }
 .note-code-lang {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
   text-transform: lowercase;
 }
 .note-code-copy {

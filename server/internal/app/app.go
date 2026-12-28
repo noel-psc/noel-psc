@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -74,14 +75,19 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	gantt.NewHandler(ganttSvc, broker).RegisterRoutes(mux)
 	accessSvc.RegisterRoutes(mux)
 	noteSubmissions := httpx.NewRateLimiter(min(cfg.RateLimitRPM, 3), 3, cfg.TrustedProxies)
-	notes.NewHandler(sqlDB, cfg.WorkspacePassphraseHash != "", noteSubmissions).RegisterRoutes(mux)
+	journal := notes.NewHandler(sqlDB, cfg.WorkspacePassphraseHash != "", noteSubmissions)
+	journal.RegisterRoutes(mux)
 	// Guestbook and article submissions share one additional per-source budget.
 	submissions := httpx.NewRateLimiter(min(cfg.RateLimitRPM, 3), 3, cfg.TrustedProxies)
 	messages.NewHandler(sqlDB, cfg.WorkspacePassphraseHash != "", submissions).RegisterRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	})
-	mux.Handle("/", a.newSPAHandler(distFS))
+	spa, err := newSPAHandler(distFS, journal)
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("/", spa)
 
 	limiter := httpx.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.TrustedProxies)
 	var root http.Handler = mux
@@ -183,12 +189,20 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (a *App) newSPAHandler(distFS fs.FS) http.Handler {
+func newSPAHandler(distFS fs.FS, journal *notes.Handler) (http.Handler, error) {
 	fileServer := http.FileServer(http.FS(distFS))
-	indexBytes, indexErr := fs.ReadFile(distFS, "index.html")
-	var indexETag string
-	if indexErr == nil {
-		indexETag = weakETag(indexBytes)
+	indexBytes, err := fs.ReadFile(distFS, "index.html")
+	if errors.Is(err, fs.ErrNotExist) {
+		// In split development Vite serves the website before the first build.
+		return http.NotFoundHandler(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	index := httpx.NewPublicResponse(htmlType, indexBytes)
+	reading, err := newReadingShell(indexBytes, journal)
+	if err != nil {
+		return nil, err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -198,7 +212,7 @@ func (a *App) newSPAHandler(distFS fs.FS) http.Handler {
 
 		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if cleanPath == "" || cleanPath == "." {
-			serveIndexHTML(w, r, indexBytes, indexETag, indexErr)
+			reading.serve(w, r, "")
 			return
 		}
 
@@ -220,36 +234,10 @@ func (a *App) newSPAHandler(distFS fs.FS) http.Handler {
 			return
 		}
 
-		if indexErr == nil {
-			if code, ok := strings.CutPrefix(cleanPath, "notes/"); ok && code != "" && !strings.Contains(code, "/") {
-				if title, desc, found := a.lookupNoteMeta(r, code); found {
-					rendered := injectNoteMeta(indexBytes, title, desc, siteOrigin+"/notes/"+code)
-					serveIndexHTML(w, r, rendered, weakETag(rendered), nil)
-					return
-				}
-			}
-		}
-
-		serveIndexHTML(w, r, indexBytes, indexETag, indexErr)
-	})
-}
-
-func serveIndexHTML(w http.ResponseWriter, r *http.Request, data []byte, etag string, loadErr error) {
-	if loadErr != nil {
-		http.Error(w, "index.html not found", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	if etag != "" {
-		w.Header().Set("ETag", etag)
-		if matchETag(r.Header.Get("If-None-Match"), etag) {
-			w.WriteHeader(http.StatusNotModified)
+		if code, ok := strings.CutPrefix(cleanPath, "notes/"); ok && !strings.Contains(code, "/") {
+			reading.serve(w, r, code)
 			return
 		}
-	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
-	}
+		index.ServeHTTP(w, r)
+	}), nil
 }

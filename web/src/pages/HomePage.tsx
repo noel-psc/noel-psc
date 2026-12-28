@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Link2, Rss } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { ApiError, notesApi, type NoteFeed } from "../lib/api";
+import { ApiError, notesApi, type NoteFeed, type PublishedNote } from "../lib/api";
 import { ArticleSkeleton } from "../components/Skeleton";
 import { useToast } from "../components/ToastContext";
 import { NoteArticle, NoteDate } from "../notes/NoteArticle";
@@ -25,24 +25,34 @@ function groupEarlierByYear(items: EarlierNote[]): Array<{ year: string; items: 
   return groups;
 }
 
-interface Neighbours {
-  older?: Pick<EarlierNote, "code" | "label">;
-  newer?: Pick<EarlierNote, "code" | "label">;
+type ReadingResult = NoteFeed | PublishedNote | "missing" | "failed" | null;
+
+function initialReading(code?: string): ReadingResult {
+  // This data block lives inside #root. React replaces it on the first commit;
+  // a later visit (including Back) must never reuse the previous publication.
+  const source = document.getElementById("public-reading")?.textContent;
+  if (!source) return null;
+  // History can recreate the document from cached HTML without revalidating
+  // its ETag. A publication may have been withdrawn in the meantime.
+  const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  if (navigation?.type === "back_forward") return null;
+  const initial: NoteFeed | PublishedNote | null = JSON.parse(source);
+  if (!initial) return "missing";
+  if ("code" in initial) return initial.code === code ? initial : null;
+  return code ? null : initial;
 }
 
-function neighbours({ latest, earlier }: NoteFeed, code: string): Neighbours | null {
-  if (!latest) return null;
-  if (latest.code === code) return earlier.length ? { older: earlier[0] } : null;
-  const index = earlier.findIndex((item) => item.code === code);
-  if (index === -1) return null;
-  const newer = index > 0 ? earlier[index - 1] : {
-    code: latest.code,
-    label: latest.title || Array.from(latest.body.trim().split("\n", 1)[0]).slice(0, 60).join(""),
-  };
-  return { older: earlier[index + 1], newer };
+function opening(text: string, count: number) {
+  let end = 0;
+  for (const character of text) {
+    if (count-- === 0) break;
+    end += character.length;
+  }
+  return text.slice(0, end);
 }
 
-function NotePager({ older, newer }: Neighbours) {
+function NotePager({ older, newer }: Pick<PublishedNote, "older" | "newer">) {
+  if (!older && !newer) return null;
   return (
     <nav className="note-pager" aria-label="相邻小记">
       {older && <Link to={`/notes/${older.code}`} rel="prev">
@@ -59,23 +69,16 @@ function NotePager({ older, newer }: Neighbours) {
 
 function ReadingPage({ code }: { code?: string }) {
   const { notify } = useToast();
-  const [content, setContent] = useState<NoteFeed | "missing" | "failed" | null>(null);
-  const [adjacent, setAdjacent] = useState<Neighbours | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [content, setContent] = useState(() => initialReading(code));
+  const [attempt, setAttempt] = useState(content === null ? 1 : 0);
 
   useEffect(() => {
     let generation = 0;
     async function load() {
       const current = ++generation;
       try {
-        const data = code ? { latest: await notesApi.published(code), earlier: [] } : await notesApi.feed();
-        if (generation !== current) return;
-        setContent(data);
-        // A slow or unavailable archive must never block reading the requested article.
-        if (code) {
-          const links = await notesApi.feed().then((feed) => neighbours(feed, code), () => null);
-          if (generation === current) setAdjacent(links);
-        }
+        const data = code ? await notesApi.published(code) : await notesApi.feed();
+        if (generation === current) setContent(data);
       } catch (error) {
         if (generation !== current) return;
         setContent(code && error instanceof ApiError && error.status === 404 ? "missing" : "failed");
@@ -87,7 +90,7 @@ function ReadingPage({ code }: { code?: string }) {
     function restore(event: PageTransitionEvent) {
       if (event.persisted) void load();
     }
-    void load();
+    if (attempt > 0) void load();
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("pageshow", restore);
     return () => {
@@ -97,9 +100,14 @@ function ReadingPage({ code }: { code?: string }) {
     };
   }, [code, attempt]);
 
-  const note = content && typeof content === "object" ? content.latest : undefined;
-  const pageTitle = code && note?.title ? `${note.title} · Noel` : "小记 · Noel";
-  const yearGroups = content && typeof content === "object" ? groupEarlierByYear(content.earlier) : [];
+  const result = typeof content === "object" ? content : null;
+  const article = result && "code" in result ? result : null;
+  const feed = result && "earlier" in result ? result : null;
+  const note = article ?? feed?.latest;
+  const yearGroups = feed ? groupEarlierByYear(feed.earlier) : [];
+  const title = article?.title || (article && opening(article.body.trim(), 40)) || "小记";
+  const description = article ? opening(article.body, 140).trim().replace(/\s+/g, " ") : undefined;
+  const canonical = `https://noel-psc.cn/${article ? `notes/${article.code}` : ""}`;
   const commentsSlot = code ? <Suspense fallback={null}><Comments code={code} /></Suspense> : null;
 
   async function copyPermalink() {
@@ -112,8 +120,17 @@ function ReadingPage({ code }: { code?: string }) {
   }
 
   return (
-    <div className="journal-reading">
-      <title>{pageTitle}</title>
+    <div className="journal-reading" data-initial={attempt === 0 || undefined}>
+      <title>{`${content === "missing" ? "找不到这篇小记" : title} · Noel`}</title>
+      {content === "missing" && <meta name="robots" content="noindex" />}
+      {result && <link rel="canonical" href={canonical} />}
+      {article && <>
+        <meta name="description" content={description} />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:type" content="article" />
+        <meta property="og:url" content={canonical} />
+      </>}
       {code && (content === "missing" || content === "failed") &&
         <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>}
       {content === null ? (
@@ -140,8 +157,8 @@ function ReadingPage({ code }: { code?: string }) {
       ) : (
         <>
           <NoteArticle code={note.code} title={note.title} author={note.author} body={note.body} document={note.document}
-            publishedAt={note.publishedAt} permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
-          {code ? (
+            publishedAt={note.publishedAt} permalink={code ? undefined : `/notes/${note.code}`} truncated={feed?.truncated} />
+          {article ? (
             <footer className="after-article">
               <div className="after-article-links article-utilities">
                 <Link to="/" className="note-link"><ArrowLeft size={16} aria-hidden />返回小记</Link>
@@ -149,10 +166,10 @@ function ReadingPage({ code }: { code?: string }) {
                   <Link2 size={16} aria-hidden />复制链接
                 </button>
               </div>
-              {adjacent && <NotePager {...adjacent} />}
+              <NotePager older={article.older} newer={article.newer} />
               {commentsSlot}
             </footer>
-          ) : content.earlier.length === 0 && (
+          ) : yearGroups.length === 0 && (
             <div className="after-article">
               <div className="after-article-links">
                 <Link to="/submit" className="note-link">向小记投稿</Link>
@@ -160,7 +177,7 @@ function ReadingPage({ code }: { code?: string }) {
               </div>
             </div>
           )}
-          {content.earlier.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
+          {yearGroups.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
             <div className="note-archive-heading">
               <h2 id="earlier-notes">更早的小记</h2>
               <Link to="/submit" className="note-link text-sm">向小记投稿</Link>

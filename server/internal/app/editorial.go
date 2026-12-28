@@ -1,13 +1,8 @@
 package app
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/xml"
-	"errors"
-	"fmt"
-	"html"
 	"net/http"
 	"strings"
 	"time"
@@ -116,19 +111,7 @@ func (a *App) handleRSS(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteInternalError(w, r, err)
 		return
 	}
-	body := append([]byte(xml.Header), payload...)
-	etag := weakETag(body)
-	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=300")
-	w.Header().Set("ETag", etag)
-	if matchETag(r.Header.Get("If-None-Match"), etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
-	}
+	httpx.NewPublicResponse("application/rss+xml; charset=utf-8", append([]byte(xml.Header), payload...)).ServeHTTP(w, r)
 }
 
 func (a *App) handleRobots(w http.ResponseWriter, r *http.Request) {
@@ -179,11 +162,11 @@ func (a *App) handleSitemap(w http.ResponseWriter, r *http.Request) {
 		{Loc: siteOrigin + "/submit"},
 	}
 	for _, s := range slugs {
-		ts := max(s.PublishedAt, s.UpdatedAt)
-		urls = append(urls, sitemapURL{
-			Loc:     siteOrigin + "/notes/" + s.Code,
-			LastMod: time.UnixMilli(ts).UTC().Format("2006-01-02"),
-		})
+		entry := sitemapURL{Loc: siteOrigin + "/notes/" + s.Code}
+		if s.PublishedUpdatedAt.Valid {
+			entry.LastMod = time.UnixMilli(s.PublishedUpdatedAt.Int64).UTC().Format(time.RFC3339Nano)
+		}
+		urls = append(urls, entry)
 	}
 	payload, err := xml.MarshalIndent(sitemapURLSet{
 		XMLNS: "http://www.sitemaps.org/schemas/sitemap/0.9",
@@ -193,77 +176,15 @@ func (a *App) handleSitemap(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteInternalError(w, r, err)
 		return
 	}
-	body := append([]byte(xml.Header), payload...)
-	etag := weakETag(body)
-	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=300")
-	w.Header().Set("ETag", etag)
-	if matchETag(r.Header.Get("If-None-Match"), etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(body)
-	}
-}
-
-func (a *App) lookupNoteMeta(r *http.Request, code string) (title, desc string, ok bool) {
-	row, err := store.New(a.db).GetPublishedNote(r.Context(), code)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			a.logger.Warn("og_meta_lookup_failed", "code", code, "error", err.Error())
-		}
-		return "", "", false
-	}
-	t := strings.TrimSpace(row.PublishedTitle)
-	if t == "" {
-		t = firstRunes(strings.TrimSpace(row.PublishedBody), 40)
-	}
-	if t == "" {
-		t = "小记"
-	}
-	d := strings.Join(strings.Fields(firstRunes(row.PublishedBody, 140)), " ")
-	return t, d, true
-}
-
-func injectNoteMeta(baseHTML []byte, noteTitle, noteDesc, noteURL string) []byte {
-	escapedTitle := html.EscapeString(noteTitle)
-	escapedDesc := html.EscapeString(noteDesc)
-	escapedURL := html.EscapeString(noteURL)
-	content := string(baseHTML)
-	content = strings.Replace(content, "<title>Noel</title>", fmt.Sprintf("<title>%s · Noel</title>", escapedTitle), 1)
-	metaTags := strings.Join([]string{
-		fmt.Sprintf(`<meta name="description" content="%s" />`, escapedDesc),
-		fmt.Sprintf(`<meta property="og:title" content="%s" />`, escapedTitle),
-		fmt.Sprintf(`<meta property="og:description" content="%s" />`, escapedDesc),
-		`<meta property="og:type" content="article" />`,
-		fmt.Sprintf(`<meta property="og:url" content="%s" />`, escapedURL),
-		`</head>`,
-	}, "\n    ")
-	content = strings.Replace(content, "</head>", metaTags, 1)
-	return []byte(content)
+	httpx.NewPublicResponse("application/xml; charset=utf-8", append([]byte(xml.Header), payload...)).ServeHTTP(w, r)
 }
 
 func firstRunes(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:max])
-}
-
-func weakETag(data []byte) string {
-	sum := sha256.Sum256(data)
-	return `"` + hex.EncodeToString(sum[:8]) + `"`
-}
-
-func matchETag(header, etag string) bool {
-	for part := range strings.SplitSeq(header, ",") {
-		tag := strings.TrimSpace(part)
-		if tag == "*" || tag == etag || strings.TrimPrefix(tag, "W/") == etag {
-			return true
+	for i := range s {
+		if max == 0 {
+			return s[:i]
 		}
+		max--
 	}
-	return false
+	return s
 }

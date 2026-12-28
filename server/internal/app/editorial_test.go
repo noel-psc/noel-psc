@@ -109,7 +109,9 @@ func TestEditorialEndpointsAndCaching(t *testing.T) {
 	ogRec := httptest.NewRecorder()
 	w.app.Handler().ServeHTTP(ogRec, httptest.NewRequest(http.MethodGet, "/notes/"+published.Code, nil))
 	ogBody := ogRec.Body.String()
-	if !strings.Contains(ogBody, "<title>秋夜读&lt;书&gt; · Noel</title>") || !strings.Contains(ogBody, `property="og:type" content="article"`) {
+	if !strings.Contains(ogBody, "<title>秋夜读&lt;书&gt; · Noel</title>") || !strings.Contains(ogBody, `property="og:type" content="article"`) ||
+		!strings.Contains(ogBody, `rel="canonical" href="`+siteOrigin+`/notes/`+published.Code+`"`) ||
+		!strings.Contains(ogBody, `<p>窗外有雨，灯下翻页。</p>`) {
 		t.Fatalf("unexpected OG HTML: %s", ogBody)
 	}
 }

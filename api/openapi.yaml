@@ -40,9 +40,21 @@ paths:
       operationId: getNoteFeed
       tags: [notes]
       summary: Latest public note (up to 360 characters) and an index of earlier publications
+      parameters: &publicValidators
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
       responses:
+        '304': &unchangedPublication
+          description: The current public representation matches the supplied validator.
+          headers: &publicHeaders
+            ETag:
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string }
         '200':
           description: Newest first. No drafts, even for the owner.
+          headers: *publicHeaders
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NoteFeed' }
@@ -53,10 +65,13 @@ paths:
     get:
       operationId: getPublishedNote
       tags: [notes]
-      summary: Read the last published text, never unpublished edits
+      summary: Read the last published text and its immediate public neighbours
+      parameters: *publicValidators
       responses:
+        '304': *unchangedPublication
         '200':
-          description: Full public text
+          description: Full public text. Ordered by publication instant and then code, both descending. Absent neighbours are omitted.
+          headers: *publicHeaders
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublishedNote' }
@@ -1537,23 +1552,38 @@ components:
         author: { $ref: '#/components/schemas/NoteAuthor' }
         state: { $ref: '#/components/schemas/NoteState' }
         updatedAt: { type: string, format: date-time }
-    PublishedNote:
+    NoteLink:
+      type: object
+      additionalProperties: false
+      required: [code, label]
+      properties:
+        code: { $ref: '#/components/schemas/NoteCode' }
+        label: { type: string, description: Public title or opening of an untitled note }
+    NoteExcerpt:
       type: object
       additionalProperties: false
       required: [code, title, body, publishedAt]
-      properties:
+      properties: &publicationFields
         code: { $ref: '#/components/schemas/NoteCode' }
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument', description: Absent for plain text and truncated feed excerpts. }
         publishedAt: { type: string, format: date-time }
+    PublishedNote:
+      type: object
+      additionalProperties: false
+      required: [code, title, body, publishedAt]
+      properties:
+        <<: *publicationFields
+        older: { $ref: '#/components/schemas/NoteLink', description: Previous older publication }
+        newer: { $ref: '#/components/schemas/NoteLink', description: Next newer publication }
     NoteFeed:
       type: object
       additionalProperties: false
       required: [earlier]
       properties:
-        latest: { $ref: '#/components/schemas/PublishedNote' }
+        latest: { $ref: '#/components/schemas/NoteExcerpt' }
         truncated: { type: boolean, description: True only if latest.body is an excerpt }
         earlier:
           type: array

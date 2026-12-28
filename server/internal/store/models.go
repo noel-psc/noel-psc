@@ -81,21 +81,22 @@ type ItemSession struct {
 }
 
 type Note struct {
-	Code              string
-	Title             string
-	Body              string
-	Revision          int64
-	UpdatedAt         int64
-	PublishedTitle    string
-	PublishedBody     string
-	PublishedAt       int64
-	PublishedRevision int64
-	Document          string
-	PublishedDocument string
-	CommentsEnabled   int64
-	CommentsRevision  int64
-	Author            string
-	PublishedAuthor   string
+	Code               string
+	Title              string
+	Body               string
+	Revision           int64
+	UpdatedAt          int64
+	PublishedTitle     string
+	PublishedBody      string
+	PublishedAt        int64
+	PublishedRevision  int64
+	Document           string
+	PublishedDocument  string
+	CommentsEnabled    int64
+	CommentsRevision   int64
+	Author             string
+	PublishedAuthor    string
+	PublishedUpdatedAt sql.NullInt64
 }
 
 type NoteImage struct {

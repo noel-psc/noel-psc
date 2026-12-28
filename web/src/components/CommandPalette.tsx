@@ -69,15 +69,18 @@ export function CommandPalette({
   const [activeIndex, setActiveIndex] = useState(0);
   const [feed, setFeed] = useState<NoteFeed | null>(null);
 
-  // Lazily fetch published notes once opened so visitors can jump directly to any article.
+  // Revalidate with the server on each opening. A withdrawn article must not
+  // live in the command palette for the entire browser session.
+  if (!open && feed) setFeed(null);
   useEffect(() => {
-    if (!open || feed) return;
+    if (!open) return;
     let active = true;
-    notesApi.feed().then((data) => {
-      if (active) setFeed(data);
-    }).catch(() => {});
+    notesApi.feed().then(
+      (data) => { if (active) setFeed(data); },
+      () => { if (active) setFeed(null); },
+    );
     return () => { active = false; };
-  }, [feed, open]);
+  }, [open]);
 
   // Global Cmd/Ctrl + K shortcut (safe during IME composition and inside Tiptap prose editor).
   useEffect(() => {
