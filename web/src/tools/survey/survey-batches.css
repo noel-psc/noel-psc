@@ -30,7 +30,7 @@
 
 .survey-batches :is(.site-input, .site-btn-secondary) { border-color: var(--survey-edge); }
 .survey-batches :is(.workspace-primary, .site-control) { border-radius: var(--radius-sm); }
-.survey-batches .site-input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.survey-batches .site-input:focus-visible { outline: 2px solid var(--survey-focus); outline-offset: 2px; }
 .survey-batches .site-input[aria-invalid="true"] { border-color: var(--danger); }
 
 .survey-release:not(:last-child) {

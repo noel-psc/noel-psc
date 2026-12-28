@@ -340,36 +340,43 @@ test("live preview follows effective answers without replacing fields across bre
   await expect(button(page,"第 3 题显示条件")).toContainText("第 1 题");
 });
 
-test("night editing distinguishes the active question, field and reader without moving the next question", async ({ page }) => {
+test("night focus follows the field and question number without repainting the rest of the question", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await compose(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const first = page.getByLabel("第 1 题题干", { exact: true });
   const second = page.getByLabel("第 2 题题干", { exact: true });
-  const rowPaint = () => page.locator(".sq-question").evaluateAll(rows =>
-    rows.map(row => getComputedStyle(row, "::before").backgroundColor));
-  // Closing the condition picker returns focus to the second question.
+  const weight = (n: number) => button(page, `移动第 ${n} 题`).locator("span")
+    .evaluate(el => Number(getComputedStyle(el).fontWeight));
   await page.getByLabel("问卷标题", { exact: true }).focus();
-  const idle = await rowPaint();
+  const normal = await weight(1);
+  await expect.poll(() => weight(2)).toBe(normal);
+  // Sample the blank half of the type row so text antialiasing cannot mask a backdrop change.
+  const { x, y, width, height } = (await page.getByText("评分题", { exact: true }).boundingBox())!;
+  const backdrop = () => page.screenshot({ clip: { x: x + width / 2, y, width: width / 2, height } });
+  const idle = await backdrop();
   const position = await second.boundingBox();
   await first.focus();
-  const active = await rowPaint();
-  expect(active[0]).not.toBe(idle[0]);
-  expect(active[1]).toBe(idle[1]);
+  await expect.poll(() => weight(1)).toBeGreaterThan(normal);
+  expect(await weight(2)).toBe(normal);
+  expect(await backdrop()).toEqual(idle);
   await second.focus();
-  expect(await rowPaint()).toEqual([idle[0], active[0]]);
+  await expect.poll(() => weight(2)).toBeGreaterThan(normal);
+  await expect.poll(() => weight(1)).toBe(normal);
+  await expect(first).toHaveCSS("outline-style", "none");
+  await expect(second).toHaveCSS("outline-style", "solid");
   expect(await second.boundingBox()).toEqual(position);
-  const editor = await second.evaluate(field => {
-    const paint = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
-    return [paint(".survey-host"), paint(".sq-reader"), paint(".sq-preview"),
-      getComputedStyle(field).backgroundColor, getComputedStyle(field.closest(".sq-question")!, "::before").backgroundColor];
-  });
-  expect(new Set(editor).size).toBe(editor.length);
+  const surround = await page.locator(".sq-preview").evaluate(el => getComputedStyle(el).backgroundColor);
+  await expect(page.locator(".sq-reader")).not.toHaveCSS("background-color", surround);
+  await expect(page.locator(".survey-host")).not.toHaveCSS("background-color", surround);
   await rate(page, 2);
   await expect(reason(page)).toBeVisible();
-  expect(await rowPaint()).toEqual(idle);
+  await expect.poll(() => weight(2)).toBe(normal);
 
   const checkReadability = async () => {
+    await reason(page).focus();
+    await expect(reason(page)).toHaveCSS("outline-style", "solid");
+    await expect(page.getByRole("radio", { name: "2 分", exact: true })).toBeChecked();
     const contrast = await reason(page).evaluate(field => {
       function luminance(rgb: string) {
         const [r, g, b] = rgb.match(/[\d.]+/g)!.map(value => Number(value) / 255)
@@ -387,13 +394,14 @@ test("night editing distinguishes the active question, field and reader without 
       return {
         text: ratio(input.color, input.backgroundColor),
         edge: Math.min(ratio(input.borderTopColor, paper), ratio(input.borderTopColor, input.backgroundColor)),
+        focus: input.outlineStyle === "none" ? 0 : ratio(input.outlineColor, paper),
         inset: luminance(input.backgroundColor) < luminance(paper),
         action: ratio(submit.color, submit.backgroundColor),
         answer: ratio(selected.color, selected.backgroundColor),
       };
     });
     expect(contrast.inset).toBe(true);
-    expect(contrast.edge).toBeGreaterThanOrEqual(3);
+    expect(Math.min(contrast.edge, contrast.focus)).toBeGreaterThanOrEqual(3);
     expect(Math.min(contrast.text, contrast.action, contrast.answer)).toBeGreaterThanOrEqual(4.5);
   };
   await checkReadability();

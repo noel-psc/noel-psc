@@ -12,7 +12,9 @@
   padding: 0; margin: 0; border-radius: 0; overflow-wrap: anywhere; caret-color: var(--primary);
 }
 .sq-line::placeholder { color: var(--ink-muted); font-weight: 420; }
-.survey-host .sq-line:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 2px; }
+.survey-host .sq-line:focus-visible, [data-theme="dark"] .sq-line:focus {
+  outline: 2px solid var(--survey-focus); outline-offset: 3px; border-radius: 2px;
+}
 .sq-titles .sq-line[data-field=title] { font-weight: 690; font-size: clamp(1.5rem, 2.4vw, 1.875rem); letter-spacing: -.03em; }
 .sq-titles .sq-line[data-field=page] { font-size: 1rem; line-height: 1.65; color: var(--ink-muted); margin-top: 8px; }
 .sq-prompt { display: grid; align-items: start; position: relative; gap: 8px; grid-template-columns: minmax(0,1fr) auto; }
@@ -29,7 +31,7 @@
   cursor: grab; font-size: .9375rem; font-weight: 510; color: var(--survey-handle, var(--ink-muted)); border-radius: 4px;
 }
 .sq-grip:disabled svg { visibility: hidden; }
-.sq-grip:hover:enabled, .sq-grip:focus-visible, .sq-questions li[data-active=true] .sq-grip { color: var(--primary); }
+.sq-grip:hover:enabled, .sq-grip:focus-visible, [data-theme="light"] .sq-questions li[data-active=true] .sq-grip { color: var(--primary); }
 .sq-grip:hover:enabled, .sq-grip:focus-visible { background: var(--primary-soft); }
 .sq-rule { color: var(--primary); max-width: 100%; text-align: left; font-weight: 480; }
 .sq-rule-text { display: flex; gap: 6px; align-items: center; min-height: 44px; padding-inline: 5px; }
@@ -91,26 +93,12 @@
 [data-split=true] .sq-gap .sq-insert::after { opacity: 1; }
 .sq-gap:not(:has(.sq-rule)) .sq-insert:is(:hover,:focus-visible)::after { opacity: 1; background: var(--primary); }
 
-/* The question surface is paint only: focus never moves a grip or insertion gap. */
 [data-theme="dark"] .sq-titles .sq-line[data-field=title] { color: var(--survey-heading); font-weight: 615; }
 [data-theme="dark"] .sq-prompt > .sq-line { color: var(--survey-heading); font-weight: 600; }
-[data-theme="dark"] .sq-question { position: relative; isolation: isolate; }
-[data-theme="dark"] .sq-sheet[data-dragging=false] .sq-question:focus-within::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  inset: -10px -10px -10px calc(4px - var(--gutter));
-  border-radius: 10px;
-  background: var(--survey-current);
-}
-[data-theme="dark"] .sq-question:focus-within .sq-kind { color: var(--primary); }
-[data-theme="dark"] .sq-line:focus {
-  background: var(--input-bg);
-  box-shadow: 0 0 0 4px var(--input-bg);
-  outline: 2px solid var(--primary);
-  outline-offset: 3px;
-  border-radius: 2px;
+/* The outline remembers the last selection even when focus moves to the reader. */
+[data-theme="dark"] .sq-sheet[data-dragging=false] .sq-question:focus-within .sq-grip {
+  color: var(--survey-heading);
+  font-weight: 700;
 }
 [data-theme="dark"] .sq-sheet :is(.sq-required, .sq-rule, .sq-add-option, .sq-append):not(:hover, :focus-visible) {
   color: var(--ink-muted);
@@ -119,7 +107,7 @@
 [data-theme="dark"] .sq-question > .sq-scale > span { background: var(--input-bg); border-color: var(--survey-divider); }
 [data-theme="dark"] .sq-answer { background: var(--input-bg); }
 [data-theme="dark"] .sq-condition select { background: var(--input-bg); }
-[data-theme="dark"] .sq-panel::backdrop { background: rgb(6 9 13 / 44%); }
+[data-theme="dark"] .sq-panel::backdrop { background: rgb(0 0 0 / 44%); }
 @media (hover: hover) {
   [data-theme="dark"] .sq-line:not(:focus):hover { box-shadow: 0 1px var(--survey-edge); }
 }
@@ -173,7 +161,7 @@
 .sq-scale label > span { border-color: var(--survey-edge); }
 .sq-scale [data-range=true] span { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 .sq-scale input:checked + span { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 650; }
-.sq-scale input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 3px; }
+.sq-scale input:focus-visible + span { outline: 2px solid var(--survey-focus); outline-offset: 3px; }
 .sq-index button { display: grid; grid-template-columns: 1.125rem minmax(0,1fr) 16px; width: 100%; align-items: baseline; text-align: left; gap: 8px; padding: 12px; overflow-wrap: anywhere; font-size: .9375rem; }
 .sq-index button > svg { align-self: start; margin-top: 4px; }
 .sq-index small { display: block; margin-top: 3px; color: var(--primary); font-size: .875rem; }
