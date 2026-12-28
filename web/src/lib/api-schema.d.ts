@@ -1310,36 +1310,73 @@ export interface components {
             id: string;
             /** @description Must be nonempty and unique after trimming when publishing. */
             title: string;
+            /**
+             * @description Version 2 multiple-choice options only. Selecting this option excludes every other option.
+             * @enum {boolean}
+             */
+            exclusive?: true;
         };
-        /** @description The referenced question must precede this one and be on the effective answer path. */
-        SurveyCondition: {
+        /** @description References an earlier answer by question ID or by question.row ID. A hidden or unanswered source never satisfies a predicate. */
+        SurveyPredicate: {
             /** @description ID of a rating question */
             question: string;
             /** @enum {string} */
             op: "lte";
             value: number;
         } | {
-            /** @description ID of a single-choice question */
+            /** @description Single choice or a single-choice matrix or scale row */
             question: string;
             /** @enum {string} */
             op: "eq";
-            /** @description ID of an option belonging to that question */
+            /** @description ID of an option belonging to that question or row */
             value: string;
+        } | {
+            /** @description Version 2 choice question or matrix or scale row */
+            question: string;
+            /** @enum {string} */
+            op: "in";
+            /** @description At least one selected option must be in this list. */
+            value: string[];
+        };
+        /** @description Version 1 supports one eq or lte predicate. Version 2 also allows in and a non-nested group. Sources must be in earlier blocks. */
+        SurveyCondition: components["schemas"]["SurveyPredicate"] | {
+            /** @enum {string} */
+            op: "any" | "all";
+            rules: components["schemas"]["SurveyPredicate"][];
+        };
+        SurveyRow: {
+            /** @description Stable ID unique within the parent block. */
+            id: string;
+            title: string;
+            /** @description Overrides the block setting when present. */
+            required?: boolean;
+            when?: components["schemas"]["SurveyCondition"];
+            /** @description One additional unscored choice for this matrix or scale row only. ID and label must differ from all shared columns. */
+            special?: {
+                id: string;
+                title: string;
+            };
         };
         SurveyQuestion: {
             id: string;
             /** @enum {string} */
-            type: "single" | "multiple" | "rating" | "short" | "long";
+            type: "single" | "multiple" | "rating" | "short" | "long" | "matrix" | "matrix_multiple" | "scale" | "material";
             title: string;
             required: boolean;
-            /** @description Required on single and multiple choice questions only. Option IDs are unique within the question. */
+            /** @description Required on single and multiple choice questions and on all matrices and scales. A scale has 2 to 10 ordered levels scored by position from 1, not by label or ID. */
             options?: components["schemas"]["SurveyOption"][];
+            /** @description Required only for matrix, matrix_multiple and scale. Rows share the block options. The row and block conditions must both hold. */
+            rows?: components["schemas"]["SurveyRow"][];
+            /** @description Optional limit per multiple-choice answer or matrix_multiple row. Cannot exceed the option count. */
+            maxSelections?: number;
+            /** @description Plain text with LF line breaks for a material block only. Material must have required=false and never accepts answers. */
+            body?: string;
             when?: components["schemas"]["SurveyCondition"];
         };
-        /** @description Single-page feedback. Empty titles and an empty page are valid only during drafting. */
+        /** @description Single page with up to 40 blocks and 200 answer fields. Empty text and material-only pages are draft-only. Version 2 adds matrix, matrix_multiple, scale, material, selection constraints, row conditions and grouped rules. */
         SurveyDefinition: {
             /** @enum {string} */
-            format: "noel-survey/1";
+            format: "noel-survey/1" | "noel-survey/2";
             title: string;
             pages: {
                 title: string;
@@ -1396,7 +1433,7 @@ export interface components {
             submissionId: components["schemas"]["SurveyKey"];
             /** @enum {boolean} */
             consented: true;
-            /** @description Map from question ID to a 1–5 digit for rating, a single option ID for single, unique option IDs for multiple, or text (short up to 200 characters on a single line, long up to 2000). Omit unanswered and hidden questions. Only eligible answers are retained. */
+            /** @description Keys are question IDs or question.row IDs. A rating is a 1–5 digit. Single, matrix and scale use one option ID. Multiple and matrix_multiple use unique option IDs. Short text is up to 200 characters on one line, long up to 2000. Omit materials, unanswered and hidden fields. Only eligible answers are retained. */
             answers: {
                 [key: string]: string | string[];
             };
@@ -1409,6 +1446,7 @@ export interface components {
         SurveyResults: {
             definition: components["schemas"]["SurveyDefinition"];
             total: number;
+            /** @description One statistic per answer field, in frozen order. Matrices and scales have one entry per question.row key. Materials have none. Special choices count as answered but not scored. */
             questions: {
                 id: string;
                 /** @description Includes unanswered questions on the final applicable path */
@@ -1416,7 +1454,7 @@ export interface components {
                 answered: number;
                 /** @description Ratings only. Counts in order from 1 to 5. */
                 distribution?: number[];
-                /** @description Choice questions only. Counts for every option ID from the frozen batch, including zeroes. One respondent may count towards several options. */
+                /** @description Choice fields only. Counts include all frozen options and any row-specific special choice, including zeroes. One respondent may count towards several options. */
                 optionCounts?: {
                     [key: string]: number;
                 };

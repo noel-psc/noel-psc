@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SurveyQuestion } from "./api";
-import { answerPath, decodeResponse, submission } from "./answers";
+import type { SurveyOption, SurveyQuestion } from "./api";
+import { answerPath, decodeResponse, submission, toggleChoice } from "./answers";
 
 const questions: SurveyQuestion[] = [
   { id: "constructor", title: "整体体验", type: "rating", required: true },
@@ -109,5 +109,113 @@ describe("respondent answers", () => {
       submissionId: body.submissionId, consented: true, answers: { constructor: "4" },
     });
     expect(decodeResponse(raw, Date.parse(expiresAt))).toBeNull();
+  });
+});
+
+describe("row answers and reading material", () => {
+  const options = [{ id: "never", title: "没去过" }, { id: "once", title: "一次" }, { id: "often", title: "经常" }];
+  const visits: SurveyQuestion = { id: "visits", title: "拍摄次数", type: "matrix", required: true, options,
+    rows: [{ id: "river", title: "河边" }, { id: "park", title: "公园", required: false }] };
+  const river = { question: "visits.river", op: "in" as const, value: ["once", "often"] };
+  const park = { ...river, question: "visits.park" };
+  const material: SurveyQuestion = { id: "story", title: "城市观察", type: "material", required: false,
+    body: "天刚亮。\n\n街灯还亮着。", when: { op: "any", rules: [river, park] } };
+  const scale: SurveyQuestion = { id: "light", title: "光线充足吗", type: "scale", required: false,
+    options: [{ id: "low", title: "不足" }, { id: "high", title: "充足" }],
+    rows: [{ id: "river", title: "河边", when: river }, { id: "park", title: "公园", when: park, required: true,
+      special: { id: "unsure", title: "无法判断" } }] };
+  const reason: SurveyQuestion = { id: "reason", title: "为什么", type: "short", required: true,
+    when: { op: "all", rules: [river, { question: "light.park", op: "eq", value: "unsure" }] } };
+  const form = [visits, material, scale, reason];
+
+  it("counts active rows, honors both required overrides and accepts a special choice only on its own row", () => {
+    const initial = answerPath(form, {});
+    expect(initial.eligible).toBe(2);
+    expect(initial.visible[0].fields.map(field => field.error)).toEqual(["请回答这一行", ""]);
+    const path = answerPath(form, { visits: "once", "visits.park": "once", "visits.river": "often", story: "文本",
+      "light.river": "unsure", "light.park": "2", "light.roof": "high", reason: "不适用" });
+    expect(path.visible.map(block => block.question.id)).toEqual(["visits", "story", "light"]);
+    expect(path.eligible).toBe(4);
+    expect(path.answered).toBe(2);
+    expect(path.visible[2].fields.filter(field => field.error).map(field => field.key)).toEqual(["light.park"]);
+    expect(path.answers).toEqual({ "visits.park": "once", "visits.river": "often" });
+    const complete = answerPath(form, { ...path.answers, "light.park": "unsure", reason: "天还没亮" });
+    expect(complete.eligible).toBe(5);
+    expect(complete.answered).toBe(4);
+    expect(submission(complete.answers).answers).toEqual({ ...path.answers, "light.park": "unsure", reason: "天还没亮" });
+  });
+
+  it("clears only ineligible rows, then the whole empty matrix, its material and dependent answers", () => {
+    const full = { "visits.park": "once", "visits.river": "often", "light.park": "unsure", "light.river": "low", reason: "下雨" };
+    for (const removed of ["river", "park"]) {
+      const partial = answerPath(form, { ...full, [`visits.${removed}`]: "never" });
+      const other = removed === "river" ? "park" : "river";
+      expect(partial.visible.map(block => block.question.id)).toEqual(["visits", "story", "light"]);
+      expect(partial.answers).toEqual({ [`visits.${removed}`]: "never", [`visits.${other}`]: other === "river" ? "often" : "once",
+        [`light.${other}`]: other === "river" ? "low" : "unsure" });
+      const neither = answerPath(form, { ...partial.answers, [`visits.${other}`]: "never" });
+      expect(neither.visible.map(block => block.question.id)).toEqual(["visits"]);
+      expect(neither.eligible).toBe(2);
+      const again = answerPath(form, { ...neither.answers, "visits.park": "once", "visits.river": "often" });
+      expect(again.answers).toEqual({ "visits.park": "once", "visits.river": "often" });
+    }
+  });
+
+  it("numbers only visible questions and recalls the last applicable passage after a change", () => {
+    const intro = { ...material, id: "intro", when: undefined };
+    const last = { ...reason, when: undefined };
+    const sequence = [intro, visits, material, scale, last];
+    const shown = answerPath(sequence, { "visits.river": "once" });
+    expect(shown.visible.at(-1)).toMatchObject({ number: 3, material });
+    const hidden = answerPath(sequence, { "visits.river": "never" });
+    expect(hidden.visible.at(-1)).toMatchObject({ number: 2, material: intro });
+  });
+
+  it("recomputes both block and row predicates when restoring a draft or editing a scale option", () => {
+    const conditional = { ...scale, when: river };
+    const response = { consented: true, answers: { "visits.river": "never", "visits.park": "often", "light.park": "unsure", reason: "旧答" } };
+    const saved = decodeResponse(JSON.stringify({ expiresAt: "2027-01-01T00:00:00Z", response }), 0)!;
+    const hidden = answerPath([visits, conditional, reason], saved.response.answers);
+    expect(hidden.answers).toEqual({ "visits.river": "never", "visits.park": "often" });
+    const edited = { ...scale, rows: scale.rows!.map(row => ({ ...row, special: undefined })) };
+    const restored = answerPath([visits, edited, reason], { ...saved.response.answers, "visits.river": "once", "light.river": "high" });
+    expect(restored.answers).toEqual({ "visits.river": "once", "visits.park": "often", "light.river": "high" });
+    expect(restored.visible[1].fields.find(field => field.error)?.key).toBe("light.park");
+  });
+});
+
+describe("multiple choice constraints", () => {
+  const options: SurveyOption[] = [{ id: "road", title: "街道" }, { id: "lamp", title: "路灯" },
+    { id: "tree", title: "树木" }, { id: "none", title: "都没有", exclusive: true }];
+  const multiple: SurveyQuestion = { id: "subjects", title: "拍摄对象", type: "multiple", options, required: true, maxSelections: 2 };
+  const grid: SurveyQuestion = { ...multiple, id: "places", type: "matrix_multiple",
+    rows: [{ id: "east", title: "东区" }, { id: "west", title: "西区" }] };
+  const follow: SurveyQuestion = { id: "note", title: "拍摄心得", type: "long", required: false,
+    when: { op: "all", rules: [{ op: "in", question: "subjects", value: ["tree", "road"] },
+      { op: "in", question: "places.west", value: ["lamp"] }] } };
+
+  it("refuses one extra click without altering earlier choices and replaces exclusive choices in both directions", () => {
+    const selected = ["road", "lamp"];
+    expect(toggleChoice(grid, selected, options[2])).toBeUndefined();
+    expect(selected).toEqual(["road", "lamp"]);
+    expect(toggleChoice(grid, selected, options[0])).toEqual(["lamp"]);
+    expect(toggleChoice(grid, selected, options[3])).toEqual(["none"]);
+    expect(toggleChoice(multiple, ["none"], options[1])).toEqual(["lamp"]);
+    expect(toggleChoice(multiple, ["none"], options[3])).toEqual([]);
+  });
+
+  it("keeps independent row limits and removes impossible selections before evaluating dependent conditions", () => {
+    const form = [multiple, grid, follow];
+    const initial = answerPath(form, { subjects: ["tree", "road"], "places.west": ["tree", "lamp", "tree"],
+      "places.east": ["none"], note: "夜景" });
+    expect(initial.answered).toBe(4);
+    expect(initial.answers["places.west"]).toEqual(["lamp", "tree"]);
+    for (const west of [["none", "lamp"], ["road", "lamp", "tree"], "lamp"]) {
+      const invalid = answerPath(form, { ...initial.answers, "places.west": west });
+      expect(invalid.answers).toEqual({ subjects: ["road", "tree"], "places.east": ["none"] });
+      expect(invalid.visible[1].fields.find(field => field.error)?.key).toBe("places.west");
+    }
+    const reduced = answerPath([{ ...multiple, maxSelections: 1 }, grid, follow], initial.answers);
+    expect(reduced.answers).toEqual({ "places.west": ["lamp", "tree"], "places.east": ["none"] });
   });
 });

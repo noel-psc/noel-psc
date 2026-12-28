@@ -1,0 +1,38 @@
+@media (min-width: 600px) {
+  .sq-panel:has(.sq-condition) { width: min(26rem, 100% - 28px); }
+}
+.sq-panel:has(.sq-condition) { scroll-padding-block: 10px 78px; }
+.sq-panel:has(.sq-condition) h2, .sq-condition { min-width: 0; overflow-wrap: anywhere; }
+.sq-predicate {
+  margin-inline: 10px;
+  padding-block: 6px;
+  font-size: .875rem;
+  color: var(--ink-muted);
+}
+.sq-predicate + .sq-predicate { border-top: 1px solid var(--border-subtle); margin-top: 8px; }
+.sq-predicate > label { display: block; margin-bottom: 10px; }
+.sq-condition .sq-predicate fieldset { margin: 14px 0 0; }
+.sq-predicate select { max-width: 100%; text-overflow: ellipsis; }
+.sq-rule-heading, .sq-trigger-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap;
+}
+.sq-rule-heading { font-weight: 620; color: var(--ink); }
+.sq-trigger-heading { min-height: 44px; }
+.sq-predicate .sq-trigger-heading + select { margin-top: 0; }
+.sq-condition .sq-trigger-heading button, .sq-condition .sq-add-rule:enabled { color: var(--primary); }
+.sq-condition .sq-add-rule { margin-top: 4px; }
+.sq-trigger-item, .sq-rule-mode label {
+  display: flex; align-items: center; min-height: 44px; gap: 8px; cursor: pointer; color: var(--ink); font-size: 1rem;
+}
+.sq-trigger-item { padding-block: 6px; }
+.sq-trigger-item small { flex: none; font-size: .875rem; color: var(--ink-muted); }
+.sq-trigger-item input, .sq-rule-mode input { width: 18px; height: 18px; flex: none; cursor: pointer; }
+.sq-rule-mode {
+  display: flex; justify-content: space-around; flex-wrap: wrap; gap: 4px 10px; margin: 8px 10px 0;
+  border-top: 1px solid var(--border-subtle); padding-top: 6px;
+}
+.sq-panel .sq-condition footer {
+  position: sticky; bottom: 0; z-index: 1; margin-top: 6px; padding-top: 6px;
+  background: var(--survey-dialog, var(--survey-canvas)); flex-wrap: wrap;
+}
+.sq-condition footer button { min-height: 44px; }

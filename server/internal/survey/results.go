@@ -52,21 +52,29 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		questions := make([]statistic, len(d.Pages[0].Questions))
+		questions := make([]statistic, d.fieldCount())
 		byID := make(map[string]*statistic, len(questions))
 		var choiceIDs []string
-		for i, item := range d.Pages[0].Questions {
-			stat := &questions[i]
-			stat.ID = item.ID
-			byID[item.ID] = stat
-			switch item.Type {
-			case "rating":
-				stat.Distribution = &[5]int64{}
-			case "single", "multiple":
-				choiceIDs = append(choiceIDs, item.ID)
-				stat.OptionCounts = make(map[string]int64, len(item.Options))
-				for _, opt := range item.Options {
-					stat.OptionCounts[opt.ID] = 0
+		items := d.Pages[0].Questions
+		for i := range items {
+			item := &items[i]
+			for j := range item.fieldCount() {
+				field := item.field(j)
+				stat := &questions[len(byID)]
+				stat.ID = field.key
+				byID[field.key] = stat
+				if field.Type == "rating" {
+					stat.Distribution = &[5]int64{}
+				}
+				if len(field.Options) != 0 {
+					choiceIDs = append(choiceIDs, field.key)
+					stat.OptionCounts = make(map[string]int64, len(field.Options))
+					for _, opt := range field.Options {
+						stat.OptionCounts[opt.ID] = 0
+					}
+					if special := field.special(); special != nil {
+						stat.OptionCounts[special.ID] = 0
+					}
 				}
 			}
 		}

@@ -1,4 +1,5 @@
-import type { SurveyOption, SurveyQuestion } from "./api";
+import type { SurveyOption, SurveyQuestion, SurveyRow } from "./api";
+import { isGridType, maxFields, maxRows, maxScale } from "./surveyModel";
 
 export const optionLimit = 30;
 export const questionLimit = 40;
@@ -7,29 +8,83 @@ export function makeOption(title = ""): SurveyOption {
   return { id: `o_${crypto.randomUUID().replaceAll("-", "")}`, title };
 }
 
-export function makeQuestion(type: SurveyQuestion["type"]): SurveyQuestion {
-  const choice = type === "single" || type === "multiple";
+export function makeRow(title = ""): SurveyRow {
+  return { id: `r_${crypto.randomUUID().replaceAll("-", "")}`, title };
+}
+
+type Model = SurveyQuestion["type"] | SurveyQuestion;
+
+export function insertionIssue(model: Model, count: number, remaining: number) {
+  if (count >= questionLimit) return `题目和材料合计最多 ${questionLimit} 个内容块。`;
+  const type = typeof model === "string" ? model : model.type;
+  if (type === "material") return;
+  if (!remaining) return `全卷已达 ${maxFields} 个作答项。`;
+  const needed = typeof model === "string" ? 1 : model.rows?.length ?? 1;
+  if (needed > remaining) return `全卷最多 ${maxFields} 个作答项，还可添加 ${remaining} 个。`;
+}
+
+export function makeQuestion(model: Model): SurveyQuestion {
+  const id = `q_${crypto.randomUUID().replaceAll("-", "")}`;
+  // Row and option identities are scoped to their question. A new parent ID
+  // isolates the copy while its own conditions still point to earlier blocks.
+  if (typeof model !== "string") return { ...model, id };
+  const grid = isGridType(model);
+  const choice = model === "single" || model === "multiple" || grid;
+  const options = model === "scale" ? ["完全不同意", "不同意", "中立", "同意", "完全同意"].map(makeOption) :
+    choice ? [makeOption(), makeOption()] : undefined;
   return {
-    id: `q_${crypto.randomUUID().replaceAll("-", "")}`,
-    type, title: "", required: type === "rating" || choice,
-    ...(choice && { options: [makeOption(), makeOption()] }),
+    id, type: model, title: "", required: model === "rating" || choice,
+    ...(options && { options }),
+    ...(grid && { rows: [makeRow()] }),
+    ...(model === "material" && { body: "" }),
   };
 }
 
-// Paste begins at the selection, as in a text editor. Reuse subsequent blank
-// slots, never overwrite a filled option or change its identity in a branch.
-export function pasteOptions(options: SurveyOption[], index: number, text: string, start: number, end: number) {
-  const current = options[index];
+export function rowIssue(count: number, remaining: number, added = 1) {
+  if (count + added > maxRows) return `每题最多 ${maxRows} 行。`;
+  if (added && !remaining) return `全卷已达 ${maxFields} 个作答项。`;
+  if (added > remaining) return `全卷最多 ${maxFields} 个作答项，还可添加 ${remaining} 行。`;
+}
+
+export function optionIssue(type: SurveyQuestion["type"], count: number) {
+  if (type === "scale" && count > maxScale) return `量表最多 ${maxScale} 列。`;
+  if (count > optionLimit) return isGridType(type) ? `每题最多 ${optionLimit} 列。` : `每题最多 ${optionLimit} 个选项。`;
+}
+
+// Reuse blank slots without disturbing their identities, settings or incoming
+// references. Check the whole edit before generating IDs or changing any data.
+function pastePlan(items: { title: string }[], index: number, text: string, start: number, end: number,
+  label: string, limit: number) {
+  const current = items[index];
   const lines = text.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean);
   if (!lines.length) return;
   lines[0] = current.title.slice(0, start) + lines[0];
   lines[lines.length - 1] += current.title.slice(end);
-  if (lines.some(line => line.length > 120 && Array.from(line).length > 120)) {
-    return "有选项超过 120 字。请缩短后重新粘贴。";
+  if (lines.some(line => line.length > limit && (line.length > 2 * limit || Array.from(line).length > limit))) {
+    return `有${label}超过 ${limit} 字。请缩短后重新粘贴。`;
   }
   let reuse = 1;
-  while (reuse < lines.length && index + reuse < options.length && !options[index + reuse].title.trim()) reuse++;
-  if (options.length + lines.length - reuse > optionLimit) return `每题最多 ${optionLimit} 个选项。本次粘贴未生效。`;
+  while (reuse < lines.length && index + reuse < items.length && !items[index + reuse].title.trim()) reuse++;
+  return { lines, reuse };
+}
+
+export function pasteOptions(options: SurveyOption[], index: number, text: string, start: number, end: number,
+  type: SurveyQuestion["type"] = "single") {
+  const plan = pastePlan(options, index, text, start, end, "选项", 120);
+  if (!plan || typeof plan === "string") return plan;
+  const { lines, reuse } = plan;
+  const issue = optionIssue(type, options.length + lines.length - reuse);
+  if (issue) return `${issue}本次粘贴未生效。`;
   const inserted = lines.map((title, i) => i < reuse ? { ...options[index + i], title } : makeOption(title));
   return { options: options.toSpliced(index, reuse, ...inserted), last: inserted[inserted.length - 1].id };
+}
+
+export function pasteRows(rows: SurveyRow[], index: number, text: string, start: number, end: number, remaining: number) {
+  const plan = pastePlan(rows, index, text, start, end, "行标题", 300);
+  if (!plan || typeof plan === "string") return plan;
+  const { lines, reuse } = plan;
+  const issue = rowIssue(rows.length, remaining, lines.length - reuse);
+  if (issue) return `${issue}本次粘贴未生效。`;
+  const inserted = lines.map((title, i) => i < reuse ? { ...rows[index + i], title } : makeRow(title));
+  return { rows: rows.toSpliced(index, reuse, ...inserted), last: inserted[inserted.length - 1].id };
 }

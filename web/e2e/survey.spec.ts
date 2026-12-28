@@ -1,11 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectPageToFit } from "./layout";
-import { readFile } from "node:fs/promises";
+import { button, consent, downloadText, newSurvey, saveDraft, unlock } from "./surveyFlow";
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const reason = (page: Page) => page.getByRole("textbox", { name: "哪里没达到你的预期？" });
 const rate = (page: Page, n: number) => page.getByRole("radio", { name: `${n} 分`, exact: true }).check();
-const consent = (page: Page) => page.getByLabel("我已阅读以上说明，同意参与");
 
 async function expectRespondentOnly(page: Page, invitation: string, actions: string[] = []) {
   await expect(page).toHaveURL(invitation);
@@ -15,31 +13,12 @@ async function expectRespondentOnly(page: Page, invitation: string, actions: str
   for (const action of actions) await expect(button(page, action)).toBeVisible();
 }
 
-async function unlock(page: Page) {
-  await page.goto("/workspace");
-  await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
-  await button(page, "解锁工作台").click();
-  await expect(button(page, "新建")).toBeVisible();
-}
-
-async function newSurvey(page: Page) {
-  await unlock(page);
-  await button(page, "新建").click();
-  await page.getByRole("menuitem", { name: "新建问卷" }).click();
-  await expect(button(page, "添加第一题")).toBeVisible();
-}
-
 async function appendQuestion(page: Page, index: number, kind: string, title: string) {
   await button(page, index === 1 ? "添加第一题" : "添加题目").click();
   await button(page, `添加${kind}题`).click();
   const field = page.getByLabel(`第 ${index} 题题干`, { exact: true });
   await expect(field).toBeFocused();
   await field.fill(title);
-}
-
-async function saveDraft(page: Page) {
-  await page.keyboard.press("Control+s");
-  await expect(page.getByText("已保存", {exact:true})).toBeVisible();
 }
 
 async function compose(page: Page) {
@@ -240,13 +219,6 @@ test("the private workshop example can be tried without writes and saved as inde
   await expect(title).toHaveValue("周末街拍工作坊");
 });
 
-async function downloadText(page: Page, action: string) {
-  const pending = page.waitForEvent("download");
-  await button(page, action).click();
-  const file = await pending;
-  return { name: file.suggestedFilename(), text: await readFile(await file.path(), "utf8") };
-}
-
 test("file review is private, shows conditional questions and creates one draft after a lost acknowledgement", async ({ page }) => {
   await unlock(page);
   await page.goto("/tools/survey");
@@ -377,11 +349,11 @@ test("an invalid import, cancel or workspace lock cannot expose the source or cr
   await expect(source).toHaveValue("");
   await source.fill(template.text);
   await button(page, "预览导入").click();
-  await expect(page.getByRole("dialog")).toContainText("周末街拍工作坊");
+  await expect(page.getByRole("dialog")).toContainText("城市观察体验回访");
   await button(peer, "锁定工作台").click();
   await expect(page.getByLabel("站长口令")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("周末街拍工作坊")).toHaveCount(0);
+  await expect(page.getByText("城市观察体验回访")).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 

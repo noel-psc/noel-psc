@@ -46,17 +46,22 @@ export function parseSurveyFile(text: string, format?: SurveyFormat): SurveyDefi
     }
     throw new SurveyFileError(error.message, json ? error.path : "", lines.get(path));
   }
-  // The HTTP limit includes the save envelope, not just the uploaded source.
-  if (exceedsLimit(JSON.stringify({ revision: 0, definition: value }))) {
-    throw new SurveyFileError("转换后的问卷超过 1 MiB，无法保存，请缩短题目或选项。");
-  }
+  checkSaveSize(value);
   return value;
+}
+
+// A compact Markdown document can exceed the HTTP limit after conversion.
+function checkSaveSize(definition: SurveyDefinition) {
+  if (exceedsLimit(JSON.stringify({ revision: 0, definition }))) {
+    throw new SurveyFileError("转换后的问卷超过 1 MiB，无法保存，请缩短题目、选项或材料正文。");
+  }
 }
 
 export function serializeSurvey(definition: SurveyDefinition, format: SurveyFormat): string {
   validateDefinition(definition, "file");
   const output = format === "md" ? writeSurveyMarkdown(definition) : JSON.stringify(definition, null, 2) + "\n";
   if (exceedsLimit(output)) throw new SurveyFileError(tooLarge);
+  if (format === "md") checkSaveSize(definition);
   return output;
 }
 

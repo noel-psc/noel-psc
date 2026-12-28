@@ -1901,8 +1901,9 @@ components:
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Unique within a question. Stable when renamed or moved. }
         title: { type: string, maxLength: 120, description: Must be nonempty and unique after trimming when publishing. }
-    SurveyCondition:
-      description: The referenced question must precede this one and be on the effective answer path.
+        exclusive: { type: boolean, enum: [true], description: Version 2 multiple-choice options only. Selecting this option excludes every other option. }
+    SurveyPredicate:
+      description: References an earlier answer by question ID or by question.row ID. A hidden or unanswered source never satisfies a predicate.
       oneOf:
         - type: object
           additionalProperties: false
@@ -1915,32 +1916,84 @@ components:
           additionalProperties: false
           required: [question, op, value]
           properties:
-            question: { type: string, description: ID of a single-choice question }
+            question: { type: string, description: Single choice or a single-choice matrix or scale row }
             op: { type: string, enum: [eq] }
-            value: { type: string, description: ID of an option belonging to that question }
+            value: { type: string, description: ID of an option belonging to that question or row }
+        - type: object
+          additionalProperties: false
+          required: [question, op, value]
+          properties:
+            question: { type: string, description: Version 2 choice question or matrix or scale row }
+            op: { type: string, enum: [in] }
+            value:
+              type: array
+              description: At least one selected option must be in this list.
+              minItems: 1
+              maxItems: 31
+              uniqueItems: true
+              items: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+    SurveyCondition:
+      description: Version 1 supports one eq or lte predicate. Version 2 also allows in and a non-nested group. Sources must be in earlier blocks.
+      oneOf:
+        - $ref: '#/components/schemas/SurveyPredicate'
+        - type: object
+          additionalProperties: false
+          required: [op, rules]
+          properties:
+            op: { type: string, enum: [any, all] }
+            rules:
+              type: array
+              minItems: 2
+              maxItems: 8
+              items: { $ref: '#/components/schemas/SurveyPredicate' }
+    SurveyRow:
+      type: object
+      additionalProperties: false
+      required: [id, title]
+      properties:
+        id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Stable ID unique within the parent block. }
+        title: { type: string, maxLength: 300 }
+        required: { type: boolean, description: Overrides the block setting when present. }
+        when: { $ref: '#/components/schemas/SurveyCondition' }
+        special:
+          type: object
+          additionalProperties: false
+          required: [id, title]
+          description: One additional unscored choice for this matrix or scale row only. ID and label must differ from all shared columns.
+          properties:
+            id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+            title: { type: string, maxLength: 120 }
     SurveyQuestion:
       type: object
       additionalProperties: false
       required: [id, type, title, required]
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
-        type: { type: string, enum: [single, multiple, rating, short, long] }
+        type: { type: string, enum: [single, multiple, rating, short, long, matrix, matrix_multiple, scale, material] }
         title: { type: string, maxLength: 300 }
         required: { type: boolean }
         options:
           type: array
-          description: Required on single and multiple choice questions only. Option IDs are unique within the question.
+          description: Required on single and multiple choice questions and on all matrices and scales. A scale has 2 to 10 ordered levels scored by position from 1, not by label or ID.
           minItems: 2
           maxItems: 30
           items: { $ref: '#/components/schemas/SurveyOption' }
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Required only for matrix, matrix_multiple and scale. Rows share the block options. The row and block conditions must both hold.
+          items: { $ref: '#/components/schemas/SurveyRow' }
+        maxSelections: { type: integer, minimum: 1, maximum: 30, description: Optional limit per multiple-choice answer or matrix_multiple row. Cannot exceed the option count. }
+        body: { type: string, maxLength: 8000, pattern: '^[^\r]*$', description: Plain text with LF line breaks for a material block only. Material must have required=false and never accepts answers. }
         when: { $ref: '#/components/schemas/SurveyCondition' }
     SurveyDefinition:
       type: object
       additionalProperties: false
       required: [format, title, pages]
-      description: Single-page feedback. Empty titles and an empty page are valid only during drafting.
+      description: Single page with up to 40 blocks and 200 answer fields. Empty text and material-only pages are draft-only. Version 2 adds matrix, matrix_multiple, scale, material, selection constraints, row conditions and grouped rules.
       properties:
-        format: { type: string, enum: [noel-survey/1] }
+        format: { type: string, enum: [noel-survey/1, noel-survey/2] }
         title: { type: string, maxLength: 100 }
         pages:
           type: array
@@ -2020,7 +2073,7 @@ components:
         consented: { type: boolean, enum: [true] }
         answers:
           type: object
-          description: Map from question ID to a 1–5 digit for rating, a single option ID for single, unique option IDs for multiple, or text (short up to 200 characters on a single line, long up to 2000). Omit unanswered and hidden questions. Only eligible answers are retained.
+          description: Keys are question IDs or question.row IDs. A rating is a 1–5 digit. Single, matrix and scale use one option ID. Multiple and matrix_multiple use unique option IDs. Short text is up to 200 characters on one line, long up to 2000. Omit materials, unanswered and hidden fields. Only eligible answers are retained.
           additionalProperties:
             oneOf:
               - { type: string, maxLength: 2000 }
@@ -2043,6 +2096,7 @@ components:
         total: { type: integer }
         questions:
           type: array
+          description: One statistic per answer field, in frozen order. Matrices and scales have one entry per question.row key. Materials have none. Special choices count as answered but not scored.
           items:
             type: object
             required: [id, eligible, answered]
@@ -2058,7 +2112,7 @@ components:
                 description: Ratings only. Counts in order from 1 to 5.
               optionCounts:
                 type: object
-                description: Choice questions only. Counts for every option ID from the frozen batch, including zeroes. One respondent may count towards several options.
+                description: Choice fields only. Counts include all frozen options and any row-specific special choice, including zeroes. One respondent may count towards several options.
                 additionalProperties: { type: integer, minimum: 0 }
     SurveyComments:
       type: object

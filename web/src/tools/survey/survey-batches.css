@@ -70,6 +70,29 @@
 .survey-answer-rate { font-weight: 550; }
 .survey-answer-counts { row-gap: 0.25rem; }
 
+.survey-result-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding-inline-start: clamp(0.5rem, 3cqi, 1.75rem);
+}
+.survey-result-row + .survey-result-row {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1rem;
+}
+.survey-result-row h4 { font-weight: 600; margin-bottom: 0.125rem; }
+.survey-result-row strong { color: var(--primary); font-weight: 650; }
+.survey-breakdown summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 0.625rem 0.75rem 0.625rem 0;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  color: var(--primary);
+}
+.survey-breakdown summary:focus-visible { outline: 2px solid var(--survey-focus); }
+.survey-breakdown[open] { padding-bottom: 0.75rem; }
+
 .survey-distribution {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

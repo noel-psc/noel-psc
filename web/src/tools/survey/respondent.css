@@ -8,6 +8,9 @@
   margin-inline: auto;
 }
 
+.respondent-page > .respondent[data-grid],
+.sq-reader[data-desktop=true]:has(.respondent[data-grid]) { max-width: 64rem; }
+
 .respondent {
   container: respondent / inline-size;
   min-width: 0;
@@ -75,6 +78,44 @@
   white-space: pre-wrap;
 }
 
+.respondent-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.respondent-heading > span { min-width: 0; }
+.respondent-recall {
+  flex-shrink: 0;
+  padding-inline: .5rem;
+  border-radius: .5rem;
+  color: var(--primary);
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.respondent-body > .respondent-material {
+  max-width: 44rem;
+  margin-block: 2.25rem;
+  padding-block: 1.25rem;
+  border-block: 1px solid var(--border-subtle);
+}
+.respondent-material :is(h2, h3) { color: var(--survey-heading, var(--ink)); font-size: 1.125rem; font-weight: 600; }
+.respondent-material p { margin-top: .75rem; line-height: 1.8; white-space: pre-wrap; }
+.respondent-review {
+  width: min(44rem, 100% - 1.5rem);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  background: var(--survey-dialog, var(--surface-low));
+  box-shadow: var(--shadow-dialog);
+  overscroll-behavior: contain;
+}
+html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scrollbar-gutter: stable; }
+.respondent-review::backdrop { background: var(--backdrop-scrim); touch-action: none; }
+.respondent-review > div { display: flex; flex-direction: column; max-height: min(85dvh, 56rem); }
+.respondent-review article { overflow: auto; overscroll-behavior: contain; padding: clamp(1rem, 4vw, 2rem); }
+.respondent-review article:focus-visible { outline-offset: -3px; }
+.respondent-review footer { padding: .25rem .875rem; text-align: right; border-top: 1px solid var(--border-subtle); }
+
 .respondent-number { margin-right: .625rem; color: var(--ink-muted); font-size: .9375rem; font-weight: 500; }
 .respondent-required { margin-left: .625rem; color: var(--ink-muted); font-size: .875rem; font-weight: 450; white-space: nowrap; }
 .respondent-choices { margin-top: -.375rem; }
@@ -85,6 +126,19 @@
 
 .respondent-choices label:has(:checked) { color: var(--primary); }
 .respondent-choices span { min-width: 0; white-space: pre-wrap; }
+.respondent-choices small { margin-left: .625rem; font-size: .875rem; color: var(--ink-muted); }
+.respondent-choices small[role="alert"] { display: block; margin-inline: 0; }
+.respondent-choices .respondent-score { color: var(--ink-muted); flex-shrink: 0; white-space: nowrap; }
+.respondent-row { min-width: 0; }
+.respondent-row + .respondent-row { margin-top: 1.125rem; }
+.respondent-row legend {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: .875rem;
+  margin-bottom: .5rem;
+  font-size: 1rem;
+  font-weight: 550;
+}
+.respondent-row > [role="alert"] { margin: 0 0 .625rem; }
 .respondent-rating {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -155,7 +209,7 @@
   border-radius: .5rem;
 }
 
-.respondent-question .respondent-clear { display: block; grid-column: 1 / -1; margin: 0 -.5rem -.75rem auto; }
+.respondent-question :is(.respondent-rating, .respondent-choices, .respondent-row) > .respondent-clear { display: block; grid-column: 1 / -1; margin: 0 -.5rem -.75rem auto; }
 .respondent-progress {
   display: flex;
   align-items: center;
@@ -186,6 +240,12 @@
 .respondent-complete { min-height: 20rem; align-items: center; justify-content: center; text-align: center; }
 .respondent-complete p { color: var(--ink-muted); }
 
+@container respondent (min-width: 540px) {
+  .respondent-question[data-compact] .respondent-choices { display: flex; flex-wrap: wrap; column-gap: .625rem; }
+  .respondent-row .respondent-choices label { flex: 1 1 8.25rem; min-width: 0; gap: .5rem; }
+  .respondent-row .respondent-choices label[data-special] { flex-basis: 100%; }
+}
+
 @container respondent (max-width: 500px) {
   .respondent-body { padding: 2rem 1.375rem; }
   .respondent-title { font-size: 1.5rem; }
@@ -201,7 +261,7 @@
 }
 
 @media (hover: hover) {
-  .respondent-choices label:hover, .respondent-clear:hover { background: var(--surface-hover); }
+  .respondent-choices label:hover, .respondent-clear:hover, .respondent-recall:hover { background: var(--surface-hover); }
   .respondent-rating input:hover + span { border-color: var(--primary); }
   .respondent-submit:enabled:hover { background: color-mix(in oklch, var(--primary) 86%, var(--ink)); }
 }

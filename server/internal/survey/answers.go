@@ -6,18 +6,69 @@ import (
 	"unicode/utf8"
 )
 
-func (c condition) matches(answer string) bool {
-	if answer == "" {
-		return false
-	}
-	if c.Op == "eq" {
-		return answer == c.Value
-	}
-	return float64(answer[0]-'0') <= c.Value.(float64)
+// Conditions, submissions and statistics share this view of the frozen block.
+// A row borrows the shared options and owns only its override and special choice.
+type answerField struct {
+	*question
+	key       string
+	row       *row
+	rowNumber int
 }
 
-// Keep one row per eligible respondent. IDs cannot contain commas, so a
-// selection in frozen option order has a unique encoding for receipt retries.
+func (q *question) fieldCount() int {
+	if q.Type == "material" {
+		return 0
+	}
+	return max(1, len(q.Rows))
+}
+
+func (d definition) fieldCount() int {
+	items := d.Pages[0].Questions
+	count := 0
+	for i := range items {
+		count += items[i].fieldCount()
+	}
+	return count
+}
+
+func (q *question) field(i int) answerField {
+	f := answerField{question: q, key: q.ID}
+	if len(q.Rows) != 0 {
+		f.row = &q.Rows[i]
+		f.rowNumber = i + 1
+		f.key = q.ID + "." + f.row.ID
+	}
+	return f
+}
+
+func (f answerField) required() bool {
+	if f.row != nil && f.row.Required.set {
+		return f.row.Required.value
+	}
+	return *f.Required
+}
+
+func (f answerField) special() *option {
+	if f.row != nil && f.row.Special.set {
+		return &f.row.Special.value
+	}
+	return nil
+}
+
+func (f answerField) hasOption(id string) bool {
+	special := f.special()
+	return f.Options.index(id) >= 0 || special != nil && special.ID == id
+}
+
+func (f answerField) label(number int) string {
+	if f.row != nil {
+		return fmt.Sprintf("第 %d 题第 %d 行", number, f.rowNumber)
+	}
+	return fmt.Sprintf("第 %d 题", number)
+}
+
+// IDs cannot contain commas, so a selection in frozen option order has a
+// unique encoding for receipt retries and for matching individual options.
 func (o options) selection(raw any) (string, bool) {
 	values, ok := raw.([]any)
 	if !ok || len(values) == 0 || len(values) > len(o) {
@@ -30,7 +81,7 @@ func (o options) selection(raw any) (string, bool) {
 			return "", false
 		}
 		i := o.index(id)
-		if i < 0 || chosen[i] {
+		if i < 0 || chosen[i] || len(values) > 1 && o[i].Exclusive.value {
 			return "", false
 		}
 		chosen[i] = true
@@ -47,32 +98,35 @@ func (o options) selection(raw any) (string, bool) {
 	return ordered.String(), true
 }
 
-func (q *question) answer(raw any, number int) (string, error) {
+func (f answerField) answer(raw any, number int) (string, error) {
 	value, text := raw.(string)
-	switch q.Type {
-	case "multiple":
-		selection, ok := q.Options.selection(raw)
+	switch f.Type {
+	case "multiple", "matrix_multiple":
+		if choices, ok := raw.([]any); ok && f.MaxSelections.set && len(choices) > f.MaxSelections.value {
+			return "", invalid(fmt.Sprintf("%s最多选 %d 项", f.label(number), f.MaxSelections.value))
+		}
+		selection, ok := f.Options.selection(raw)
 		if !ok {
-			return "", invalid(fmt.Sprintf("第 %d 题请选择有效且不重复的选项", number))
+			return "", invalid(f.label(number) + "请选择有效且不重复的选项，互斥项只能单独选择")
 		}
 		return selection, nil
-	case "single":
-		if !text || q.Options.index(value) < 0 {
-			return "", invalid(fmt.Sprintf("第 %d 题请选择一个有效选项", number))
+	case "single", "matrix", "scale":
+		if !text || !f.hasOption(value) {
+			return "", invalid(f.label(number) + "请选择一个有效选项")
 		}
 	case "rating":
 		if !text || len(value) != 1 || value[0] < '1' || value[0] > '5' {
-			return "", invalid(fmt.Sprintf("第 %d 题请在 1 至 5 分中选择", number))
+			return "", invalid(f.label(number) + "请在 1 至 5 分中选择")
 		}
 	case "short", "long":
 		if !text {
-			return "", invalid(fmt.Sprintf("第 %d 题请填写文字", number))
+			return "", invalid(f.label(number) + "请填写文字")
 		}
-		if q.Type == "short" && (strings.ContainsAny(value, "\r\n\v\f\u0085\u2028\u2029") || utf8.RuneCountInString(value) > 200) {
-			return "", invalid(fmt.Sprintf("第 %d 题请填写不超过 200 字的单行文字", number))
+		if f.Type == "short" && (strings.ContainsAny(value, "\r\n\v\f\u0085\u2028\u2029") || utf8.RuneCountInString(value) > 200) {
+			return "", invalid(f.label(number) + "请填写不超过 200 字的单行文字")
 		}
-		if q.Type == "long" && utf8.RuneCountInString(value) > 2000 {
-			return "", invalid(fmt.Sprintf("第 %d 题最多填写 2000 字", number))
+		if f.Type == "long" && utf8.RuneCountInString(value) > 2000 {
+			return "", invalid(f.label(number) + "最多填写 2000 字")
 		}
 		if strings.TrimSpace(value) == "" {
 			return "", nil
@@ -81,39 +135,53 @@ func (q *question) answer(raw any, number int) (string, error) {
 	return value, nil
 }
 
-// Only answers already on the effective path can reveal later questions.
-// Hidden values are dropped before validation, persistence and receipt hashing.
+// Only earlier answers on the effective path can reveal subsequent fields.
+// Consume known hidden keys without validating, persisting or hashing them.
 func (d definition) effectiveAnswers(input map[string]any) (map[string]string, error) {
 	if input == nil {
 		return nil, invalid("缺少答卷内容")
 	}
 	items := d.Pages[0].Questions
-	answers := make(map[string]string, len(items))
-	unmatched := len(input)
+	answers := make(map[string]string, d.fieldCount())
+	unmatched, number := len(input), 0
 	for i := range items {
 		item := &items[i]
-		raw, supplied := input[item.ID]
-		if supplied {
-			unmatched--
-		}
-		if c := item.When; c.Question != "" && !c.matches(answers[c.Question]) {
+		if item.Type == "material" {
+			if _, supplied := input[item.ID]; supplied {
+				return nil, invalid("阅读材料不能提交答案")
+			}
 			continue
 		}
-		var value string
-		if supplied {
-			var err error
-			value, err = item.answer(raw, i+1)
-			if err != nil {
-				return nil, err
+		number++
+		if _, supplied := input[item.ID]; supplied && len(item.Rows) != 0 {
+			return nil, invalid(fmt.Sprintf("第 %d 题请按行作答", number))
+		}
+		visible := item.When.matches(answers)
+		for j := range item.fieldCount() {
+			field := item.field(j)
+			raw, supplied := input[field.key]
+			if supplied {
+				unmatched--
 			}
+			if !visible || field.row != nil && !field.row.When.matches(answers) {
+				continue
+			}
+			var value string
+			if supplied {
+				var err error
+				value, err = field.answer(raw, number)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if value == "" && field.required() {
+				return nil, invalid("请完成" + field.label(number))
+			}
+			answers[field.key] = value
 		}
-		if value == "" && *item.Required {
-			return nil, invalid(fmt.Sprintf("请完成第 %d 题", i+1))
-		}
-		answers[item.ID] = value
 	}
 	if unmatched != 0 {
-		return nil, invalid("答卷包含不属于本问卷的题目")
+		return nil, invalid("答卷包含不属于本问卷的题目或行")
 	}
 	return answers, nil
 }

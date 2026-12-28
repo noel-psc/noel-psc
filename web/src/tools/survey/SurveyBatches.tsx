@@ -7,6 +7,7 @@ import { surveyApi, surveyUrl, type PublishSurvey, type SurveyBatch, type Survey
 import { SurveyBatchResults } from "./SurveyBatchResults";
 import "./survey-batches.css";
 import { publishIssue } from "./definition";
+import { surveySize } from "./surveyModel";
 
 interface Props {
   draft: SurveyDraft;
@@ -142,7 +143,7 @@ function BatchManager(props: Props) {
       <div className="survey-batch-row">
         <div>
           <h2 className="survey-batch-heading" aria-live="polite">{again ? "再发一批" : published ? "当前草稿已发布" : "发布当前草稿"}</h2>
-          <p className="survey-batch-note"><bdi>{definition.title.trim() || "未命名问卷"}</bdi>（共 {definition.pages[0].questions.length} 题，修订号 {revision}）</p>
+          <p className="survey-batch-note"><bdi>{definition.title.trim() || "未命名问卷"}</bdi>（共 {surveySize(definition.pages[0].questions)}，修订号 {revision}）</p>
         </div>
         {!showForm && <button type="button" className="site-btn-secondary" onClick={() => setAgain(true)}>再发一批</button>}
       </div>
@@ -166,6 +167,8 @@ function BatchManager(props: Props) {
             </div>
           </div>
           <p className="survey-batch-note">停收或到期前，任何拿到链接的人都能匿名填写。{batches.length > 0 && "新链接单独收卷，已有批次不变。"}</p>
+          {definition.pages[0].questions.some(q => q.type === "material") &&
+            <p className="survey-batch-note">填写者的浏览器会收到卷内全部材料。显示条件不能保密，请勿放入其他组的材料或答案。</p>}
           {failure && <p role="alert" className="workspace-error">{failure}</p>}
           <div className="flex flex-wrap gap-2">
             <button className="workspace-primary" disabled={busy || tooLong} type="submit">

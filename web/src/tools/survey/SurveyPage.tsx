@@ -18,6 +18,7 @@ import { ThemeMode } from "../../lib/storage";
 import { workshopExample } from "./example";
 import { SurveyFileError } from "./fileSource";
 import { downloadSurvey } from "./surveyFiles";
+import { questionCount } from "./surveyModel";
 
 const tabs = [
   ["design", "设计问卷"], ["publish", "发放管理"], ["results", "查看结果"],
@@ -116,7 +117,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const themeButton = <button type="button" className="sq-tool sq-theme" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
     <ThemeIcon size={18} aria-hidden/>
   </button>;
-  const trial = canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}/>;
+  const trial = visible && canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}/>;
   const closePanel = () => setPanel(undefined);
   return <div className="sq-app" data-split={split}>
     <title>{preview ? "试填 · 问卷" : `${tabs.find(([id]) => id === view)![1]} · Noel`}</title>
@@ -126,7 +127,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
         <Link to="/tools/survey" className="sq-action" aria-label="全部问卷"><ArrowLeft size={17}/>全部问卷</Link>
         {editing && <button className="sq-action sq-toc" aria-haspopup="dialog" disabled={!canTry}
           onClick={e => setPanel({kind:"outline",anchor:e.currentTarget})}>
-          <List size={17}/>大纲 <span>{author.questions.length}</span>
+          <List size={17}/>大纲 <span>{questionCount(author.questions)}</span>
         </button>}
       </div>
       <nav aria-label="问卷管理">
@@ -179,7 +180,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       </div>}
     </div>
     {preview && <section className="sq-trial" onKeyDown={e => {
-      if (e.key === "Escape" && !e.nativeEvent.isComposing) setPreview(false);
+      if (e.key === "Escape" && !e.nativeEvent.isComposing && !(e.target instanceof Element && e.target.closest("dialog"))) setPreview(false);
     }}>
       <div className="sq-trial-bar">
         <button className="sq-action" onClick={() => setPreview(false)}><ArrowLeft size={17}/>返回编辑</button>

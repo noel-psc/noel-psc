@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Circle, EllipsisVertical, Minus, Plus, Square } from "lucide-react";
 import { QuestionPanel } from "./QuestionPanel";
-import type { SurveyOption, SurveyQuestion } from "./api";
-import { makeOption, optionLimit, pasteOptions } from "./choiceEditing";
+import type { SurveyOption, SurveyRow } from "./api";
+import { makeOption, optionIssue, pasteOptions } from "./choiceEditing";
+import { isGridType, isMultipleType, maxScale } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 
 interface TextProps {
@@ -13,11 +14,11 @@ interface TextProps {
   limit: number;
   change: (value: string) => void;
   report: (issue: string) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
-  onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  enter?: () => void;
+  pasteLines?: (text: string, start: number, end: number) => void;
 }
 
-export function TextField({ field, label, hint, value, limit, change, report, onKeyDown, onPaste }: TextProps) {
+export function TextField({ field, label, hint, value, limit, change, report, enter, pasteLines }: TextProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     if (CSS.supports("field-sizing", "content")) return;
@@ -37,10 +38,23 @@ export function TextField({ field, label, hint, value, limit, change, report, on
     return () => watch.disconnect();
   }, [value]);
   return <textarea className="sq-line" rows={1} autoComplete="off" ref={ref} aria-label={label}
-    placeholder={hint} data-field={field} value={value} onKeyDown={onKeyDown} onPaste={onPaste}
+    placeholder={hint} data-field={field} value={value}
+    onKeyDown={event => {
+      if (!enter || event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!event.repeat) enter();
+    }}
+    onPaste={event => {
+      if (!pasteLines) return;
+      const text = event.clipboardData.getData("text/plain");
+      if (!/[\r\n]/.test(text)) return;
+      event.preventDefault();
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      pasteLines(text, selectionStart, selectionEnd);
+    }}
     onChange={event => {
       const text = event.currentTarget.value;
-      if (text.length > limit && Array.from(text).length > limit) {
+      if (text.length > limit && (text.length > limit * 2 || Array.from(text).length > limit)) {
         report(`${label}最多 ${limit} 字，本次输入未写入。`);
         return;
       }
@@ -48,17 +62,26 @@ export function TextField({ field, label, hint, value, limit, change, report, on
     }} />;
 }
 
-export function OptionFields({ question, index, edit, remove, report }: {
-  question: SurveyQuestion;
+export interface ChoiceProps {
   index: number;
+  block: string;
   edit: SurveyEditing;
-  remove: (option: SurveyOption) => void;
+  visible: boolean;
+  remove: (option?: SurveyOption, row?: SurveyRow) => void;
   report: (message: string) => void;
-}) {
+}
+
+export function OptionFields({ index, block, edit, visible, remove, report }: ChoiceProps) {
+  const question = edit.questions[index];
   const options = question.options!;
-  const Mark = question.type === "single" ? Circle : Square;
-  const number = index + 1;
+  const grid = isGridType(question.type);
+  const scale = question.type === "scale";
+  const multiple = isMultipleType(question.type);
+  const Mark = multiple ? Square : Circle;
+  const noun = grid ? "列" : "选项";
+  const limit = optionIssue(question.type, options.length + 1);
   const [menu, setMenu] = useState<{ index: number; anchor: HTMLElement }>();
+  function name(i: number) { return grid ? `第 ${i + 1} 列` : `选项 ${i + 1}`; }
   function field(id: string) { return `${question.id}:${id}`; }
   function update(next: SurveyOption[], destination: string, typing = false) {
     const key = field(destination);
@@ -66,62 +89,76 @@ export function OptionFields({ question, index, edit, remove, report }: {
     edit.changeQuestions(items, typing ? { typing: key } : { target: { field: key } });
   }
   function insert(after: number) {
-    if (options.length === optionLimit) {
-      report(`每题最多 ${optionLimit} 个选项。`);
-      return;
-    }
+    if (limit) return report(limit);
     const item = makeOption();
     update(options.toSpliced(after + 1, 0, item), item.id);
   }
   function move(from: number, to: number) {
-    const next = options.with(from, options[to]).with(to, options[from]);
+    const next = options.slice();
+    next[to] = options[from];
+    next[from] = options[to];
     update(next, options[from].id);
     setMenu(undefined);
   }
+  function toggleExclusive(i: number) {
+    const option = { ...options[i] };
+    if (option.exclusive) delete option.exclusive;
+    else option.exclusive = true;
+    update(options.with(i, option), option.id);
+    setMenu(undefined);
+  }
   function actions(i: number, expanded: boolean) {
-    const label = `第 ${number} 题选项 ${i + 1}`;
+    const label = `${block}${name(i)}`;
     const style = expanded ? "sq-item" : "sq-tool";
+    const deletion = options.length > 2 ? `删除${noun}` : grid ? "至少保留两列" : "至少保留两个选项";
     return <>
-      <button type="button" className={style} aria-label={`上移${label}`} title="上移选项" disabled={!i}
-        onClick={() => move(i, i-1)}><ArrowUp size={16}/>{expanded && "上移选项"}</button>
-      <button type="button" className={style} aria-label={`下移${label}`} title="下移选项" disabled={i === options.length-1}
-        onClick={() => move(i, i+1)}><ArrowDown size={16}/>{expanded && "下移选项"}</button>
+      <button type="button" className={style} aria-label={`上移${label}`} title={`上移${noun}`} disabled={!i}
+        onClick={() => move(i, i-1)}><ArrowUp size={16}/>{expanded && `上移${noun}`}</button>
+      <button type="button" className={style} aria-label={`下移${label}`} title={`下移${noun}`} disabled={i === options.length-1}
+        onClick={() => move(i, i+1)}><ArrowDown size={16}/>{expanded && `下移${noun}`}</button>
       <button type="button" className={style} aria-label={`删除${label}`} disabled={options.length <= 2}
-        title={options.length > 2 ? "删除选项" : "至少保留两个选项"} onClick={() => { setMenu(undefined); remove(options[i]); }}>
-        <Minus size={16}/>{expanded && (options.length <= 2 ? "至少保留两个选项" : "删除选项")}
+        title={deletion} onClick={() => { setMenu(undefined); remove(options[i]); }}>
+        <Minus size={16}/>{expanded && deletion}
       </button>
     </>;
   }
-  return <div className="sq-options" aria-label={`第 ${number} 题选项列表`} role="group">
+  return <div className="sq-options" aria-label={`${block}${grid ? "共用选项" : "选项列表"}`} role="group">
+    {(grid || question.maxSelections) && <div className="sq-field-caption">
+      {grid && <span>{scale ? "分值与选项" : "共用选项"}</span>}
+      {scale && <span>从 1 分起，最多 {maxScale} 列</span>}
+      {question.maxSelections && <span>{grid && "每行"}最多选 {question.maxSelections} 项</span>}
+    </div>}
     {options.map((option, i) => {
-      const label = `第 ${number} 题选项 ${i + 1}`;
-      return <div className="sq-option" key={option.id}>
-        <Mark size={16} aria-hidden/>
-        <TextField label={label} field={field(option.id)} hint={`选项 ${i + 1}`} value={option.title} limit={120}
-          change={title => update(options.with(i, { ...option, title }), option.id, true)} report={report}
-          onKeyDown={e => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
-            e.preventDefault();
-            if (!e.repeat) insert(i);
-          }}
-          onPaste={event => {
-            const text = event.clipboardData.getData("text/plain");
-            if (!/[\r\n]/.test(text)) return;
-            event.preventDefault();
-            const { selectionStart, selectionEnd } = event.currentTarget;
-            const result = pasteOptions(options, i, text, selectionStart, selectionEnd);
+      const label = `${block}${name(i)}`;
+      return <div className="sq-option" data-score={scale} key={option.id}>
+        {scale ? <span className="sq-value">{i + 1} 分</span> : <Mark size={16} aria-hidden/>}
+        <TextField label={label} field={field(option.id)} hint={scale ? `${i + 1} 分的含义` : `选项 ${i + 1}`}
+          value={option.title} limit={120} change={title => update(options.with(i, { ...option, title }), option.id, true)}
+          report={report} enter={() => insert(i)} pasteLines={(text, start, end) => {
+            const result = pasteOptions(options, i, text, start, end, question.type);
             if (typeof result === "string") report(result);
             else if (result) update(result.options, result.last);
-          }} />
-        <div className="sq-option-actions">{actions(i,false)}</div>
-        <button type="button" className="sq-tool sq-option-menu" aria-label={`${label}操作`} aria-haspopup="dialog"
-          onClick={event => setMenu({ index:i, anchor:event.currentTarget })}><EllipsisVertical size={16}/></button>
+          }}/>
+        <div className="sq-option-tools">
+          {option.exclusive && <small>互斥</small>}
+          <div className="sq-option-actions">{actions(i,false)}</div>
+          <button type="button" className={multiple ? "sq-tool" : "sq-tool sq-option-menu"} aria-label={`${label}操作`}
+            title={multiple ? "设置互斥或调整选项" : `调整${noun}`} aria-haspopup="dialog"
+            onClick={event => setMenu({ index: i, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
+        </div>
       </div>;
     })}
-    {menu && <QuestionPanel anchor={menu.anchor} title={`第 ${number} 题 · 选项 ${menu.index + 1}`} onClose={() => setMenu(undefined)}>
+    {visible && menu && <QuestionPanel anchor={menu.anchor} title={`${block} · ${name(menu.index)}`} onClose={() => setMenu(undefined)}>
+      {multiple && <>
+        <button type="button" className="sq-item" onClick={() => toggleExclusive(menu.index)}>
+          <Square size={16}/>{options[menu.index].exclusive ? "取消互斥" : "设为互斥选项"}
+        </button>
+        <p className="sq-setting-note">互斥选项只能单独选择。</p>
+      </>}
       {actions(menu.index,true)}
     </QuestionPanel>}
-    <button className="sq-action sq-add-option" type="button" onClick={() => insert(options.length-1)}
-      disabled={options.length === optionLimit}><Plus size={15}/>{options.length === optionLimit ? "已达 30 项" : "添加选项"}</button>
+    <button className="sq-action sq-add-option" type="button" onClick={() => insert(options.length-1)} disabled={!!limit}>
+      {limit || <><Plus size={15}/>添加{noun}</>}
+    </button>
   </div>;
 }

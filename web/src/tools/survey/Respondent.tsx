@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { PublicSurvey, SurveyDefinition, SurveyQuestion, SurveySubmission } from "./api";
-import { answerPath, textLimits, type AnswerPath, type ResponseDraft } from "./answers";
+import type { PublicSurvey, SurveyDefinition, SurveyOption, SurveyQuestion, SurveySubmission } from "./api";
+import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./answers";
+import { answerFieldCount, fieldOptions, isGridType, isMultipleType } from "./surveyModel";
 import "./survey-theme.css";
 import "./respondent.css";
 
@@ -18,6 +19,22 @@ type LiveSurvey = Omit<PublicSurvey, "definition"> & {
 export function Respondent({ definition, live }: { definition: SurveyDefinition; live: LiveSurvey }) {
   const [path, setPath] = useState(() => answerPath(definition.pages[0].questions, live.draft?.answers ?? {}));
   const [errors, setErrors] = useState(Boolean(live.error));
+  const restored = useRef(live.draft);
+  useLayoutEffect(() => {
+    // Scrub stale rows from local storage on recovery, even before the first click.
+    const draft = restored.current;
+    if (!draft || !live.remember) return;
+    restored.current = undefined;
+    for (const key in draft.answers) {
+      if (!Object.hasOwn(draft.answers, key)) continue;
+      const before = draft.answers[key];
+      const after = path.answers[key];
+      if (before === after || (Array.isArray(before) && Array.isArray(after) && before.length === after.length &&
+        before.every((id, index) => after[index] === id))) continue;
+      live.save({ answers: path.answers, consented: draft.consented });
+      break;
+    }
+  }, [live, path.answers]);
   return <ResponseForm definition={definition} live={live} path={path} errors={errors} onAnswer={setPath}
     onInvalid={() => setErrors(true)} onSubmit={() => live.submit(path.answers)} />;
 }
@@ -40,10 +57,11 @@ export function SurveyPreview({ definition, state, onChange }: PreviewProps) {
   }, [state.done]);
 
   if (state.done) {
-    const hidden = questions.length - path.visible.length;
+    const hidden = answerFieldCount(questions) - path.eligible;
+    const unit = questions.some(question => isGridType(question.type)) ? "项" : "题";
     return <div className="respondent respondent-message respondent-complete" ref={complete} role="status" tabIndex={-1}>
       <h2 className="respondent-title">试填完成</h2>
-      <p>回答了 {path.answered} 题{hidden > 0 && `，有 ${hidden} 题未触发`}。本次试填未提交答卷。</p>
+      <p>回答了 {path.answered} {unit}{hidden > 0 && `，有 ${hidden} ${unit}未触发`}。本次试填未提交答卷。</p>
     </div>;
   }
 
@@ -73,7 +91,8 @@ function ResponseForm({ definition, path, errors, live, onAnswer, onInvalid, onS
   const [serverError, setServerError] = useState(live?.error);
   const rejection = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { rejection.current?.focus(); }, []);
-  const { answers, visible, answered } = path;
+  const { answers, visible, eligible, answered } = path;
+  const hasGrid = page.questions.some(question => isGridType(question.type));
   const Title = live ? "h1" : "h2";
   const PageTitle = live ? "h2" : "h3";
 
@@ -86,9 +105,9 @@ function ResponseForm({ definition, path, errors, live, onAnswer, onInvalid, onS
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!visible.length || live?.offline) return;
-    const first = visible.find(item => item.error);
-    const target = live && !consented ? consentId : first && controlId(first.question.id);
+    if (!eligible || live?.offline) return;
+    const first = visible.find(item => item.error)?.fields.find(field => field.error);
+    const target = live && !consented ? consentId : first && controlId(first.key);
     if (target) {
       onInvalid();
       const control = document.getElementById(target);
@@ -100,7 +119,7 @@ function ResponseForm({ definition, path, errors, live, onAnswer, onInvalid, onS
   }
 
   return (
-    <form className="respondent" onSubmit={submit} noValidate autoComplete="off">
+    <form className="respondent" data-grid={hasGrid || undefined} onSubmit={submit} noValidate autoComplete="off">
       <div className="respondent-body">
         <Title className="respondent-title">{definition.title.trim() || "未命名问卷"}</Title>
         {serverError && <p ref={rejection} tabIndex={-1} role="alert">{serverError}</p>}
@@ -132,19 +151,26 @@ function ResponseForm({ definition, path, errors, live, onAnswer, onInvalid, onS
           </div>
         )}
         {page.title.trim() && <PageTitle className="respondent-subtitle">{page.title}</PageTitle>}
-        {visible.map(({ question, error }, index) => {
+        {visible.map((block, index) => {
+          const { question } = block;
+          if (question.type === "material") {
+            return <section key={question.id} className="respondent-material" data-question={question.id}>
+              <PageTitle tabIndex={-1} id={controlId(question.id)}>{question.title.trim() || "阅读材料"}</PageTitle>
+              <p>{question.body}</p>
+            </section>;
+          }
           const next = visible[index + 1];
-          return <Question key={question.id} question={question} number={index + 1} control={controlId(question.id)}
-            next={next ? controlId(next.question.id) : submitId} value={answers[question.id] ?? ""}
-            error={error} errors={errors} onChange={value => changeAnswer(question.id, value)} />;
+          return <Question key={question.id} block={block} controlId={controlId}
+            next={next ? controlId(next.fields[0]?.key ?? next.question.id) : submitId}
+            answers={answers} errors={errors} onChange={changeAnswer} />;
         })}
         {live?.offline && <p role="alert">网络已断开，答案尚未提交。请联网后继续。</p>}
-        {visible.length ? (
+        {eligible ? (
           <div className="respondent-progress">
             <button className="respondent-submit" type="submit" id={submitId} disabled={live?.offline}>
               {live ? "提交问卷" : "提交试填"}
             </button>
-            <p role="status">已答 {answered} / {visible.length} 题</p>
+            <p role="status">已答 {answered} / {eligible} {hasGrid ? "项" : "题"}</p>
           </div>
         ) : <p className="respondent-empty">添加第一题后，可以在这里试填。</p>}
       </div>
@@ -152,47 +178,149 @@ function ResponseForm({ definition, path, errors, live, onAnswer, onInvalid, onS
   );
 }
 
+function MaterialReview({ material, anchor, close }: { material: SurveyQuestion; anchor: HTMLButtonElement; close: () => void }) {
+  const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const box = dialog.current!;
+    box.showModal();
+    return () => {
+      box.close();
+      if (anchor.isConnected) anchor.focus({ preventScroll: true });
+    };
+  }, [anchor]);
+
+  return <dialog className="respondent-review" ref={dialog} aria-labelledby={title}
+    onCancel={event => { event.preventDefault(); close(); }}
+    onClick={event => { if (event.target === dialog.current) close(); }}>
+    <div>
+      <article className="respondent-material" tabIndex={0}>
+        <h2 id={title}>{material.title.trim() || "阅读材料"}</h2>
+        <p>{material.body}</p>
+      </article>
+      <footer><button type="button" className="respondent-clear" onClick={close}>继续作答</button></footer>
+    </div>
+  </dialog>;
+}
+
+type Block = AnswerPath["visible"][number];
+
 interface QuestionProps {
+  block: Block;
+  controlId: (key: string) => string;
+  next: string;
+  answers: Answers;
+  errors: boolean;
+  onChange: (key: string, value: Answers[string]) => void;
+}
+
+function Question({ block, controlId, next, answers, errors, onChange }: QuestionProps) {
+  const [review, setReview] = useState<HTMLButtonElement>();
+  const { number, material } = block;
+  const { id, title, type, required, maxSelections } = block.question;
+  const control = controlId(id);
+  const grid = isGridType(type);
+  // Keep a single reading order for the whole block, even if just one
+  // descriptor is a sentence. Short labels have room for about three lines.
+  const compact = grid && block.question.options!.every(option => option.title.length <= 28 && !option.title.includes("\n"));
+  const multiple = isMultipleType(type);
+  const selection = maxSelections ? `最多选 ${maxSelections} 项` : "可多选";
+  const hint = grid ? multiple ? `每行${selection}` : "每行单选"
+    : multiple ? `${selection}${required ? "，必答" : ""}` : required ? "必答" : "";
+
+  return <fieldset className="respondent-question" data-question={id} data-compact={compact || undefined} aria-labelledby={`${control}-label`}
+    aria-describedby={hint ? `${control}-hint` : undefined}>
+    <legend>
+      <span className="respondent-heading">
+        <span>
+          <span className="respondent-number" aria-hidden="true">{number}.</span>
+          <span id={`${control}-label`}>{title.trim() || `第 ${number} 题`}</span>
+          {hint && <span id={`${control}-hint`} className="respondent-required">{hint}</span>}
+        </span>
+        {material && <button type="button" className="respondent-recall" aria-haspopup="dialog"
+          onClick={event => setReview(event.currentTarget)}>回看材料</button>}
+      </span>
+    </legend>
+    {block.fields.map((field, index) => <AnswerField key={field.key} question={block.question} field={field}
+      rowNumber={index + 1} number={number} control={controlId(field.key)} next={next} value={answers[field.key] ?? ""}
+      errors={errors} onChange={value => onChange(field.key, value)} />)}
+    {review && material && <MaterialReview material={material} anchor={review} close={() => setReview(undefined)} />}
+  </fieldset>;
+}
+
+interface FieldProps {
   question: SurveyQuestion;
+  field: Block["fields"][number];
   number: number;
+  rowNumber: number;
   control: string;
   next: string;
   value: Answers[string];
-  error: string;
   errors: boolean;
   onChange: (value: Answers[string]) => void;
 }
 
-function Question({ question, number, control, next, value, error, errors, onChange }: QuestionProps) {
-  const { type, title, id, required, options } = question;
+function AnswerField({ question, field, number, rowNumber, control, next, value, errors, onChange }: FieldProps) {
+  const [blocked, setBlocked] = useState<string>();
+  const { type, maxSelections } = question;
+  const { row, required, error } = field;
   const limit = type === "short" || type === "long" ? textLimits[type] : 0;
   const invalid = Boolean(error) && (errors || value.length > limit);
   const labelId = `${control}-label`;
   const errorId = `${control}-error`;
   const validation = { "aria-invalid": invalid, "aria-describedby": invalid ? errorId : undefined };
-  const multiple = type === "multiple";
+  const multiple = isMultipleType(type);
   const clear = type === "rating" ? "评分" : "选择";
-  const clearButton = !required && (type === "single" || type === "rating") && value && (
-    <button type="button" className="respondent-clear" aria-label={`清除第 ${number} 题${clear}`}
+  const rowTitle = row && (row.title.trim() || `第 ${rowNumber} 行`);
+  const clearButton = !required && !multiple && !limit && value && (
+    <button type="button" className="respondent-clear" aria-label={`清除第 ${number} 题${rowTitle ?? ""}${clear}`}
       onClick={() => { onChange(""); document.getElementById(control)?.focus(); }}>清除{clear}</button>
   );
+  const message = invalid && <p id={errorId} role="alert">{error}</p>;
 
-  function choose(option: string, checked: boolean) {
-    if (!multiple) return onChange(option);
-    const selected = Array.isArray(value) ? value : [];
-    onChange(checked ? [...selected, option] : selected.filter(item => item !== option));
+  function choose(option: SurveyOption) {
+    if (!multiple) return onChange(option.id);
+    const selected = toggleChoice(question, Array.isArray(value) ? value : [], option);
+    if (!selected) return setBlocked(option.id);
+    setBlocked(undefined);
+    onChange(selected);
+  }
+
+  if (row || multiple || type === "single") {
+    const choices = <div className="respondent-choices">
+      {fieldOptions(question, row).map((option, index) => {
+        const label = option.title.trim() || `选项 ${index + 1}`;
+        const score = type === "scale" && option.id !== row?.special?.id ? `${index + 1} 分` : "";
+        const warning = blocked === option.id && value.length === maxSelections;
+        const note = warning ? `最多选 ${maxSelections} 项，请先取消一项。` : option.exclusive ? "单独选择" : "";
+        const noteId = note ? `${control}-note-${option.id}` : undefined;
+        return <label key={option.id} data-special={option.id === row?.special?.id || undefined}>
+          <input type={multiple ? "checkbox" : "radio"} id={index === 0 ? control : undefined}
+            aria-label={score ? `${score} ${label}` : label} aria-invalid={invalid}
+            aria-describedby={invalid && noteId ? `${errorId} ${noteId}` : noteId ?? validation["aria-describedby"]}
+            name={control} value={option.id} required={required && !multiple}
+            checked={Array.isArray(value) ? value.includes(option.id) : value === option.id}
+            onChange={() => choose(option)} />
+          {score && <span className="respondent-score">{score}</span>}
+          <span>{label}{note && <small id={noteId} role={warning ? "alert" : undefined}>{note}</small>}</span>
+        </label>;
+      })}
+      {!row && clearButton}
+    </div>;
+    if (!row) return <>{choices}{message}</>;
+    return <fieldset className="respondent-row" data-row={row.id} aria-labelledby={labelId} aria-describedby={`${control}-hint`}>
+      <legend>
+        <span id={labelId}>{rowTitle}</span>
+        <span className="respondent-required" id={`${control}-hint`}>{required ? "必答" : "选答"}</span>
+      </legend>
+      {message}
+      {choices}
+      {clearButton}
+    </fieldset>;
   }
 
   return (
-    <fieldset className="respondent-question" data-question={id} aria-labelledby={labelId}
-      aria-describedby={required || multiple ? `${control}-hint` : undefined}>
-      <legend>
-        <span className="respondent-number" aria-hidden="true">{number}.</span>
-        <span id={labelId}>{title.trim() || `第 ${number} 题`}</span>
-        {(required || multiple) && <span id={`${control}-hint`} className="respondent-required">
-          {multiple && "可多选"}{multiple && required && "，"}{required && "必答"}
-        </span>}
-      </legend>
+    <>
       {type === "rating" ? (
         <div className="respondent-rating">
           {[1, 2, 3, 4, 5].map(score => (
@@ -201,19 +329,6 @@ function Question({ question, number, control, next, value, error, errors, onCha
                 required={required} aria-label={`${score} 分`} value={score}
                 checked={value === String(score)} onChange={() => onChange(String(score))} />
               <span>{score}</span>
-            </label>
-          ))}
-          {clearButton}
-        </div>
-      ) : type === "single" || multiple ? (
-        <div className="respondent-choices">
-          {options?.map((option, index) => (
-            <label key={option.id}>
-              <input {...validation} type={multiple ? "checkbox" : "radio"} id={index === 0 ? control : undefined}
-                name={control} value={option.id} required={required && !multiple}
-                checked={Array.isArray(value) ? value.includes(option.id) : value === option.id}
-                onChange={event => choose(option.id, event.currentTarget.checked)} />
-              <span>{option.title.trim() || `选项 ${index + 1}`}</span>
             </label>
           ))}
           {clearButton}
@@ -230,7 +345,7 @@ function Question({ question, number, control, next, value, error, errors, onCha
         <textarea {...validation} id={control} aria-labelledby={labelId} required={required} value={value}
           placeholder={`最多 ${limit} 字`} rows={3} onChange={event => onChange(event.currentTarget.value)} />
       )}
-      {invalid && <p id={errorId} role="alert">{error}</p>}
-    </fieldset>
+      {message}
+    </>
   );
 }

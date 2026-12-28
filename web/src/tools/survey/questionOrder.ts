@@ -1,16 +1,36 @@
-import type { SurveyQuestion } from "./api";
+import type { SurveyCondition, SurveyQuestion, SurveyRow } from "./api";
+import { answerKey, blockLabel, predicates } from "./surveyModel";
+
+// A block owns all its dotted keys. A row owns only its exact key.
+function references(when: SurveyCondition | undefined, key: string, optionId?: string) {
+  return when && predicates(when).some(rule => {
+    if (rule.question !== key && !rule.question.startsWith(`${key}.`)) return false;
+    if (!optionId) return true;
+    return rule.op === "in" ? rule.value.includes(optionId) : rule.op === "eq" && rule.value === optionId;
+  });
+}
+
+function dependent(question: SurveyQuestion, source: string) {
+  if (references(question.when, source)) return "";
+  const row = question.rows?.findIndex(item => references(item.when, source));
+  if (row !== undefined && row >= 0) return `第 ${row + 1} 行`;
+}
 
 // Only the moved question changes order relative to the questions it crosses.
 export function moveConflict(questions: SurveyQuestion[], from: number, to: number) {
   const current = questions[from];
   for (let i = to; i < from; i++) {
-    if (current.when?.question === questions[i].id) {
-      return `本题引用了第 ${i + 1} 题的回答，需排在它之后。请先更改显示条件。`;
+    const part = dependent(current, questions[i].id);
+    if (part !== undefined) {
+      const label = current.type === "material" ? "本材料" : `本题${part}`;
+      return `${label}引用了${blockLabel(questions, i)}的回答，需排在它之后。请先更改显示条件。`;
     }
   }
   for (let i = from + 1; i <= to; i++) {
-    if (questions[i].when?.question === current.id) {
-      return `第 ${i + 1} 题引用了本题的回答。请先更改第 ${i + 1} 题的显示条件。`;
+    const part = dependent(questions[i], current.id);
+    if (part !== undefined) {
+      const label = blockLabel(questions, i) + part;
+      return `${label}引用了本题的回答。请先更改${label}的显示条件。`;
     }
   }
 }
@@ -24,22 +44,53 @@ export function moveQuestion(questions: SurveyQuestion[], from: number, to: numb
   return next;
 }
 
-export function removeQuestion(questions: SurveyQuestion[], index: number, optionId?: string) {
-  const next: SurveyQuestion[] = [];
-  const affected: number[] = [];
-  questions.forEach((item, i) => {
-    if (i === index) {
-      if (optionId) next.push({ ...item, options: item.options!.filter(o => o.id !== optionId) });
-      return;
-    }
-    if (item.when?.question === questions[index].id && (!optionId || item.when.value === optionId)) {
-      affected.push(i + 1);
-      const unconditional = { ...item };
-      delete unconditional.when;
-      next.push(unconditional);
-    } else {
-      next.push(item);
-    }
+// Removing a clause from a group would silently change the meaning of the rest.
+function detach(question: SurveyQuestion, key: string, optionId?: string) {
+  const clearBlock = references(question.when, key, optionId);
+  let rows: SurveyRow[] | undefined;
+  question.rows?.forEach((row, i, original) => {
+    if (!references(row.when, key, optionId)) return;
+    rows ??= original.slice();
+    rows[i] = { ...row };
+    delete rows[i].when;
   });
+  if (!clearBlock && !rows) return question;
+  const next = { ...question };
+  if (clearBlock) delete next.when;
+  if (rows) next.rows = rows;
+  return next;
+}
+
+export function removeQuestion(questions: SurveyQuestion[], index: number, optionId?: string, rowId?: string) {
+  const source = questions[index];
+  const affected: number[] = [];
+  const next = questions.slice();
+  let key = source.id;
+  if (rowId) {
+    const rows = source.rows!;
+    const at = rows.findIndex(row => row.id === rowId);
+    if (at < 0 || (optionId && rows[at].special?.id !== optionId)) return { questions, affected };
+    key = answerKey(source, rows[at]);
+    if (optionId) {
+      const row = { ...rows[at] };
+      delete row.special;
+      next[index] = { ...source, rows: rows.with(at, row) };
+    } else {
+      next[index] = { ...source, rows: rows.toSpliced(at, 1) };
+    }
+  } else if (optionId) {
+    const at = source.options!.findIndex(option => option.id === optionId);
+    if (at < 0) return { questions, affected };
+    const options = source.options!.toSpliced(at, 1);
+    const updated = { ...source, options };
+    if (updated.maxSelections && updated.maxSelections > options.length) updated.maxSelections = options.length;
+    next[index] = updated;
+  }
+  // Keep the original positions until the confirmation list is complete.
+  for (let i = index + 1; i < questions.length; i++) {
+    next[i] = detach(questions[i], key, optionId);
+    if (next[i] !== questions[i]) affected.push(i + 1);
+  }
+  if (!rowId && !optionId) next.splice(index, 1);
   return { questions: next, affected };
 }
