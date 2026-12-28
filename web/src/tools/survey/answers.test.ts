@@ -43,6 +43,63 @@ describe("respondent answers", () => {
     expect(answerPath(questions, { ...ratings, detail: `${detail}字` }).visible[2].error).toBeTruthy();
   });
 
+  it("clears single-choice follow-ups when the source is cleared, changed or removed", () => {
+    const options = [{ id: "here", title: "线下" }, { id: "away", title: "线上" }];
+    const source: SurveyQuestion = { id: "mode", title: "参加方式", type: "single", required: false, options };
+    const follow: SurveyQuestion = { id: "site", title: "场地", type: "rating", required: true,
+      when: { question: "mode", op: "eq", value: "here" } };
+    const detail: SurveyQuestion = { id: "reason", title: "场地问题", type: "short", required: true,
+      when: { question: "site", op: "lte", value: 2 } };
+    const form = [source, follow, detail];
+    const previous = answerPath(form, { mode: "here", site: "1", reason: "太热" });
+    expect(previous.answered).toBe(3);
+    for (const mode of ["", "away", "线下", ["here"]]) {
+      const changed = answerPath(form, { ...previous.answers, mode });
+      expect(changed.visible.map(item => item.question.id)).toEqual(["mode"]);
+      expect(changed.answers).toEqual(mode === "away" ? { mode } : {});
+      const again = answerPath(form, { ...changed.answers, mode: "here" });
+      expect(again.answers).toEqual({ mode: "here" });
+      expect(again.visible[1].error).toBeTruthy();
+    }
+    const edited = { ...source, options: [options[1], { id: "both", title: "混合" }] };
+    expect(answerPath([edited, follow, detail], previous.answers).answers).toEqual({});
+    expect(answerPath([{ ...source, type: "short", options: undefined }, follow], previous.answers).answers)
+      .toEqual({ mode: "here" });
+  });
+
+  it("keeps multiple choices in definition order and retries the same selection after a reload", () => {
+    const options = [{ id: "z", title: "展览" }, { id: "constructor", title: "讲座" }, { id: "a", title: "讨论" }];
+    const events: SurveyQuestion = { id: "activities", title: "参加的活动", type: "multiple", required: true, options };
+    const path = answerPath([events], { activities: ["a", "removed", "constructor", "z", "a"] });
+    expect(path.answered).toBe(1);
+    expect(path.answers.activities).toEqual(["z", "constructor", "a"]);
+    const edited = answerPath([{ ...events, options: [options[2], options[0]] }], path.answers);
+    expect(edited.answers.activities).toEqual(["a", "z"]);
+    const body = submission(edited.answers);
+    const raw = JSON.stringify({ expiresAt: "2027-01-01T00:00:00Z", response: body });
+    expect(decodeResponse(raw, 0)?.response).toEqual({
+      submissionId: body.submissionId, consented: true, answers: { activities: ["a", "z"] },
+    });
+    for (const activities of [[], ["removed"], "a"]) {
+      const cleared = answerPath([events], { activities });
+      expect(cleared.answers).toEqual({});
+      expect(cleared.answered).toBe(0);
+      expect(cleared.visible[0].error).toBeTruthy();
+    }
+  });
+
+  it("validates short answers as one line of at most 200 Unicode code points", () => {
+    const form: SurveyQuestion[] = [{ id: "note", title: "一句话建议", type: "short", required: true }];
+    const note = "𠮷".repeat(200);
+    expect(answerPath(form, { note }).visible[0].error).toBe("");
+    expect(answerPath(form, { note: `${note}字` }).visible[0].error).toContain("200 字");
+    for (const invalid of ["前\r\n后", "前\u2028后", "前\u0085后", "   ", ["a"]]) {
+      const path = answerPath(form, { note: invalid });
+      expect(path.visible[0].error).toBeTruthy();
+      expect(submission(path.answers).answers).toEqual({});
+    }
+  });
+
   it("keeps the exact pending submission across reloads, omitting blanks and expired data", () => {
     const path = answerPath(questions, { constructor: "4", detail: "已隐藏", note: "\n " });
     const body = submission(path.answers);

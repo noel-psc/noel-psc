@@ -1,45 +1,24 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Eye, RotateCcw } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, Ellipsis, Eye, List, LockKeyhole, Monitor, PanelRight, Redo2, RotateCcw, Smartphone, Trash2, Undo2 } from "lucide-react";
+import { Link, useOutletContext, useParams } from "react-router";
 import { WorkspaceData } from "../../access/WorkspaceData";
+import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ApiError } from "../../lib/api";
-import { surveyApi, type SurveyDefinition, type SurveyDraft } from "./api";
-import { Respondent } from "./Respondent";
+import { surveyApi, type SurveyDraft } from "./api";
+import { emptyPreview, SurveyPreview } from "./Respondent";
 import { SurveyBatches } from "./SurveyBatches";
-import { SurveyEditor } from "./SurveyEditor";
+import { SurveyEditor, SurveyOutline } from "./SurveyEditor";
+import { QuestionPanel } from "./QuestionPanel";
 import { useSurveyDraft } from "./useSurveyDraft";
+import { useSurveyEditing, useWidePreview } from "./useSurveyEditing";
+import "./survey-theme.css";
 import "./survey.css";
 
 const tabs = [
   ["design", "设计问卷"], ["publish", "发放管理"], ["results", "查看结果"],
 ] as const;
 type View = (typeof tabs)[number][0];
-
-function Preview({ definition, onBack }: { definition: SurveyDefinition; onBack: () => void }) {
-  const [phone, setPhone] = useState(true);
-  const [run, setRun] = useState(0);
-  const top = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-    top.current?.focus({ preventScroll: true });
-  }, [run]);
-  return <div className="survey-preview">
-    <div className="survey-actions">
-      <button type="button" className="site-control px-2" onClick={onBack}><ArrowLeft size={16} aria-hidden />返回编辑</button>
-      <h1 tabIndex={-1} ref={top}>受访者预览</h1>
-      <div className="site-segmented" role="group" aria-label="预览设备">
-        <button aria-pressed={phone} onClick={() => setPhone(true)}>手机</button>
-        <button aria-pressed={!phone} onClick={() => setPhone(false)}>电脑</button>
-      </div>
-      <button type="button" className="site-control px-2" onClick={() => setRun(run + 1)}><RotateCcw size={16} aria-hidden />重新试填</button>
-    </div>
-    <p className="my-4 text-center text-sm text-[var(--ink-muted)]">试填不计入回收。正式填写时，卷首会显示发放说明与同意选项。</p>
-    <div className="survey-viewport" data-device={phone ? "phone" : "desktop"}>
-      <Respondent key={run} definition={definition} />
-    </div>
-  </div>;
-}
 
 interface ManagerProps {
   initial: SurveyDraft | null;
@@ -49,24 +28,49 @@ interface ManagerProps {
 
 function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
   const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, save, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess);
+  const { requestLock } = useOutletContext<{ requestLock: () => void }>();
+  const { concealed, error } = useWorkspace();
+  const author = useSurveyEditing(definition, edit);
+  const { wide, split, toggle } = useWidePreview();
   const [view, setView] = useState<View>("design");
   const [preview, setPreview] = useState(false);
+  const [phone, setPhone] = useState(true);
+  const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
   const [confirm, setConfirm] = useState<"delete" | "reload">();
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const previewButton = useRef<HTMLButtonElement>(null);
-  const previousScroll = useRef<number | null>(null);
+  const previewTitle = useRef<HTMLHeadingElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const title = definition.title.trim() || "未命名问卷";
   const ready = draft && !busy && !dirty && !conflict;
-  const saveState = busy ? "正在保存…" : conflict ? "保存冲突" : dirty ? "未保存" : draft ? "已保存" : "空白草稿";
+  const editing = view === "design";
+  const canTry = !!author.questions.length;
+  const visible = !concealed && !error;
+  const saveState = busy ? "保存中" : conflict ? "有冲突" : failure ? "待确认" : dirty ? "未保存" : draft ? "已保存" : "新建";
 
   useLayoutEffect(() => {
-    if (!preview && previousScroll.current !== null) {
-      window.scrollTo(0, previousScroll.current);
-      previousScroll.current = null;
-      previewButton.current?.focus({ preventScroll: true });
+    if (preview) previewTitle.current?.focus({ preventScroll: true });
+    else if (returnTo.current) {
+      returnTo.current.focus({ preventScroll: true });
+      returnTo.current = null;
     }
   }, [preview]);
+
+  const { restore } = author;
+  useEffect(() => {
+    if (!editing || !visible || preview) return;
+    function undo(event: KeyboardEvent) {
+      if (event.isComposing || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest("input,textarea,select,dialog,[contenteditable]")) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      event.preventDefault();
+      restore(event.shiftKey || key === "y");
+    }
+    document.addEventListener("keydown", undo);
+    return () => document.removeEventListener("keydown", undo);
+  }, [editing, visible, preview, restore]);
 
   async function remove() {
     if (!draft || deleting) return;
@@ -82,58 +86,107 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
     }
   }
 
-  return <>
-    <title>{`${title} · 问卷`}</title>
-    <div hidden={preview}>
-      <header className="survey-actions survey-management">
-        <Link to="/tools/survey" className="site-control"><ArrowLeft size={16} aria-hidden />全部问卷</Link>
-        <h1 title={title}>{title}</h1>
-        <nav aria-label="问卷管理">
-          {tabs.map(([id, label]) => <button type="button" key={id} aria-current={view === id ? "page" : undefined}
-            disabled={id !== "design" && !ready} onClick={() => setView(id)}>{label}</button>)}
-        </nav>
-        <div className="survey-save">
-          <span role="status">{saveState}</span>
-          {dirty && !conflict && <button className="site-control px-2" type="button" disabled={busy} onClick={() => void save()}>
-            {failure ? "重试保存" : "保存草稿"}
-          </button>}
-        </div>
-        <button className="site-btn-secondary" type="button" ref={previewButton} disabled={!definition.pages[0].questions.length}
-          onClick={() => { previousScroll.current = window.scrollY; setPreview(true); }}>
-          <Eye size={16} aria-hidden />预览与试填
+  const trial = canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}/>;
+  const closePanel = () => setPanel(undefined);
+  return <div className="sq-app" data-split={split}>
+    <title>{preview ? "试填 · 问卷" : `${tabs.find(([id]) => id === view)![1]} · Noel`}</title>
+    <h1 className="sr-only" hidden={preview}>{title}</h1>
+    <header className="sq-bar" hidden={preview}>
+      <div className="sq-start">
+        <Link to="/tools/survey" className="sq-action" aria-label="全部问卷"><ArrowLeft size={17}/>全部问卷</Link>
+        {editing && <button className="sq-action sq-toc" aria-haspopup="dialog" disabled={!canTry}
+          onClick={e => setPanel({kind:"outline",anchor:e.currentTarget})}>
+          <List size={17}/>大纲 <span>{author.questions.length}</span>
+        </button>}
+      </div>
+      <nav aria-label="问卷管理">
+        {tabs.map(([id,label]) => <button key={id} type="button" aria-current={view === id ? "page" : undefined}
+          disabled={id !== "design" && !ready} onClick={() => setView(id)}>{label}</button>)}
+      </nav>
+      <div className="sq-end">
+        {editing && <>
+          <button className="sq-save" aria-label="保存草稿" title="保存草稿 (Ctrl / ⌘ S)" disabled={!dirty || busy || !!conflict} onClick={() => void save()}>
+            <span role="status">{saveState}</span>
+          </button>
+          <button className="sq-tool" title="撤销" aria-label="撤销修改" disabled={!author.canUndo} onClick={() => author.restore(false)}><Undo2 size={17}/></button>
+          <button className="sq-tool sq-redo" title="重做" aria-label="重做修改" disabled={!author.canRedo} onClick={() => author.restore(true)}><Redo2 size={17}/></button>
+          {wide && <button className="sq-tool sq-split-toggle" aria-label="实时试填" aria-pressed={split}
+            title={split ? "收起实时试填" : "展开实时试填"} onClick={toggle}><PanelRight size={18}/></button>}
+        </>}
+        <button className="workspace-primary sq-try" aria-label="预览与试填" ref={previewButton} disabled={!canTry}
+          onPointerDown={() => {
+            const current = document.activeElement;
+            if (current instanceof HTMLTextAreaElement && current.dataset.field && matchMedia("(pointer: fine)").matches) returnTo.current = current;
+          }} onClick={() => { returnTo.current ??= previewButton.current; setPreview(true); }}>
+          <Eye size={17} aria-hidden/>试填
         </button>
-      </header>
-      {failure && <p className="workspace-error my-3" role="alert">{failure}</p>}
-      {conflict && <div className="survey-conflict">
-        <p role="alert">{conflict === "removed" ? "这份问卷已被删除。" : "问卷在另一处有更新，已停止自动保存。"}你的修改仍在本页。</p>
+        <button type="button" className="sq-tool" title="锁定工作台" aria-label="锁定工作台" onClick={requestLock}><LockKeyhole size={17}/></button>
+        <button type="button" className="sq-tool" aria-haspopup="dialog" aria-label="问卷操作" title="问卷操作"
+          onClick={e => setPanel({kind:"actions",anchor:e.currentTarget})}><Ellipsis size={19}/></button>
+      </div>
+    </header>
+    <div hidden={preview} className="sq-content">
+      {failure && <div className="sq-notice" role="alert">{failure}
+        <button className="site-btn-secondary" disabled={busy} onClick={() => void save(!!conflict)}>重试保存</button>
+      </div>}
+      {conflict && <div className="sq-notice" role="alert">
+        <p>{conflict === "removed" ? "这份问卷已被删除。" : "问卷在另一处有更新，已停止自动保存。"}你的修改仍在本页。</p>
         <button className="workspace-primary" disabled={busy} onClick={() => void save(true)}>另存为新问卷</button>
         {draft && conflict === "changed" && <button className="site-btn-secondary" onClick={() => setConfirm("reload")}>读取最新稿</button>}
       </div>}
-      <div hidden={view !== "design"} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
-        <SurveyEditor definition={definition} onChange={edit} />
-        {ready && <footer className="survey-manage-footer">
-          <button className="site-control px-3 text-[var(--danger)]" onClick={() => { setRemoveError(""); setConfirm("delete"); }}>删除问卷</button>
-        </footer>}
+      <div hidden={!editing} className="sq-work" onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onBlur={author.endTyping}>
+        <SurveyEditor edit={author} compact={split}/>
+        {split && editing && !preview && <aside className="sq-preview" aria-label="实时试填区">
+          <header><span><Smartphone size={16}/>手机试填</span>
+            {canTry && <button className="sq-action" onClick={() => author.setPreview(emptyPreview)}><RotateCcw size={15}/>重新填</button>}
+          </header>
+          {trial ? <div className="sq-reader">{trial}</div> : <p className="sq-preview-empty">添加第一题后，在这里试填。</p>}
+        </aside>}
       </div>
-      {view !== "design" && draft && <SurveyBatches draft={draft} view={view} onChange={updateBatches} onUnauthorized={onUnauthorized} />}
+      {draft && <div className="sq-reports" hidden={editing}>
+        {!editing && <SurveyBatches draft={draft} view={view} onChange={updateBatches} onUnauthorized={onUnauthorized}/>}
+      </div>}
     </div>
-    {preview && <Preview definition={definition} onBack={() => setPreview(false)} />}
-    {blocker.state === "blocked" ? <ConfirmDialog title="离开编辑页？" confirmLabel="放弃并离开" cancelLabel="继续编辑" danger
+    {preview && <section className="sq-trial" onKeyDown={e => {
+      if (e.key === "Escape" && !e.nativeEvent.isComposing) setPreview(false);
+    }}>
+      <div className="sq-trial-bar">
+        <button className="sq-action" onClick={() => setPreview(false)}><ArrowLeft size={17}/>返回编辑</button>
+        <h1 ref={previewTitle} tabIndex={-1}>受访者预览</h1>
+        <div className="site-segmented" role="group" aria-label="预览设备">
+          <button aria-pressed={phone} onClick={() => setPhone(true)}><Smartphone size={16}/>手机</button>
+          <button aria-pressed={!phone} onClick={() => setPhone(false)}><Monitor size={16}/>电脑</button>
+        </div>
+        <button className="sq-action" onClick={() => { author.setPreview(emptyPreview); previewTitle.current?.focus(); }}><RotateCcw size={15}/>重新试填</button>
+      </div>
+      <div className="sq-trial-scroll">
+        <p>试填不计入回收。正式填写时会先显示用途和同意选项。</p>
+        <div className="sq-reader" data-desktop={!phone}>{trial}</div>
+      </div>
+    </section>}
+    {visible && panel?.kind === "outline" && <SurveyOutline anchor={panel.anchor} edit={author} close={closePanel}/>}
+    {visible && panel?.kind === "actions" && <QuestionPanel title="问卷操作" anchor={panel.anchor} onClose={closePanel}>
+      <button className="sq-item" disabled={!!conflict || !dirty || busy} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
+      {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
+      {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
+    </QuestionPanel>}
+    {visible && (blocker.state === "blocked" ? <ConfirmDialog title="离开编辑页？" confirmLabel="放弃并离开" cancelLabel="继续编辑" danger
       busy={busy} onConfirm={blocker.proceed} onClose={blocker.reset}>离开后，当前未保存的内容会丢失。</ConfirmDialog>
       : confirm === "reload" && draft ? <ConfirmDialog title="读取最新稿？" confirmLabel="放弃修改并读取" danger
         onConfirm={() => replace(`/tools/survey/${draft.code}`)} onClose={() => setConfirm(undefined)}>本页尚未保存的修改会丢失。</ConfirmDialog>
       : confirm === "delete" && <ConfirmDialog title="删除这份问卷？" danger busy={deleting} confirmLabel="永久删除" onConfirm={remove} onClose={() => setConfirm(undefined)}>
         <p>《{title}》的所有填写链接会失效，所有批次和答卷都会删除。此操作无法撤销。</p>
         {removeError && <p role="alert" className="workspace-error">{removeError}</p>}
-      </ConfirmDialog>}
-  </>;
+      </ConfirmDialog>)}
+  </div>;
 }
 
 export default function SurveyPage() {
   const { code } = useParams();
   const [entry] = useState(code);
   const read = useCallback(() => entry && entry !== "new" ? surveyApi.get(entry) : Promise.resolve(null), [entry]);
-  return <WorkspaceData subject="问卷" read={read}>
-    {(draft, checkAccess, deny) => <Manager initial={draft} checkAccess={checkAccess} onUnauthorized={deny} />}
+  const exit = <Link to="/tools/survey" className="site-btn-secondary"><ArrowLeft size={16} aria-hidden/>返回全部问卷</Link>;
+  return <WorkspaceData subject="问卷" read={read} exit={exit}>
+    {(draft, checkAccess, deny) => <Manager initial={draft} checkAccess={checkAccess} onUnauthorized={deny}/>}
   </WorkspaceData>;
 }

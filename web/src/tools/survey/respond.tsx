@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../styles/theme.css";
 import { ApiError } from "../../lib/api";
@@ -66,6 +66,11 @@ function Invitation() {
   const [remember, setRemember] = useState(initial.remember);
   const [storageError, setStorageError] = useState(initial.storageError);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const message = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (screen.kind !== "loading") message.current?.focus();
+  }, [screen]);
 
   useEffect(() => {
     function connection() { setOffline(!navigator.onLine); }
@@ -150,7 +155,7 @@ function Invitation() {
   }
 
   return (
-    <div className="respondent respondent-message" role="status">
+    <div className="respondent respondent-message" ref={message} role="status" tabIndex={-1}>
       {screen.kind === "loading" && <p>正在打开问卷…</p>}
       {screen.kind === "stop" && <>
         <h1 className="respondent-title">{screen.title}</h1>
@@ -174,4 +179,6 @@ function Invitation() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Invitation />);
+createRoot(document.getElementById("root")!).render(
+  <div className="survey-surface respondent-page"><Invitation /></div>,
+);

@@ -26,6 +26,19 @@ describe("survey question order", () => {
     expect(reason.when?.question).toBe("service");
   });
 
+  it("keeps a choice rule on its original option and detaches only a removed option", () => {
+    const source: SurveyQuestion = { ...rating, type: "single", options: [
+      { id: "event", title: "线下" }, { id: "online", title: "在线" }, { id: "both", title: "均有" },
+    ] };
+    const place: SurveyQuestion = { ...reason, when: { question: source.id, op: "eq", value: "event" } };
+    const device: SurveyQuestion = { ...other, when: { question: source.id, op: "eq", value: "online" } };
+    expect(moveQuestion([source, place, device], 1, 0)).toMatch(/第 1 题/);
+    const removal = removeQuestion([source, place, device], 0, "event");
+    expect(removal.affected).toEqual([2]);
+    expect(removal.questions[0].options?.map(item => item.title)).toEqual(["在线", "均有"]);
+    expect(removal.questions[1].when).toBeUndefined();
+    expect(removal.questions[2].when).toEqual(device.when);
+  });
   it("lists affected question numbers before deletion and clears direct conditions only", () => {
     const second = { ...reason, id: "comment", when: followUp.when };
     const draft = [other, rating, followUp, reason, second];

@@ -48,10 +48,11 @@ type feedbackResults struct {
 	Definition *jsontext.Value `json:"definition"`
 	Total      int             `json:"total"`
 	Questions  []struct {
-		ID           string `json:"id"`
-		Eligible     int    `json:"eligible"`
-		Answered     int    `json:"answered"`
-		Distribution []int  `json:"distribution"`
+		ID           string         `json:"id"`
+		Eligible     int            `json:"eligible"`
+		Answered     int            `json:"answered"`
+		Distribution []int          `json:"distribution"`
+		OptionCounts map[string]int `json:"optionCounts"`
 	} `json:"questions"`
 }
 
@@ -80,7 +81,7 @@ func feedbackPublication(revision, id int) map[string]any {
 	return map[string]any{"revision": revision, "requestId": fmt.Sprintf("badfeedd-ed11-4157-ac20-%012d", id), "notice": feedbackNotice, "retentionDays": 7}
 }
 
-func feedbackSubmission(id int, answers map[string]string) map[string]any {
+func feedbackSubmission(id int, answers any) map[string]any {
 	return map[string]any{"submissionId": fmt.Sprintf("ab94efaa-1caf-4312-b777-%012d", id), "consented": true, "answers": answers}
 }
 

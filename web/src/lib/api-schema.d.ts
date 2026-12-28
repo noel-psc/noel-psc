@@ -131,7 +131,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Nonempty responses to one text question, 20 per page, newest first */
+        /** Nonempty responses to one short or long text question, 20 per page, newest first */
         get: operations["getSurveyComments"];
         put?: never;
         post?: never;
@@ -1305,19 +1305,35 @@ export interface components {
         };
         /** Format: uuid */
         SurveyKey: string;
+        SurveyOption: {
+            /** @description Unique within a question. Stable when renamed or moved. */
+            id: string;
+            /** @description Must be nonempty and unique after trimming when publishing. */
+            title: string;
+        };
+        /** @description The referenced question must precede this one and be on the effective answer path. */
         SurveyCondition: {
-            /** @description ID of an earlier rating on this page */
+            /** @description ID of a rating question */
             question: string;
             /** @enum {string} */
             op: "lte";
             value: number;
+        } | {
+            /** @description ID of a single-choice question */
+            question: string;
+            /** @enum {string} */
+            op: "eq";
+            /** @description ID of an option belonging to that question */
+            value: string;
         };
         SurveyQuestion: {
             id: string;
             /** @enum {string} */
-            type: "rating" | "long";
+            type: "single" | "multiple" | "rating" | "short" | "long";
             title: string;
             required: boolean;
+            /** @description Required on single and multiple choice questions only. Option IDs are unique within the question. */
+            options?: components["schemas"]["SurveyOption"][];
             when?: components["schemas"]["SurveyCondition"];
         };
         /** @description Single-page feedback. Empty titles and an empty page are valid only during drafting. */
@@ -1380,9 +1396,9 @@ export interface components {
             submissionId: components["schemas"]["SurveyKey"];
             /** @enum {boolean} */
             consented: true;
-            /** @description Question IDs to strings. Ratings are 1 to 5. Omit unanswered and hidden questions. Only eligible answers are retained. */
+            /** @description Map from question ID to a 1–5 digit for rating, a single option ID for single, unique option IDs for multiple, or text (short up to 200 characters on a single line, long up to 2000). Omit unanswered and hidden questions. Only eligible answers are retained. */
             answers: {
-                [key: string]: string;
+                [key: string]: string | string[];
             };
         };
         SurveyReceipt: {
@@ -1400,6 +1416,10 @@ export interface components {
                 answered: number;
                 /** @description Ratings only. Counts in order from 1 to 5. */
                 distribution?: number[];
+                /** @description Choice questions only. Counts for every option ID from the frozen batch, including zeroes. One respondent may count towards several options. */
+                optionCounts?: {
+                    [key: string]: number;
+                };
             }[];
         };
         SurveyComments: {

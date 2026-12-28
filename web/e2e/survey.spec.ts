@@ -13,20 +13,38 @@ async function unlock(page: Page) {
   await expect(button(page, "新建")).toBeVisible();
 }
 
-async function compose(page: Page) {
+async function newSurvey(page: Page) {
   await unlock(page);
   await button(page, "新建").click();
   await page.getByRole("menuitem", { name: "新建问卷" }).click();
+  await expect(button(page, "添加第一题")).toBeVisible();
+}
+
+async function appendQuestion(page: Page, index: number, kind: string, title: string) {
+  await button(page, index === 1 ? "添加第一题" : "添加题目").click();
+  await button(page, `添加${kind}题`).click();
+  const field = page.getByLabel(`第 ${index} 题题干`, { exact: true });
+  await expect(field).toBeFocused();
+  await field.fill(title);
+}
+
+async function saveDraft(page: Page) {
+  await page.keyboard.press("Control+s");
+  await expect(page.getByText("已保存", {exact:true})).toBeVisible();
+}
+
+async function compose(page: Page) {
+  await newSurvey(page);
   await page.getByLabel("问卷标题", { exact: true }).fill("工作坊反馈");
   await page.getByLabel("页标题", { exact: true }).fill("活动体验");
-  await button(page, "添加评分题").click();
-  await page.getByLabel("第 1 题题干").fill("你对工作坊满意吗？");
-  await button(page, "添加问答题").click();
-  await page.getByLabel("第 2 题题干").fill("哪里没达到你的预期？");
-  await page.getByRole("combobox", { name: "显示条件" }).selectOption({ index: 1 });
-  await expect(page.getByLabel("追问阈值")).toHaveValue("2");
-  await page.keyboard.press("Control+s");
-  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  await appendQuestion(page, 1, "评分", "你对工作坊满意吗？");
+  await appendQuestion(page, 2, "长答", "哪里没达到你的预期？");
+  await button(page, "第 2 题选项").click();
+  await button(page, "显示条件").click();
+  await expect(page.getByRole("radio", { name: "不超过 2 分" })).toBeChecked();
+  await button(page, "应用").click();
+  await expect(button(page, "第 2 题显示条件")).toContainText("第 1 题选 1–2 分时显示");
+  await saveDraft(page);
   await expect(page).toHaveURL(/\/tools\/survey\/[0-9a-f-]{36}$/);
 }
 
@@ -51,7 +69,7 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await reason(page).fill("试填文字");
     await button(page, "电脑").click();
     await expect(reason(page)).toHaveValue("试填文字");
-    await button(page, "提交问卷").click();
+    await button(page, "提交试填").click();
     await expect(page.getByRole("heading", { name: "试填完成" })).toBeVisible();
     await button(page, "返回编辑").click();
     await expect(page.getByLabel("第 2 题题干")).toBeVisible();
@@ -140,6 +158,15 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await expect(page.getByLabel("问卷标题", { exact: true })).toHaveValue("工作坊反馈");
     await page.getByRole("link", { name: "全部问卷" }).click();
     await expect(page.locator(`a[href="${new URL(privateUrl).pathname}"]`)).toContainText("3 份");
+    await page.goto(privateUrl);
+    await button(page, "问卷操作").click();
+    await button(page, "删除问卷").click();
+    await button(page, "永久删除").click();
+    await expect(page).toHaveURL(/\/tools\/survey$/);
+    await page.goto(privateUrl);
+    await expect(page.getByRole("alert")).toContainText("问卷不存在或已被删除");
+    await page.getByRole("link", { name: "返回全部问卷" }).click();
+    await expect(page.getByRole("link", { name: "新建问卷" })).toBeVisible();
   } finally {
     await reader.close();
   }
@@ -161,9 +188,7 @@ test("concurrent drafting preserves a copy, lock hides unopened and previewed su
   await expect(peer).not.toHaveURL(original);
   await peer.reload();
   await expect(peer.getByLabel("问卷标题", { exact: true })).toHaveValue("保留我的修改");
-  await button(peer, "添加题目").click();
-  await button(peer, "添加评分题").click();
-  await peer.getByLabel("第 3 题题干").fill("场地怎么样？");
+  await appendQuestion(peer, 3, "评分", "场地怎么样？");
   await peer.keyboard.press("Control+s");
   await expect(peer.getByText("已保存", { exact: true })).toBeVisible();
   await expectPageToFit(peer);
@@ -172,7 +197,164 @@ test("concurrent drafting preserves a copy, lock hides unopened and previewed su
   await expectPageToFit(peer);
   await page.reload();
   await expect(page.getByLabel("问卷标题", { exact: true })).toHaveValue("先保存的稿件");
+  const menu = await context.newPage();
+  await menu.goto(original);
+  await menu.getByRole("button", { name: /^大纲/ }).click();
+  await expect(menu.getByRole("dialog")).toContainText("哪里没达到你的预期？");
   await button(page, "锁定工作台").click();
+  await expect(menu.getByLabel("站长口令")).toBeVisible();
+  await expect(menu.getByRole("dialog")).toHaveCount(0);
   await expect(peer.getByLabel("站长口令")).toBeVisible();
   await expect(peer.getByText("场地怎么样？")).toHaveCount(0);
+});
+
+test("single-choice follow-ups keep their option identity through editing, filling and frozen results", async ({ page, browser }) => {
+  await newSurvey(page);
+  await page.getByLabel("问卷标题", { exact: true }).fill("活动报名反馈");
+  await appendQuestion(page, 1, "单选", "你怎么参加？");
+  const first = page.getByLabel("第 1 题选项 1", { exact: true });
+  await first.fill("线下");
+  await first.press("Enter");
+  const second = page.getByLabel("第 1 题选项 2", { exact: true });
+  await expect(second).toBeFocused();
+  await second.fill("线上");
+  await page.getByLabel("第 1 题选项 3", { exact:true }).fill("另约时间");
+  await appendQuestion(page, 2, "短答", "在哪个校区？");
+  await button(page, "第 2 题选项").click();
+  await button(page, "显示条件").click();
+  await page.getByLabel("触发选项").selectOption({ label: "线下" });
+  await button(page, "应用").click();
+  await first.fill("到场");
+  await button(page, "下移第 1 题选项 1").click();
+  await expect(second).toHaveValue("到场");
+  const rule = button(page, "第 2 题显示条件");
+  await expect(rule).toContainText("到场");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("第 1 题选项 3", { exact: true }).focus();
+  const rulePosition = await rule.boundingBox();
+  await rule.click();
+  await expect(page.getByRole("dialog", { name: "第 2 题的显示条件" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect((await rule.boundingBox())?.y).toBe(rulePosition?.y);
+  await button(page, "第 1 题选项 2操作").click();
+  await button(page, "删除第 1 题选项 2").click();
+  await expect(page.getByRole("dialog")).toContainText("第 2 题引用了它");
+  await button(page, "删除并解除条件").click();
+  await expect(button(page, "第 2 题显示条件")).toHaveCount(0);
+  await button(page, "撤销修改").click();
+  await expect(rule).toContainText("到场");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await appendQuestion(page, 3, "多选", "期待哪些环节？");
+  await page.getByLabel("第 3 题选项 1", { exact: true }).fill("讨论");
+  const b = page.getByLabel("第 3 题选项 2", { exact: true });
+  await b.fill("讨论");
+  await saveDraft(page);
+  await button(page, "发放管理").click();
+  await expect(page.getByRole("alert")).toContainText("重复选项");
+  await expect(button(page, "确认发布")).toHaveCount(0);
+  await button(page,"设计问卷").click();
+  await b.fill("讲评");
+  await saveDraft(page);
+  const trial = page.getByRole("complementary", { name: "实时试填区" });
+  const campus = trial.getByRole("textbox", { name: "在哪个校区？" });
+  await trial.getByRole("radio", { name: "到场" }).check();
+  await campus.fill("北校区");
+  await trial.getByRole("radio", { name: "线上" }).check();
+  await expect(campus).toHaveCount(0);
+  await trial.getByRole("radio", { name: "到场" }).check();
+  await expect(campus).toHaveValue("");
+  await button(page, "发放管理").click();
+  await page.getByLabel("用途与联系方式").fill("活动组会据此调整安排，可在活动群联系组织者。");
+  await button(page, "确认发布").click();
+  const url = await page.getByLabel("填写链接", { exact:true }).inputValue();
+  const visitor = await browser.newPage({ viewport:{ width:320,height:700 }, hasTouch:true });
+  try {
+    await visitor.goto(url);
+    await consent(visitor).check();
+    await visitor.getByRole("radio", { name:"到场" }).check();
+    const location = visitor.getByRole("textbox", { name: "在哪个校区？" });
+    await location.fill("南校区");
+    await visitor.getByRole("checkbox", { name:"讲评" }).check();
+    await visitor.getByRole("checkbox", { name:"讨论" }).check();
+    await visitor.reload();
+    await expect(location).toHaveValue("南校区");
+    await expect(visitor.getByRole("checkbox",{name:"讨论"})).toBeChecked();
+    await expect(visitor.getByRole("checkbox",{name:"讲评"})).toBeChecked();
+    await expectPageToFit(visitor);
+    await button(visitor,"提交问卷").click();
+    await expect(visitor.getByRole("heading",{name:"提交成功"})).toBeVisible();
+  } finally { await visitor.close(); }
+  await button(page, "设计问卷").click();
+  await second.fill("新版名称");
+  await saveDraft(page);
+  await button(page, "查看结果").click();
+  await expect(page.getByText("已回收 1 份")).toBeVisible();
+  await expect(page.getByText(/第 1 题选「到场」时显示/)).toBeVisible();
+  const choices = page.getByRole("figure").filter({ hasText: "多选比例之和" });
+  await expect(choices.getByRole("listitem")).toHaveCount(2);
+  await expect(choices.getByText("1 / 1", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/多选比例之和可能超过/)).toBeVisible();
+  await button(page, "查看文字反馈").click();
+  await expect(page.getByRole("dialog")).toContainText("南校区");
+});
+
+test("live preview follows effective answers without replacing fields across breakpoints", async ({ page }) => {
+  await compose(page);
+  const trial = page.getByRole("complementary", { name: "实时试填区" });
+  await rate(page,2);
+  await reason(page).fill("分组不清楚");
+  await button(page,"在第 1、2 题之间插入").click();
+  await button(page,"添加短答题").click();
+  const inserted = page.getByLabel("第 2 题题干",{exact:true});
+  await expect(inserted).toBeFocused();
+  await inserted.fill("活动地点？");
+  for (const width of [1080,1079,390,320,1280]) {
+    await page.setViewportSize({width,height:760});
+    await expect(trial).toHaveCount(width>=1080 ? 1 : 0);
+    await expect(inserted).toBeFocused();
+    await expect(inserted).toHaveValue("活动地点？");
+    await expectPageToFit(page);
+  }
+  await expect(reason(page)).toHaveValue("分组不清楚");
+  await button(page,"移动第 3 题").dragTo(button(page, "移动第 1 题"));
+  await expect(page.getByRole("alert")).toContainText("本题引用了第 1 题");
+  await expect(inserted).toHaveValue("活动地点？");
+  await button(page,"移动第 2 题").dragTo(button(page, "移动第 1 题"));
+  await expect(page.getByLabel("第 1 题题干",{exact:true})).toHaveValue("活动地点？");
+  await expect(button(page,"第 3 题显示条件")).toContainText("第 2 题");
+  await expect(reason(page)).toHaveValue("分组不清楚");
+  await button(page,"撤销修改").click();
+  await expect(inserted).toHaveValue("活动地点？");
+  await button(page,"重做修改").click();
+  await button(page,"移动第 1 题").press("ArrowDown");
+  await expect(inserted).toHaveValue("活动地点？");
+  await button(page,"实时试填").click();
+  await expect(trial).toHaveCount(0);
+  await button(page,"预览与试填").click();
+  await expect(reason(page)).toHaveValue("分组不清楚");
+  await button(page,"返回编辑").click();
+  await expect(trial).toHaveCount(0);
+  await saveDraft(page);
+  await page.reload();
+  await expect(inserted).toHaveValue("活动地点？");
+  await expect(button(page,"第 3 题显示条件")).toContainText("第 1 题");
+});
+
+test("survey actions stay put while switching tasks, and the save state fits on a phone", async ({ page }) => {
+  await compose(page);
+  const position = () => button(page, "发放管理").evaluate(el => el.getBoundingClientRect().x);
+  for (const width of [1280, 1080, 1079, 320]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(button(page, "实时试填")).toHaveCount(width >= 1080 ? 1 : 0);
+    const state = page.getByText("已保存", { exact: true });
+    expect(await state.evaluate(el => el.getClientRects().length)).toBe(1);
+    const left = await position();
+    await button(page, "发放管理").click();
+    await expect(page.getByLabel("用途与联系方式")).toBeVisible();
+    expect(Math.abs((await position()) - left)).toBeLessThan(1);
+    await button(page, "查看结果").click();
+    await expect(page.getByText(/还没有发放批次/)).toBeVisible();
+    expect(Math.abs((await position()) - left)).toBeLessThan(1);
+    await button(page, "设计问卷").click();
+  }
 });

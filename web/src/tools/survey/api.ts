@@ -4,6 +4,7 @@ import type { components } from "../../lib/api-schema.d.ts";
 type Schemas = components["schemas"];
 export type SurveyDefinition = Schemas["SurveyDefinition"];
 export type SurveyQuestion = Schemas["SurveyQuestion"];
+export type SurveyOption = Schemas["SurveyOption"];
 export type SurveyCondition = Schemas["SurveyCondition"];
 export type SurveySummary = Schemas["SurveySummary"];
 export type SurveyBatch = Schemas["SurveyBatch"];

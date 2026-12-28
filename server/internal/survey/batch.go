@@ -56,7 +56,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			total, err := q.CountSurveyResponses(ctx, old.ID)
-			return batch{ID: old.ID, Revision: old.Revision, Title: d.Title, Notice: old.Notice, CreatedAt: timestamp(old.CreatedAt), ExpiresAt: timestamp(old.ExpiresAt), Closed: old.Closed != 0, Total: total}, err
+			return batch{ID: old.ID, Revision: old.Revision, Title: *d.Title, Notice: old.Notice, CreatedAt: timestamp(old.CreatedAt), ExpiresAt: timestamp(old.ExpiresAt), Closed: old.Closed != 0, Total: total}, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
@@ -78,7 +78,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 		}
 		err = q.PublishSurvey(ctx, store.PublishSurveyParams{ID: id, SurveyCode: code, Revision: s.Revision, RequestID: in.RequestID,
 			Definition: s.Definition, Notice: in.Notice, CreatedAt: now, ExpiresAt: now + lifetime})
-		return batch{ID: id, Revision: s.Revision, Title: d.Title, Notice: in.Notice, CreatedAt: timestamp(now), ExpiresAt: timestamp(now + lifetime)}, err
+		return batch{ID: id, Revision: s.Revision, Title: *d.Title, Notice: in.Notice, CreatedAt: timestamp(now), ExpiresAt: timestamp(now + lifetime)}, err
 	})
 }
 

@@ -175,7 +175,7 @@ paths:
     get:
       operationId: getSurveyComments
       tags: [surveys]
-      summary: Nonempty responses to one text question, 20 per page, newest first
+      summary: Nonempty responses to one short or long text question, 20 per page, newest first
       security: [{ Workspace: [] }]
       parameters:
         - name: question
@@ -1894,23 +1894,45 @@ components:
       type: string
       format: uuid
       pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-    SurveyCondition:
+    SurveyOption:
       type: object
       additionalProperties: false
-      required: [question, op, value]
+      required: [id, title]
       properties:
-        question: { type: string, description: ID of an earlier rating on this page }
-        op: { type: string, enum: [lte] }
-        value: { type: integer, minimum: 1, maximum: 5 }
+        id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Unique within a question. Stable when renamed or moved. }
+        title: { type: string, maxLength: 120, description: Must be nonempty and unique after trimming when publishing. }
+    SurveyCondition:
+      description: The referenced question must precede this one and be on the effective answer path.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [question, op, value]
+          properties:
+            question: { type: string, description: ID of a rating question }
+            op: { type: string, enum: [lte] }
+            value: { type: integer, minimum: 1, maximum: 5 }
+        - type: object
+          additionalProperties: false
+          required: [question, op, value]
+          properties:
+            question: { type: string, description: ID of a single-choice question }
+            op: { type: string, enum: [eq] }
+            value: { type: string, description: ID of an option belonging to that question }
     SurveyQuestion:
       type: object
       additionalProperties: false
       required: [id, type, title, required]
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
-        type: { type: string, enum: [rating, long] }
+        type: { type: string, enum: [single, multiple, rating, short, long] }
         title: { type: string, maxLength: 300 }
         required: { type: boolean }
+        options:
+          type: array
+          description: Required on single and multiple choice questions only. Option IDs are unique within the question.
+          minItems: 2
+          maxItems: 30
+          items: { $ref: '#/components/schemas/SurveyOption' }
         when: { $ref: '#/components/schemas/SurveyCondition' }
     SurveyDefinition:
       type: object
@@ -1998,8 +2020,15 @@ components:
         consented: { type: boolean, enum: [true] }
         answers:
           type: object
-          description: Question IDs to strings. Ratings are 1 to 5. Omit unanswered and hidden questions. Only eligible answers are retained.
-          additionalProperties: { type: string, maxLength: 2000 }
+          description: Map from question ID to a 1–5 digit for rating, a single option ID for single, unique option IDs for multiple, or text (short up to 200 characters on a single line, long up to 2000). Omit unanswered and hidden questions. Only eligible answers are retained.
+          additionalProperties:
+            oneOf:
+              - { type: string, maxLength: 2000 }
+              - type: array
+                uniqueItems: true
+                minItems: 1
+                maxItems: 30
+                items: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
     SurveyReceipt:
       type: object
       required: [receipt, submittedAt]
@@ -2027,6 +2056,10 @@ components:
                 maxItems: 5
                 items: { type: integer }
                 description: Ratings only. Counts in order from 1 to 5.
+              optionCounts:
+                type: object
+                description: Choice questions only. Counts for every option ID from the frozen batch, including zeroes. One respondent may count towards several options.
+                additionalProperties: { type: integer, minimum: 0 }
     SurveyComments:
       type: object
       required: [items]

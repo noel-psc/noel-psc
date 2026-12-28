@@ -32,9 +32,9 @@ type receipt struct {
 
 func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		SubmissionID string            `json:"submissionId"`
-		Consented    bool              `json:"consented"`
-		Answers      map[string]string `json:"answers"`
+		SubmissionID string         `json:"submissionId"`
+		Consented    bool           `json:"consented"`
+		Answers      map[string]any `json:"answers"`
 	}
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		httpx.WriteDecodeError(w, r, err)

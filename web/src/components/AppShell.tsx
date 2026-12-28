@@ -40,6 +40,7 @@ function ShellContent() {
   const reading = !section || section === "notes" || section === "submit";
   const active = reading ? "/" : `/${section}`;
   const standaloneJournal = reading || section === "guestbook" || section === "works";
+  const surveyWorkspace = status?.unlocked && /^\/tools\/survey\/[^/]+\/?$/i.test(pathname);
   const wideTool = section === "tools" && !["/tools", "/tools/gantt", "/tools/survey"].includes(pathname);
 
   async function lockWorkspace() {
@@ -67,15 +68,15 @@ function ShellContent() {
   const content = (
     <Suspense key={pageKey} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
       <div className="route-stage">
-        <Outlet context={{ setDirty, lockPending: confirmLock || locking }} />
+        <Outlet context={{ setDirty, lockPending: confirmLock || locking, requestLock }} />
       </div>
     </Suspense>
   );
 
   return (
-    <div className="journal">
+    <div className={surveyWorkspace ? "survey-surface survey-host" : "journal"}>
       <a href="#main-content" className="skip-link">跳至正文</a>
-      <JournalHeader active={active}>
+      {!surveyWorkspace && <JournalHeader active={active}>
         {(status?.unlocked || locking || lockError) && (
           <button
             type="button"
@@ -105,14 +106,14 @@ function ShellContent() {
           setPalette={setPalette}
           resetPalette={resetPalette}
         />
-      </JournalHeader>
+      </JournalHeader>}
       {lockError && (
         <div className="journal-main">
           <p role="alert" className="mb-4 rounded-xl bg-[var(--danger-soft)] px-4 py-2 text-sm">{lockError}</p>
         </div>
       )}
-      <main id="main-content" tabIndex={-1} className="journal-main outline-none">
-        {standaloneJournal ? content : (
+      <main id="main-content" tabIndex={-1} className={surveyWorkspace ? "outline-none" : "journal-main outline-none"}>
+        {surveyWorkspace || standaloneJournal ? content : (
           <div className={wideTool ? "journal-wide" : "journal-content"}>{content}</div>
         )}
       </main>

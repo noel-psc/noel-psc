@@ -65,6 +65,13 @@ SELECT a.question_id, count(*) AS eligible, count(nullif(a.answer, '')) AS answe
 FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
 WHERE r.batch_id = ? GROUP BY a.question_id;
 
+-- Group only the frozen batch's choice questions, once per distinct selection.
+-- name: SurveyOptionCounts :many
+SELECT a.question_id, a.answer, count(*) AS votes
+FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
+WHERE r.batch_id = ? AND a.question_id IN (sqlc.slice('question_ids')) AND a.answer <> ''
+GROUP BY a.question_id, a.answer;
+
 -- name: SurveyComments :many
 SELECT r.id, a.answer FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
 WHERE r.batch_id = ? AND a.question_id = ? AND a.answer <> '' AND r.id < sqlc.arg(before_id)

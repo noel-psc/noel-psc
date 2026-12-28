@@ -1,0 +1,67 @@
+/* Applied to both the private workspace and the public respondent, never the host journal. */
+.survey-surface {
+  color-scheme: light;
+  --survey-canvas: #fff;
+  --survey-desk: #f4f6f6;
+  --survey-edge: #808c90;
+  --surface: var(--survey-canvas);
+  --surface-low: var(--survey-canvas);
+  --surface-high: var(--survey-desk);
+  --input-bg: var(--survey-canvas);
+  --surface-hover: #eaf0ef;
+  --border-subtle: #dce3e3;
+  --ink: #202628;
+  --ink-muted: #5f6b70;
+  --reader-body: var(--ink);
+  --primary: #006e5a;
+  --primary-ink: #fff;
+  --primary-soft: #e5f5ef;
+  --danger: #ab3538;
+  --danger-soft: #fff0f0;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  color: var(--ink);
+  background: var(--survey-canvas);
+  min-height: 100dvh;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 1rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  accent-color: var(--primary);
+}
+[data-theme="dark"] .survey-surface {
+  color-scheme: dark;
+  --survey-canvas: #1d2022;
+  --survey-desk: #151819;
+  --survey-edge: #78858a;
+  --surface-hover: #2a3032;
+  --border-subtle: #394143;
+  --ink: #f1f4f5;
+  --ink-muted: #afb8bc;
+  --primary: #6fd7bd;
+  --primary-ink: #102d25;
+  --primary-soft: #1b4138;
+  --danger: #ff9a98;
+  --danger-soft: #46292b;
+}
+.survey-surface :is(.workspace-primary, .site-btn-secondary, .site-btn-danger, .site-control) {
+  border-radius: var(--radius-sm);
+  font-weight: 550;
+}
+.survey-surface :is(.site-input, .site-btn-secondary) { border-color: var(--survey-edge); }
+.survey-surface :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.survey-surface .site-input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; box-shadow: none; }
+.survey-surface svg { flex-shrink: 0; stroke-width: 1.8; }
+.survey-surface :disabled { cursor: not-allowed; }
+.survey-surface button, .survey-surface a { touch-action: manipulation; }
+.survey-surface [hidden] { display: none !important; }
+.survey-surface .site-modal button { min-height: 44px; }
+@media (prefers-contrast: more) {
+  .survey-surface { --ink-muted: var(--ink); --border-subtle: var(--survey-edge); }
+  .survey-surface :focus-visible { outline-width: 3px; }
+}
+@media (forced-colors: active) {
+  .survey-surface button { border: 1px solid ButtonText; }
+  .survey-surface button[aria-pressed=true], .survey-surface button[aria-current] { outline: 2px solid Highlight; }
+}

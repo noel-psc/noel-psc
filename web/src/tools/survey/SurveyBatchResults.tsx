@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyQuestion, type SurveyResults } from "./api";
+import { conditionText, typeNames } from "./questionLabels";
 
 interface BatchProps {
   code: string;
@@ -80,18 +81,28 @@ function Feedback({ question, number, onClose, ...batch }: BatchProps & {
   </Modal>;
 }
 
-function Distribution({ answered, distribution }: SurveyResults["questions"][number]) {
+function Distribution({ question, item }: { question: SurveyQuestion; item: SurveyResults["questions"][number] }) {
+  const { answered, distribution, optionCounts } = item;
+  const rating = question.type === "rating";
+  function row(key: string | number, title: string, count: number) {
+    const share = answered ? count / answered : undefined;
+    return <li key={key}>
+      <bdi>{title}</bdi>
+      <span aria-hidden className="survey-distribution-track">
+        {share !== undefined && <span style={{ width: `${100 * share}%` }} />}
+      </span>
+      <span>{rating ? `${count} 份` : `${count} / ${answered}`}</span>
+      <span className="survey-batch-note">{share === undefined ? "—" : PERCENT.format(share)}</span>
+    </li>;
+  }
   return <figure>
-    <figcaption className="survey-batch-note mb-2">评分分布（{answered ? `按 ${answered} 份评分计算` : "尚无评分"}）</figcaption>
-    <ol className="survey-distribution">
-      {distribution?.map((count, index) => <li key={index}>
-        <span>{index + 1} 分</span>
-        <span aria-hidden className="survey-rating-track">
-          {answered > 0 && <span style={{ width: `${100 * count / answered}%` }} />}
-        </span>
-        <span>{count} 份</span>
-        <span className="survey-batch-note">{answered ? PERCENT.format(count / answered) : "—"}</span>
-      </li>)}
+    <figcaption className="survey-batch-note mb-2">
+      {rating ? `评分分布（${answered ? `按 ${answered} 份评分计算` : "尚无评分"}）` : "选择人数 / 作答人数"}
+      {question.type === "multiple" && "，多选比例之和可能超过 100%。"}
+    </figcaption>
+    <ol className="survey-distribution" data-rating={rating}>
+      {rating ? distribution!.map((count, index) => row(index, `${index + 1} 分`, count))
+        : question.options!.map(({ id, title }) => row(id, title, optionCounts![id]))}
     </ol>
   </figure>;
 }
@@ -112,7 +123,7 @@ export function SurveyBatchResults(props: BatchProps) {
   const numbers = new Map(questions.map(({ id }, index) => [id, index + 1]));
   return <>
     <div className="survey-batch-row">
-      <p role="status" className="font-medium">已回收 {value.total} 份</p>
+      <p role="status" className="survey-result-total">已回收 {value.total} 份</p>
       <button className="site-btn-secondary" type="button" onClick={reload}>刷新结果</button>
     </div>
     {!value.total && <p className="survey-batch-note">这批问卷还没有收到答卷。</p>}
@@ -120,22 +131,26 @@ export function SurveyBatchResults(props: BatchProps) {
       {questions.map((question, index) => {
         const item = counts.get(question.id)!;
         const { eligible, answered } = item;
-        const { when } = question;
+        const { when, type } = question;
         return <li className="survey-result" key={question.id}>
           <div>
-            <h3>第 {index + 1} 题　<bdi>{question.title}</bdi></h3>
+            <h3 id={`survey-result-${question.id}`}>第 {index + 1} 题　<bdi>{question.title}</bdi></h3>
             <p className="survey-batch-note">
-              {question.required ? "必答" : "选答"}{when && `，第 ${numbers.get(when.question)} 题评分不高于 ${when.value} 分时显示`}
+              {typeNames[type]}，{question.required ? "必答" : "选答"}
+              {when && <>，{conditionText(when, questions)}</>}
             </p>
+          </div>
+          <div className="survey-batch-row">
             <p className="survey-answer-rate">作答率 {eligible ? `${answered}/${eligible}（${PERCENT.format(answered / eligible)}）` : "—（无适用答卷）"}</p>
             <p className="survey-answer-counts survey-batch-note">
               <span>适用 {eligible} 份</span><span>已答 {answered} 份</span>
               <span>留空 {eligible - answered} 份</span><span>未触发 {value.total - eligible} 份</span>
             </p>
           </div>
-          {question.type === "rating" ? <Distribution {...item} /> : answered ?
-            <button type="button" className="site-btn-secondary justify-self-start" onClick={() => setFeedback(question)}>查看文字反馈</button>
-            : <p className="survey-batch-note">还没有文字反馈。</p>}
+          {type === "short" || type === "long" ? answered > 0 &&
+            <button type="button" className="site-btn-secondary justify-self-start" aria-describedby={`survey-result-${question.id}`}
+              onClick={() => setFeedback(question)}>查看文字反馈</button>
+            : <Distribution question={question} item={item} />}
         </li>;
       })}
     </ol>

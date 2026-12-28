@@ -6,16 +6,18 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/noel-psc/noel-psc/server/internal/store"
 )
 
 type statistic struct {
-	ID           string    `json:"id"`
-	Eligible     int64     `json:"eligible"`
-	Answered     int64     `json:"answered"`
-	Distribution *[5]int64 `json:"distribution,omitempty"`
+	ID           string           `json:"id"`
+	Eligible     int64            `json:"eligible"`
+	Answered     int64            `json:"answered"`
+	Distribution *[5]int64        `json:"distribution,omitempty"`
+	OptionCounts map[string]int64 `json:"optionCounts,omitempty"`
 }
 
 type results struct {
@@ -50,18 +52,42 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		counts := make(map[string]store.SurveyStatisticsRow, len(rows))
-		for _, row := range rows {
-			counts[row.QuestionID] = row
-		}
 		questions := make([]statistic, len(d.Pages[0].Questions))
+		byID := make(map[string]*statistic, len(questions))
+		var choiceIDs []string
 		for i, item := range d.Pages[0].Questions {
-			row := counts[item.ID]
-			stat := statistic{ID: item.ID, Eligible: row.Eligible, Answered: row.Answered}
-			if item.Type == "rating" {
-				stat.Distribution = &[5]int64{row.StarsOne, row.StarsTwo, row.StarsThree, row.StarsFour, row.StarsFive}
+			stat := &questions[i]
+			stat.ID = item.ID
+			byID[item.ID] = stat
+			switch item.Type {
+			case "rating":
+				stat.Distribution = &[5]int64{}
+			case "single", "multiple":
+				choiceIDs = append(choiceIDs, item.ID)
+				stat.OptionCounts = make(map[string]int64, len(item.Options))
+				for _, opt := range item.Options {
+					stat.OptionCounts[opt.ID] = 0
+				}
 			}
-			questions[i] = stat
+		}
+		for _, row := range rows {
+			stat := byID[row.QuestionID]
+			stat.Eligible, stat.Answered = row.Eligible, row.Answered
+			if stat.Distribution != nil {
+				*stat.Distribution = [5]int64{row.StarsOne, row.StarsTwo, row.StarsThree, row.StarsFour, row.StarsFive}
+			}
+		}
+		if len(choiceIDs) != 0 {
+			selections, err := q.SurveyOptionCounts(ctx, store.SurveyOptionCountsParams{BatchID: id, QuestionIds: choiceIDs})
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range selections {
+				counts := byID[row.QuestionID].OptionCounts
+				for optionID := range strings.SplitSeq(row.Answer, ",") {
+					counts[optionID] += row.Votes
+				}
+			}
 		}
 		return results{Definition: d, Total: total, Questions: questions}, nil
 	})
@@ -91,7 +117,7 @@ func (h *Handler) comments(w http.ResponseWriter, r *http.Request) {
 		}
 		id := query.Get("question")
 		for _, item := range d.Pages[0].Questions {
-			if item.ID != id || item.Type != "long" {
+			if item.ID != id || (item.Type != "short" && item.Type != "long") {
 				continue
 			}
 			rows, err := q.SurveyComments(r.Context(), store.SurveyCommentsParams{BatchID: r.PathValue("batch"), QuestionID: id, BeforeID: before})

@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"strings"
 )
 
 const closeSurveyBatch = `-- name: CloseSurveyBatch :execrows
@@ -371,6 +372,59 @@ func (q *Queries) SurveyComments(ctx context.Context, arg SurveyCommentsParams) 
 	for rows.Next() {
 		var i SurveyCommentsRow
 		if err := rows.Scan(&i.ID, &i.Answer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const surveyOptionCounts = `-- name: SurveyOptionCounts :many
+SELECT a.question_id, a.answer, count(*) AS votes
+FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
+WHERE r.batch_id = ? AND a.question_id IN (/*SLICE:question_ids*/?) AND a.answer <> ''
+GROUP BY a.question_id, a.answer
+`
+
+type SurveyOptionCountsParams struct {
+	BatchID     string
+	QuestionIds []string
+}
+
+type SurveyOptionCountsRow struct {
+	QuestionID string
+	Answer     string
+	Votes      int64
+}
+
+// Group only the frozen batch's choice questions, once per distinct selection.
+func (q *Queries) SurveyOptionCounts(ctx context.Context, arg SurveyOptionCountsParams) ([]SurveyOptionCountsRow, error) {
+	query := surveyOptionCounts
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.BatchID)
+	if len(arg.QuestionIds) > 0 {
+		for _, v := range arg.QuestionIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:question_ids*/?", strings.Repeat(",?", len(arg.QuestionIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:question_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SurveyOptionCountsRow{}
+	for rows.Next() {
+		var i SurveyOptionCountsRow
+		if err := rows.Scan(&i.QuestionID, &i.Answer, &i.Votes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
