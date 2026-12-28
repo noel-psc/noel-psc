@@ -17,7 +17,8 @@ export function parseSubmissionMarkdown(input: string): NoteDocument {
   const normalized = input.replace(/\r\n?/g, "\n");
   const lines = normalized.split("\n");
   const blocks = parseBlocks(lines, 0);
-  if (blocks.length === 0) {
+  const hasVisibleText = blocks.some(nodeHasText);
+  if (blocks.length === 0 || !hasVisibleText) {
     const trimmed = normalized.trim();
     return {
       type: "doc",
@@ -25,6 +26,12 @@ export function parseSubmissionMarkdown(input: string): NoteDocument {
     };
   }
   return { type: "doc", content: blocks };
+}
+
+function nodeHasText(node: NoteNode): boolean {
+  if (typeof node.text === "string" && node.text.trim() !== "") return true;
+  if (!node.content?.length) return false;
+  return node.content.some(nodeHasText);
 }
 
 function isBlank(line: string): boolean {

@@ -129,8 +129,9 @@ function Agenda({ tasks, timeline, ...actions }: ViewProps) {
                 {period}
               </span>
               <time dateTime={date}>
-                {year !== today.slice(0, 4) && `${year}年`}
-                {day.monthLabel}{day.dayNum}日 周{day.weekdayLabel}
+                {day
+                  ? `${year !== today.slice(0, 4) ? `${year}年` : ""}${day.monthLabel}${day.dayNum}日 周${day.weekdayLabel}`
+                  : date}
                 {period === "逾期" && " 到期"}
               </time>
             </h3>
@@ -159,14 +160,14 @@ function groupMonths(days: TimelineDay[]) {
   return months;
 }
 
-function TimelineHeader({ timeline }: { timeline: TimelineRange }) {
+function TimelineHeader({ timeline, overflowing }: { timeline: TimelineRange; overflowing: boolean }) {
   const today = useRef<HTMLTimeElement>(null);
   return (
     <div className="gtl-header">
       <div className="gtl-corner">
         <div className="gtl-range">
           {dateRange(timeline.startDate, timeline.endDate, true)}
-          {timeline.todayIndex >= 0 && timeline.days.length > 16 && (
+          {timeline.todayIndex >= 0 && (overflowing || timeline.days.length > 16) && (
             <button
               type="button"
               className="gantt-btn"
@@ -311,6 +312,24 @@ function ChartRows({
 }
 
 function Chart({ tasks, timeline, ...actions }: ViewProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const autoScrolledRef = useRef(false);
+  const [overflowing, setOverflowing] = useState(false);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setOverflowing(el.scrollWidth > el.clientWidth + 4);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (!autoScrolledRef.current && timeline.todayIndex >= 0 && el.scrollWidth > el.clientWidth + 4) {
+      autoScrolledRef.current = true;
+      el.querySelector<HTMLElement>('[aria-current="date"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+    }
+    return () => observer.disconnect();
+  }, [timeline.days.length, timeline.todayIndex]);
+
   const positions = tasks.map((item, row) => ({
     item,
     row,
@@ -319,6 +338,7 @@ function Chart({ tasks, timeline, ...actions }: ViewProps) {
   }));
   return (
     <div
+      ref={scrollRef}
       className="gtl-scroll"
       tabIndex={0}
       role="region"
@@ -326,7 +346,7 @@ function Chart({ tasks, timeline, ...actions }: ViewProps) {
       style={{ "--gtl-days": timeline.days.length } as CSSProperties}
     >
       <div className="gtl-canvas">
-        <TimelineHeader timeline={timeline} />
+        <TimelineHeader timeline={timeline} overflowing={overflowing} />
         <div className="gtl-body">
           <div className="gtl-columns" aria-hidden="true">
             {timeline.days.map((day) => (
@@ -349,6 +369,7 @@ export function GanttTimeline({ allTasks, ...view }: GanttTimelineProps) {
   const [desktop, setDesktop] = useState(() =>
     typeof window === "undefined" || window.matchMedia("(min-width: 768px)").matches,
   );
+  const [mobileView, setMobileView] = useState<"agenda" | "chart">("agenda");
   useEffect(() => {
     const query = window.matchMedia("(min-width: 768px)");
     const update = (event: MediaQueryListEvent) => setDesktop(event.matches);
@@ -365,5 +386,14 @@ export function GanttTimeline({ allTasks, ...view }: GanttTimelineProps) {
       </div>
     );
   }
-  return desktop ? <Chart {...view} /> : <Agenda {...view} />;
+  if (desktop) return <Chart {...view} />;
+  return (
+    <div className="space-y-3">
+      <div role="group" aria-label="移动端视图切换" className="site-segmented">
+        <button type="button" aria-pressed={mobileView === "agenda"} onClick={() => setMobileView("agenda")}>议程</button>
+        <button type="button" aria-pressed={mobileView === "chart"} onClick={() => setMobileView("chart")}>时间轴</button>
+      </div>
+      {mobileView === "agenda" ? <Agenda {...view} /> : <Chart {...view} />}
+    </div>
+  );
 }

@@ -1,27 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import {
-    Archive,
-    Check, Dices,
-    Lock,
-    Plus,
-    RotateCcw, Trash2,
-    Unlock,
-    UserPlus
+  Archive,
+  Check,
+  Copy,
+  Dices,
+  Lock,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Unlock,
+  UserPlus,
 } from "lucide-react";
 import { AccessFields, useCreateAccess } from "../../access/CreateAccess";
 import { ProjectActions, useProjectAccess } from "../../access/ProjectAccess";
-import { Toast, type ToastMessage } from "../../components/Toast";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { useToast } from "../../components/ToastContext";
 import { ApiError, drawApi, type DrawRoom, type DrawRound } from "../../lib/api";
 import { useRoomEvents } from "../../lib/realtime";
 import {
-    formatDrawResultText,
-    parseCandidateList,
-    runLocalDraw,
-    type LocalDrawMode,
-    type LocalDrawResult,
-    type LocalGroupBy,
+  formatDrawResultText,
+  parseCandidateList,
+  runLocalDraw,
+  type LocalDrawMode,
+  type LocalDrawResult,
+  type LocalGroupBy,
 } from "./engine";
+import "./draw.css";
 
 interface LocalHistoryItem extends LocalDrawResult {
   id: number;
@@ -30,19 +35,22 @@ interface LocalHistoryItem extends LocalDrawResult {
 
 const DEFAULT_SAMPLE = "张三\n李四\n王五\n赵六";
 
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 export default function DrawPage() {
   const { code } = useParams<{ code: string }>();
   const { manageToken, refresh } = useProjectAccess("optional");
+  const { notify } = useToast();
   const isRoomMode = Boolean(code);
-
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const pushToast = useCallback((kind: "success" | "error", text: string) => {
-    setToast({ id: Date.now(), kind, text });
-  }, []);
 
   // Shared mode controls
   const [mode, setMode] = useState<LocalDrawMode>("pick");
-  const [count, setCount] = useState(1);
+  const [countInput, setCountInput] = useState("1");
+  const parsedCount = Math.max(1, Math.min(200, Number.parseInt(countInput, 10) || 1));
   const [groupBy, setGroupBy] = useState<LocalGroupBy>("group_count");
   const [withoutReplacement, setWithoutReplacement] = useState(true);
 
@@ -55,25 +63,18 @@ export default function DrawPage() {
   const [localUsedSet, setLocalUsedSet] = useState<Set<string>>(() => new Set());
   const [localHistory, setLocalHistory] = useState<LocalHistoryItem[]>([]);
 
+  const parsedRaw = useMemo(() => parseCandidateList(rawInput), [rawInput]);
+  const listDirty = !isRoomMode && !arraysEqual(parsedRaw, localCandidates);
+
   // Room mode state
   const [room, setRoom] = useState<DrawRoom | null>(null);
-  const canEdit = room?.canManage && !room.archived;
+  const canEdit = Boolean(room?.canManage && !room.archived);
   const [roomError, setRoomError] = useState("");
   const [selfJoinName, setSelfJoinName] = useState("");
   const [batchImportText, setBatchImportText] = useState("");
   const [busyAction, setBusyAction] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
 
-  const toastTimerRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!toast) return;
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    };
-  }, [toast]);
-
-  // A later SSE read can include another device's edit while our write is in flight.
   const roomRequest = useRef(0);
   const acceptRoom = useCallback((request: number, next: DrawRoom) => {
     if (request !== roomRequest.current) return;
@@ -84,18 +85,23 @@ export default function DrawPage() {
   const loadRoom = useCallback(() => {
     if (!code) return;
     const request = ++roomRequest.current;
-    return drawApi.getRoom(code, manageToken).then((room) => acceptRoom(request, room), (err) => {
-      if (request !== roomRequest.current) return;
-      if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
-        setRoom(null);
-        void refresh?.();
-      }
-      setRoomError(err instanceof ApiError ? err.message : "加载抽签房间失败");
-    });
+    return drawApi.getRoom(code, manageToken).then(
+      (next) => acceptRoom(request, next),
+      (err) => {
+        if (request !== roomRequest.current) return;
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          setRoom(null);
+          void refresh?.();
+        }
+        setRoomError(err instanceof ApiError ? err.message : "加载抽签房间失败");
+      },
+    );
   }, [acceptRoom, code, manageToken, refresh]);
 
   useEffect(() => {
-    function invalidate() { roomRequest.current++; }
+    function invalidate() {
+      roomRequest.current++;
+    }
     void loadRoom();
     return invalidate;
   }, [loadRoom]);
@@ -111,26 +117,37 @@ export default function DrawPage() {
 
   const handleApplyRawInput = () => {
     const parsed = parseCandidateList(rawInput);
+    const allowed = new Set(parsed);
     setLocalCandidates(parsed);
-    setLocalUsedSet(new Set());
-    pushToast("success", `已载入 ${parsed.length} 名去重候选人`);
+    setLocalUsedSet((prev) => new Set([...prev].filter((name) => allowed.has(name))));
+    notify(`已载入 ${parsed.length} 名去重候选人`);
   };
 
   const handleLocalDraw = () => {
+    let activeCandidates = localCandidates;
+    let activeUsed = localUsedSet;
+    if (listDirty) {
+      activeCandidates = parsedRaw;
+      const allowed = new Set(activeCandidates);
+      activeUsed = new Set([...localUsedSet].filter((name) => allowed.has(name)));
+      setLocalCandidates(activeCandidates);
+      setLocalUsedSet(activeUsed);
+    }
+
     const pool =
       mode === "pick" && withoutReplacement
-        ? localCandidates.filter((name) => !localUsedSet.has(name))
-        : localCandidates;
+        ? activeCandidates.filter((name) => !activeUsed.has(name))
+        : activeCandidates;
     if (pool.length === 0) {
-      pushToast("error", "剩余候选池为空，请先重置抽取池或添加名单");
+      notify("剩余候选池为空，请先重置抽取池或添加名单", "error");
       return;
     }
-    if (mode === "pick" && count > pool.length) {
-      pushToast("error", `剩余仅 ${pool.length} 人，无法一次抽取 ${count} 人`);
+    if (mode === "pick" && parsedCount > pool.length) {
+      notify(`剩余仅 ${pool.length} 人，无法一次抽取 ${parsedCount} 人`, "error");
       return;
     }
 
-    const res = runLocalDraw({ pool, mode, count, groupBy });
+    const res = runLocalDraw({ pool, mode, count: parsedCount, groupBy });
     if (mode === "pick" && withoutReplacement && res.winners) {
       setLocalUsedSet((prev) => {
         const next = new Set(prev);
@@ -149,7 +166,7 @@ export default function DrawPage() {
     if (!code) return;
     const trimmed = selfJoinName.trim();
     if (!trimmed) {
-      pushToast("error", "请输入你的名字");
+      notify("请输入你的名字", "error");
       return;
     }
     setBusyAction(true);
@@ -158,12 +175,12 @@ export default function DrawPage() {
       setSelfJoinName("");
       await loadRoom();
       if (res.addedCount === 0 && res.skippedDuplicates > 0) {
-        pushToast("error", "该名字已在候选池中");
+        notify("该名字已在候选池中", "error");
       } else {
-        pushToast("success", `已加入候选池：${trimmed}`);
+        notify(`已加入候选池：${trimmed}`);
       }
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "报名失败");
+      notify(err instanceof ApiError ? err.message : "报名失败", "error");
     } finally {
       setBusyAction(false);
     }
@@ -173,7 +190,7 @@ export default function DrawPage() {
     if (!code || !canEdit) return;
     const names = parseCandidateList(batchImportText);
     if (names.length === 0) {
-      pushToast("error", "请输入要导入的名单");
+      notify("请输入要导入的名单", "error");
       return;
     }
     setBusyAction(true);
@@ -181,27 +198,27 @@ export default function DrawPage() {
       const res = await drawApi.addCandidates(code, names, manageToken);
       setBatchImportText("");
       await loadRoom();
-      pushToast(
-        "success",
+      notify(
         `已新增 ${res.addedCount} 人` +
           (res.skippedDuplicates > 0 ? `，跳过重复 ${res.skippedDuplicates} 人` : ""),
       );
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "导入失败");
+      notify(err instanceof ApiError ? err.message : "导入失败", "error");
     } finally {
       setBusyAction(false);
     }
   };
 
-  const handleDeleteCandidate = async (candidateId: number) => {
+  const handleDeleteCandidate = async (candidateId: number, name: string) => {
     if (!code || !canEdit) return;
     const request = ++roomRequest.current;
     setBusyAction(true);
     try {
       const updated = await drawApi.deleteCandidate(code, candidateId, manageToken);
       acceptRoom(request, updated);
+      notify(`已移除 ${name}`);
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "删除失败");
+      notify(err instanceof ApiError ? err.message : "删除失败", "error");
     } finally {
       setBusyAction(false);
     }
@@ -214,14 +231,14 @@ export default function DrawPage() {
     try {
       const res = await drawApi.executeRound(code, manageToken, {
         mode,
-        count: mode === "order" ? undefined : count,
+        count: mode === "order" ? undefined : parsedCount,
         groupBy: mode === "group" ? groupBy : undefined,
         withoutReplacement,
       });
       acceptRoom(request, res.room);
-      pushToast("success", `第 ${res.round.roundNumber} 轮抽取完成`);
+      notify(`第 ${res.round.roundNumber} 轮抽取完成`);
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "开奖失败");
+      notify(err instanceof ApiError ? err.message : "开奖失败", "error");
     } finally {
       setBusyAction(false);
     }
@@ -234,9 +251,9 @@ export default function DrawPage() {
     try {
       const updated = await drawApi.resetPool(code, manageToken);
       acceptRoom(request, updated);
-      pushToast("success", "已重置抽签池，所有候选人重新入池");
+      notify("已重置抽签池，所有候选人重新入池");
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "重置失败");
+      notify(err instanceof ApiError ? err.message : "重置失败", "error");
     } finally {
       setBusyAction(false);
     }
@@ -244,6 +261,7 @@ export default function DrawPage() {
 
   const handleToggleRoomFlag = async (
     patch: Partial<Pick<DrawRoom, "allowSelfJoin" | "candidatesLocked" | "archived">>,
+    successMessage: string,
   ) => {
     if (!code || !canEdit) return;
     const request = ++roomRequest.current;
@@ -251,8 +269,10 @@ export default function DrawPage() {
     try {
       const updated = await drawApi.updateRoom(code, manageToken, patch);
       acceptRoom(request, updated);
+      setConfirmArchive(false);
+      notify(successMessage);
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "更新房间设置失败");
+      notify(err instanceof ApiError ? err.message : "更新房间设置失败", "error");
     } finally {
       setBusyAction(false);
     }
@@ -261,13 +281,12 @@ export default function DrawPage() {
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      pushToast("success", `已复制${label}`);
+      notify(`已复制${label}`);
     } catch {
-      pushToast("error", "复制失败，请手动选中复制");
+      notify("复制失败，请手动选中复制", "error");
     }
   };
 
-  // Compute active view state
   const localRemaining =
     mode === "pick" && withoutReplacement
       ? localCandidates.filter((name) => !localUsedSet.has(name)).length
@@ -281,122 +300,71 @@ export default function DrawPage() {
 
   const latestLocal = localHistory[0] ?? null;
   const latestRoomRound: DrawRound | null = room?.rounds[0] ?? null;
+  const pageTitle = isRoomMode && room ? `${room.title} · 团队抽签` : "团队抽签 · Noel";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="wrap-anywhere text-2xl font-bold tracking-tight sm:text-3xl" style={{ color: "var(--ink)" }}>
-              {isRoomMode ? (room?.title ?? "抽签室") : "团队抽签"}
-            </h1>
-            {isRoomMode && code ? (
-              <span
-                className="rounded-full px-2.5 py-0.5 font-mono text-xs font-medium"
-                style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
-              >
-                {code}
-              </span>
-            ) : null}
-            {isRoomMode && liveStatus !== "idle" ? (
-              <span
-                className="rounded-full px-2.5 py-0.5 text-xs font-medium"
-                style={{
-                  backgroundColor: liveStatus === "live" ? "var(--primary-soft)" : "var(--surface-high)",
-                  color: liveStatus === "live" ? "var(--primary)" : "var(--ink-muted)",
-                }}
-              >
-                {liveStatus === "live"
-                  ? `在线 ${onlineCount} 人`
-                  : liveStatus === "reconnecting"
-                    ? "重连中"
-                    : "连接中"}
-              </span>
-            ) : null}
-          </div>
+    <div className="draw-page">
+      <title>{pageTitle}</title>
+      <header className="draw-header">
+        <div className="draw-title-row">
+          <h1 className="site-title wrap-anywhere">
+            {isRoomMode ? (room?.title ?? "抽签室") : "团队抽签"}
+          </h1>
+          {isRoomMode && code ? <span className="draw-code-badge">{code}</span> : null}
+          {isRoomMode && liveStatus !== "idle" ? (
+            <span className="draw-live-badge" data-live={liveStatus === "live" || undefined}>
+              {liveStatus === "live"
+                ? `在线 ${onlineCount} 人`
+                : liveStatus === "reconnecting"
+                  ? "重连中"
+                  : "连接中"}
+            </span>
+          ) : null}
         </div>
 
         {isRoomMode ? (
           <div className="flex flex-wrap items-center gap-2">
             <ProjectActions />
-            <Link
-              to="/tools/draw"
-              className="inline-flex min-h-11 items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium"
-              style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}
-            >
+            <Link to="/tools/draw" className="access-button">
               新建本地抽签
             </Link>
           </div>
         ) : null}
-      </div>
+      </header>
 
       {isRoomMode && !room && !roomError ? (
-        <div
-          className="rounded-[22px] border p-10 text-center text-sm"
-          style={{
-            backgroundColor: "var(--surface-low)",
-            borderColor: "var(--border-subtle)",
-            color: "var(--ink-muted)",
-          }}
-        >
-          加载中...
-        </div>
+        <div className="draw-state-notice" role="status">加载中…</div>
       ) : null}
 
       {isRoomMode && roomError ? (
-        <div
-          className="space-y-3 rounded-[22px] border p-8 text-center"
-          style={{
-            backgroundColor: "var(--danger-soft)",
-            borderColor: "var(--danger)",
-            color: "var(--danger)",
-          }}
-        >
+        <div className="draw-state-error">
           <p role="alert" className="text-base font-semibold">{roomError}</p>
-          <button
-            type="button"
-            onClick={() => void loadRoom()}
-            className="min-h-11 rounded-full px-4 py-2 text-xs font-semibold"
-            style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
-          >
-            重试
-          </button>
-          {!room ? (
-            <Link to="/tools/draw" className="inline-flex min-h-11 items-center px-4 text-xs font-semibold">
-              新建抽签
-            </Link>
-          ) : null}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button type="button" onClick={() => void loadRoom()} className="workspace-primary">
+              重试
+            </button>
+            {!room ? (
+              <Link to="/tools/draw" className="site-btn-secondary">
+                新建抽签
+              </Link>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
       {(!isRoomMode || room) ? (
-        <div className="grid grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-12">
-          {/* Left column: configuration & candidate pool */}
-          <section className="space-y-5 lg:col-span-5">
-            {/* Mode & Parameters (always available in local mode; manager-only in room mode) */}
+        <div className="draw-grid">
+          <section className="draw-panel" aria-label="抽签设置与名单">
             {(!isRoomMode || canEdit) ? (
-              <div
-                className="space-y-4 rounded-[22px] border p-5"
-                style={{
-                  backgroundColor: "var(--surface-low)",
-                  borderColor: "var(--border-subtle)",
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-                    模式
-                  </span>
-                  <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
+              <div className="draw-section">
+                <div className="draw-section-head">
+                  <span className="draw-section-title">模式</span>
+                  <span className="draw-section-meta">
                     剩余 {isRoomMode ? roomRemaining : localRemaining} 人
                   </span>
                 </div>
 
-                <div
-                  role="tablist"
-                  aria-label="抽取模式"
-                  className="grid grid-cols-3 gap-1 rounded-full p-1"
-                  style={{ backgroundColor: "var(--surface-high)" }}
-                >
+                <div role="group" aria-label="抽取模式" className="site-segmented w-full">
                   {(
                     [
                       ["pick", "随机点名"],
@@ -407,14 +375,8 @@ export default function DrawPage() {
                     <button
                       key={val}
                       type="button"
-                      role="tab"
-                      aria-selected={mode === val}
+                      aria-pressed={mode === val}
                       onClick={() => setMode(val)}
-                      className="spring-ease rounded-full py-1.5 text-xs font-semibold transition-colors"
-                      style={{
-                        backgroundColor: mode === val ? "var(--primary-soft)" : "transparent",
-                        color: mode === val ? "var(--primary)" : "var(--ink-muted)",
-                      }}
                     >
                       {label}
                     </button>
@@ -422,46 +384,37 @@ export default function DrawPage() {
                 </div>
 
                 {mode !== "order" ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="draw-params-row">
                     {mode === "group" ? (
-                      <div className="flex items-center gap-1 rounded-full p-1" style={{ backgroundColor: "var(--surface-high)" }}>
+                      <div role="group" aria-label="分组方式" className="site-segmented">
                         <button
                           type="button"
+                          aria-pressed={groupBy === "group_count"}
                           onClick={() => setGroupBy("group_count")}
-                          className="rounded-full px-3 py-1 text-xs font-medium"
-                          style={{
-                            backgroundColor: groupBy === "group_count" ? "var(--surface-low)" : "transparent",
-                            color: "var(--ink)",
-                          }}
                         >
                           分成 K 组
                         </button>
                         <button
                           type="button"
+                          aria-pressed={groupBy === "group_size"}
                           onClick={() => setGroupBy("group_size")}
-                          className="rounded-full px-3 py-1 text-xs font-medium"
-                          style={{
-                            backgroundColor: groupBy === "group_size" ? "var(--surface-low)" : "transparent",
-                            color: "var(--ink)",
-                          }}
                         >
                           每组 N 人
                         </button>
                       </div>
                     ) : (
-                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs" style={{ color: "var(--ink)" }}>
+                      <label className="draw-check">
                         <input
                           type="checkbox"
                           checked={withoutReplacement}
                           onChange={(e) => setWithoutReplacement(e.target.checked)}
-                          className="h-4 w-4 accent-[var(--primary)]"
                         />
                         <span>不放回连抽</span>
                       </label>
                     )}
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                    <label className="draw-count-field">
+                      <span>
                         {mode === "pick"
                           ? "抽取人数"
                           : groupBy === "group_count"
@@ -473,29 +426,21 @@ export default function DrawPage() {
                         min={1}
                         max={200}
                         aria-label="抽取数量"
-                        value={count}
-                        onChange={(e) => setCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
-                        className="w-16 rounded-xl border px-2.5 py-1 text-center font-mono text-sm"
-                        style={{
-                          backgroundColor: "var(--surface-high)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--ink)",
-                        }}
+                        value={countInput}
+                        onChange={(e) => setCountInput(e.target.value)}
+                        onBlur={() => setCountInput(String(parsedCount))}
+                        className="site-input"
                       />
-                    </div>
+                    </label>
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="draw-actions">
                   <button
                     type="button"
                     disabled={busyAction}
                     onClick={isRoomMode ? () => void handleRoomDraw() : handleLocalDraw}
-                    className="spring-ease inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
-                    style={{
-                      backgroundColor: "var(--primary)",
-                      color: "var(--primary-ink)",
-                    }}
+                    className="draw-cta"
                   >
                     <Dices className="h-4 w-4" aria-hidden="true" />
                     <span>抽签</span>
@@ -510,16 +455,11 @@ export default function DrawPage() {
                           ? () => void handleResetRoomPool()
                           : () => {
                               setLocalUsedSet(new Set());
-                              pushToast("success", "已重置本地抽取池");
+                              notify("已重置本地抽取池");
                             }
                       }
                       title="重置已抽中标记"
-                      className="inline-flex min-h-11 items-center gap-1 rounded-xl border px-3.5 py-2.5 text-xs font-medium disabled:opacity-50"
-                      style={{
-                        backgroundColor: "var(--surface-high)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--ink)",
-                      }}
+                      className="site-btn-secondary"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>重置池</span>
@@ -529,25 +469,22 @@ export default function DrawPage() {
               </div>
             ) : null}
 
-            {/* Candidate list / self-join / create room */}
-            <div
-              className="space-y-4 rounded-[22px] border p-5"
-              style={{
-                backgroundColor: "var(--surface-low)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
+            <div className="draw-section">
               {!isRoomMode ? (
                 <>
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="candidate-textarea" className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-                      候选名单（{localCandidates.length} 人）
+                  <div className="draw-section-head">
+                    <label htmlFor="candidate-textarea" className="draw-section-title">
+                      候选名单（{listDirty ? parsedRaw.length : localCandidates.length} 人）
+                      {listDirty ? (
+                        <span className="ml-2 text-xs font-normal text-[var(--gold-ink)]">
+                          名单已改，抽签时自动生效
+                        </span>
+                      ) : null}
                     </label>
                     <button
                       type="button"
                       onClick={handleApplyRawInput}
-                      className="rounded-full px-3 py-1 text-xs font-semibold"
-                      style={{ backgroundColor: "var(--primary-soft)", color: "var(--primary)" }}
+                      className="site-btn-secondary"
                     >
                       更新名单
                     </button>
@@ -556,48 +493,31 @@ export default function DrawPage() {
                   <CandidateInput value={rawInput} onChange={setRawInput} />
 
                   {mode === "pick" && withoutReplacement && localUsedSet.size > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="draw-chip-list">
                       {localCandidates.map((name) => {
                         const used = localUsedSet.has(name);
                         return (
-                          <span
-                            key={name}
-                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium"
-                            style={{
-                              backgroundColor: used ? "var(--gold-soft)" : "var(--surface-high)",
-                              color: used ? "var(--gold-ink)" : "var(--ink)",
-                              opacity: used ? 0.8 : 1,
-                            }}
-                          >
+                          <span key={name} className="draw-chip" data-drawn={used || undefined}>
                             <span>{name}</span>
-                            {used ? <span className="text-[10px]">已抽</span> : null}
+                            {used ? <span className="text-[11px]">已抽</span> : null}
                           </span>
                         );
                       })}
                     </div>
                   ) : null}
-
-                  <RoomCreation
-                    title={localTitle}
-                    onTitleChange={setLocalTitle}
-                    candidates={localCandidates}
-                    onError={(message) => pushToast("error", message)}
-                  />
                 </>
               ) : room ? (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
+                  <div className="draw-section-head">
+                    <span className="draw-section-title">
                       候选名单（{room.candidates.length} / 200）
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {room.candidatesLocked ? (
-                        <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}>
-                          已锁定
-                        </span>
+                        <span className="draw-live-badge">已锁定</span>
                       ) : null}
                       {room.archived ? (
-                        <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}>
+                        <span className="draw-code-badge" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>
                           已归档
                         </span>
                       ) : null}
@@ -605,7 +525,7 @@ export default function DrawPage() {
                   </div>
 
                   {room.allowSelfJoin && !room.candidatesLocked && !room.archived ? (
-                    <form onSubmit={(e) => void handleSelfJoin(e)} className="flex gap-2">
+                    <form onSubmit={(e) => void handleSelfJoin(e)} className="draw-join-row">
                       <input
                         type="text"
                         value={selfJoinName}
@@ -613,54 +533,42 @@ export default function DrawPage() {
                         placeholder="输入你的名字加入抽签"
                         aria-label="自助报名姓名"
                         maxLength={60}
-                        className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm"
-                        style={{
-                          backgroundColor: "var(--surface-high)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--ink)",
-                        }}
+                        className="site-input"
                       />
-                      <button
-                        type="submit"
-                        disabled={busyAction}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-50"
-                        style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
-                      >
-                        <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <button type="submit" disabled={busyAction} className="draw-cta">
+                        <UserPlus className="h-4 w-4" aria-hidden="true" />
                         <span>加入</span>
                       </button>
                     </form>
+                  ) : !room.archived ? (
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      {room.candidatesLocked ? "发起人已锁定名单，当前不可报名。" : "当前已关闭自助报名。"}
+                    </p>
                   ) : null}
 
-                  {/* Candidate chips */}
                   {room.candidates.length === 0 ? (
-                    <p className="rounded-xl p-4 text-center text-xs" style={{ backgroundColor: "var(--surface-high)", color: "var(--ink-muted)" }}>
-                      还没有人加入
-                    </p>
+                    <p className="draw-empty">还没有人加入</p>
                   ) : (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="draw-chip-list">
                       {room.candidates.map((c) => (
                         <span
                           key={c.id}
-                          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-                          style={{
-                            backgroundColor: c.drawnCount > 0 ? "var(--gold-soft)" : "var(--surface-high)",
-                            color: c.drawnCount > 0 ? "var(--gold-ink)" : "var(--ink)",
-                          }}
+                          className="draw-chip"
+                          data-drawn={c.drawnCount > 0 || undefined}
                         >
                           <span>{c.name}</span>
                           {c.drawnCount > 0 ? (
-                            <span className="font-mono text-[10px]">×{c.drawnCount}</span>
+                            <span className="font-mono text-[11px]">×{c.drawnCount}</span>
                           ) : null}
                           {canEdit ? (
                             <button
                               type="button"
                               aria-label={`移除 ${c.name}`}
                               disabled={busyAction}
-                              onClick={() => void handleDeleteCandidate(c.id)}
-                              className="inline-flex size-11 items-center justify-center rounded-full opacity-60 hover:opacity-100 sm:size-5"
+                              onClick={() => void handleDeleteCandidate(c.id, c.name)}
+                              className="draw-chip-remove"
                             >
-                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                           ) : null}
                         </span>
@@ -668,25 +576,28 @@ export default function DrawPage() {
                     </div>
                   )}
 
-                  {/* Manager tools */}
                   {canEdit ? (
-                    <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-                      <div className="flex flex-wrap gap-2">
+                    <div className="draw-section">
+                      <div className="draw-manager-tools">
                         <button
                           type="button"
                           disabled={busyAction}
-                          onClick={() => void handleToggleRoomFlag({ candidatesLocked: !room.candidatesLocked })}
-                          className="inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium disabled:opacity-50"
-                          style={{ backgroundColor: "var(--surface-high)", borderColor: "var(--border-subtle)", color: "var(--ink)" }}
+                          onClick={() =>
+                            void handleToggleRoomFlag(
+                              { candidatesLocked: !room.candidatesLocked },
+                              room.candidatesLocked ? "已解锁候选名单" : "已锁定候选名单",
+                            )
+                          }
+                          className="site-btn-secondary"
                         >
                           {room.candidatesLocked ? (
                             <>
-                              <Unlock className="h-3 w-3" aria-hidden="true" />
+                              <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>解锁名单</span>
                             </>
                           ) : (
                             <>
-                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>锁定名单</span>
                             </>
                           )}
@@ -695,45 +606,46 @@ export default function DrawPage() {
                         <button
                           type="button"
                           disabled={busyAction}
-                          onClick={() => void handleToggleRoomFlag({ allowSelfJoin: !room.allowSelfJoin })}
-                          className="inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium disabled:opacity-50"
-                          style={{ backgroundColor: "var(--surface-high)", borderColor: "var(--border-subtle)", color: "var(--ink)" }}
+                          onClick={() =>
+                            void handleToggleRoomFlag(
+                              { allowSelfJoin: !room.allowSelfJoin },
+                              room.allowSelfJoin ? "已关闭自助报名" : "已开启自助报名",
+                            )
+                          }
+                          className="site-btn-secondary"
                         >
-                          <Check className="h-3 w-3" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{room.allowSelfJoin ? "关闭自助报名" : "开启自助报名"}</span>
                         </button>
 
                         <button
                           type="button"
                           disabled={busyAction}
-                          onClick={() => void handleToggleRoomFlag({ archived: true })}
-                          className="inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium disabled:opacity-50"
-                          style={{ backgroundColor: "var(--danger-soft)", borderColor: "var(--danger)", color: "var(--danger)" }}
+                          onClick={() => setConfirmArchive(true)}
+                          className="site-btn-secondary"
+                          style={{
+                            borderColor: "color-mix(in oklch, var(--danger) 50%, var(--border-subtle))",
+                            color: "var(--danger)",
+                          }}
                         >
-                          <Archive className="h-3 w-3" aria-hidden="true" />
+                          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>归档房间</span>
                         </button>
                       </div>
 
-                      <div className="flex gap-2">
+                      <div className="draw-join-row">
                         <textarea
                           rows={2}
                           value={batchImportText}
                           onChange={(e) => setBatchImportText(e.target.value)}
                           placeholder="发起人批量补充名单（换行或逗号分隔）"
-                          className="min-w-0 flex-1 rounded-xl border p-2 text-xs"
-                          style={{
-                            backgroundColor: "var(--surface-high)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--ink)",
-                          }}
+                          className="site-input"
                         />
                         <button
                           type="button"
                           disabled={busyAction}
                           onClick={() => void handleManagerImport()}
-                          className="inline-flex min-h-11 items-center gap-1 self-end rounded-full px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
-                          style={{ backgroundColor: "var(--primary-soft)", color: "var(--primary)" }}
+                          className="site-btn-secondary self-end"
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>导入</span>
@@ -744,27 +656,28 @@ export default function DrawPage() {
                 </>
               ) : null}
             </div>
+
+            {!isRoomMode ? (
+              <div className="draw-section">
+                <RoomCreation
+                  title={localTitle}
+                  onTitleChange={setLocalTitle}
+                  candidates={listDirty ? parsedRaw : localCandidates}
+                  onError={(message) => notify(message, "error")}
+                />
+              </div>
+            ) : null}
           </section>
 
-          {/* Right column: Ceremonial reveal stage & verifiable history */}
-          <section className="space-y-5 lg:col-span-7">
-            <div
-              className="rounded-[24px] border p-6"
-              style={{
-                backgroundColor: "var(--surface-low)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              <div className="pb-4">
-                <h2 className="text-base font-semibold" style={{ color: "var(--ink)" }}>
-                  结果
-                </h2>
-              </div>
+          <section className="draw-stage-panel" aria-label="抽签结果与历史">
+            <div className="draw-stage-head">
+              <h2 className="draw-stage-title">结果</h2>
+            </div>
 
+            <div aria-live="polite">
               {isRoomMode && latestRoomRound ? (
                 <ResultStage
                   key={latestRoomRound.id}
-                  title={room?.title ?? "团队抽签"}
                   subtitle={`第 ${latestRoomRound.roundNumber} 轮 · ${latestRoomRound.poolSize} 人`}
                   result={latestRoomRound.result}
                   mode={latestRoomRound.mode as LocalDrawMode}
@@ -779,11 +692,11 @@ export default function DrawPage() {
                       md ? "Markdown" : "文本",
                     )
                   }
+                  onCopyDigest={(hash) => void copyText(hash, "校验哈希")}
                 />
               ) : !isRoomMode && latestLocal ? (
                 <ResultStage
                   key={latestLocal.id}
-                  title={localTitle || "团队抽签"}
                   subtitle={`${latestLocal.poolSize} 人 · ${latestLocal.timestamp}`}
                   result={latestLocal}
                   mode={latestLocal.mode}
@@ -795,79 +708,62 @@ export default function DrawPage() {
                   }
                 />
               ) : (
-                <div
-                  className="py-10 text-center text-sm"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  {isRoomMode ? "等待抽签" : "点「抽签」出结果"}
+                <div className="draw-empty">
+                  <span className="draw-empty-mark" aria-hidden="true">✦</span>
+                  <span>{isRoomMode ? "等待抽签" : "点「抽签」出结果"}</span>
                 </div>
               )}
             </div>
 
-            {/* History / Audit trail */}
-            <div
-              className="space-y-3 rounded-[22px] border p-5"
-              style={{
-                backgroundColor: "var(--surface-low)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              <h3 className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
-                历史
-              </h3>
+            <div className="draw-history">
+              <h3 className="draw-stage-title mb-2">历史</h3>
 
               {isRoomMode && room ? (
                 room.rounds.length === 0 ? (
-                  <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                    暂无记录
-                  </p>
+                  <p className="draw-history-empty">暂无记录</p>
                 ) : (
-                  <ul className="space-y-2.5">
+                  <ul className="draw-history-list">
                     {room.rounds.map((r) => (
-                      <li
-                        key={r.id}
-                        className="rounded-2xl p-3.5 text-xs"
-                        style={{ backgroundColor: "var(--surface-high)" }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5">
-                          <span className="font-semibold" style={{ color: "var(--ink)" }}>
+                      <li key={r.id} className="draw-history-item">
+                        <div className="draw-history-head">
+                          <strong>
                             第 {r.roundNumber} 轮 · {modeLabel(r.mode)}
-                          </span>
-                          <span className="font-mono" style={{ color: "var(--ink-muted)" }}>
+                          </strong>
+                          <span className="draw-history-time">
                             {r.poolSize} 人 · {new Date(r.createdAt).toLocaleString("zh-CN")}
                           </span>
                         </div>
-                        <p className="text-sm font-medium" style={{ color: "var(--ink)" }}>
+                        <p className="draw-history-result">
                           {summarizeResult(r.mode as LocalDrawMode, r.result)}
                         </p>
-                        <p className="mt-1 truncate font-mono text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                          SHA-256: {r.digestSha256}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="draw-history-digest">SHA-256: {r.digestSha256}</p>
+                          <button
+                            type="button"
+                            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--primary)]"
+                            aria-label="复制校验哈希"
+                            onClick={() => void copyText(r.digestSha256, "校验哈希")}
+                          >
+                            <Copy size={12} aria-hidden />
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
                 )
               ) : localHistory.length === 0 ? (
-                <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                  暂无记录
-                </p>
+                <p className="draw-history-empty">暂无记录</p>
               ) : (
-                <ul className="space-y-2">
+                <ul className="draw-history-list">
                   {localHistory.map((item, idx) => (
-                    <li
-                      key={item.id}
-                      className="rounded-2xl p-3 text-xs"
-                      style={{ backgroundColor: "var(--surface-high)" }}
-                    >
-                      <div className="flex items-center justify-between pb-1" style={{ color: "var(--ink-muted)" }}>
-                        <span className="font-semibold" style={{ color: "var(--ink)" }}>
+                    <li key={item.id} className="draw-history-item">
+                      <div className="draw-history-head">
+                        <strong>
                           第 {localHistory.length - idx} 次 · {modeLabel(item.mode)}
-                        </span>
-                        <span className="font-mono">{item.timestamp}</span>
+                        </strong>
+                        <span className="draw-history-time">{item.timestamp}</span>
                       </div>
-                      <p className="text-sm" style={{ color: "var(--ink)" }}>
-                        {summarizeResult(item.mode, item)}
-                      </p>
+                      <p className="draw-history-result">{summarizeResult(item.mode, item)}</p>
                     </li>
                   ))}
                 </ul>
@@ -877,7 +773,18 @@ export default function DrawPage() {
         </div>
       ) : null}
 
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      {confirmArchive ? (
+        <ConfirmDialog
+          title="归档抽签房间？"
+          confirmLabel={busyAction ? "归档中…" : "确认归档"}
+          danger
+          busy={busyAction}
+          onConfirm={() => void handleToggleRoomFlag({ archived: true }, "抽签房间已归档")}
+          onClose={() => setConfirmArchive(false)}
+        >
+          <p>归档后不能继续报名或开奖，已有轮次与校验哈希仍可查看。</p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
@@ -886,16 +793,11 @@ function CandidateInput({ value, onChange }: { value: string; onChange: (value: 
   return (
     <textarea
       id="candidate-textarea"
-      rows={5}
+      rows={4}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder="每行一个名字，或用逗号/制表符分隔..."
-      className="w-full rounded-2xl border p-3 text-sm"
-      style={{
-        backgroundColor: "var(--surface-high)",
-        borderColor: "var(--border-subtle)",
-        color: "var(--ink)",
-      }}
+      className="site-input draw-textarea"
     />
   );
 }
@@ -906,13 +808,26 @@ export function DrawCreatePage() {
   const [error, setError] = useState("");
   const candidates = parseCandidateList(input);
   return (
-    <div className="space-y-6">
+    <div className="draw-page">
+      <title>发起抽签 · Noel</title>
       <h1 className="site-title">发起抽签</h1>
-      <div className="space-y-4 rounded-[22px] bg-[var(--surface-low)] p-5 sm:p-8">
-        <label className="block text-sm font-semibold" htmlFor="candidate-textarea">候选名单（{candidates.length} 人）</label>
-        <CandidateInput value={input} onChange={setInput} />
-        <RoomCreation title={title} onTitleChange={setTitle} candidates={candidates} onError={setError} />
-        {error && <p role="alert" className="workspace-error">{error}</p>}
+      <div className="draw-panel">
+        <div className="draw-section">
+          <label className="draw-section-title" htmlFor="candidate-textarea">
+            候选名单（{candidates.length} 人）
+          </label>
+          <CandidateInput value={input} onChange={setInput} />
+        </div>
+        <div className="draw-section">
+          <RoomCreation
+            title={title}
+            onTitleChange={setTitle}
+            candidates={candidates}
+            onError={setError}
+            primary
+          />
+          {error && <p role="alert" className="workspace-error">{error}</p>}
+        </div>
       </div>
     </div>
   );
@@ -923,17 +838,20 @@ function RoomCreation({
   onTitleChange,
   candidates,
   onError,
+  primary = false,
 }: {
   title: string;
   onTitleChange: (title: string) => void;
   candidates: string[];
   onError: (message: string) => void;
+  primary?: boolean;
 }) {
   const creation = useCreateAccess("draw");
   const [allowSelfJoin, setAllowSelfJoin] = useState(true);
   const [creating, setCreating] = useState(false);
 
-  const createRoom = async () => {
+  const createRoom = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (creating || !creation.ready) return;
     setCreating(true);
     try {
@@ -952,11 +870,9 @@ function RoomCreation({
   };
 
   return (
-    <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-      <p className="text-xs font-semibold" style={{ color: "var(--ink-muted)" }}>
-        联机房间
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
+    <form className="draw-room-form" onSubmit={(e) => void createRoom(e)}>
+      <p className="draw-section-title">联机房间</p>
+      <div className="draw-room-top">
         <input
           type="text"
           value={title}
@@ -964,97 +880,65 @@ function RoomCreation({
           aria-label="抽签房间标题"
           placeholder="房间标题（如：周五值日抽签）"
           maxLength={80}
-          className="min-h-11 min-w-0 flex-auto rounded-xl border px-3 py-1.5 text-sm"
-          style={{
-            backgroundColor: "var(--surface-high)",
-            borderColor: "var(--border-subtle)",
-            color: "var(--ink)",
-          }}
+          className="site-input"
         />
-        <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-xs" style={{ color: "var(--ink-muted)" }}>
+        <label className="draw-check">
           <input
             type="checkbox"
             checked={allowSelfJoin}
             onChange={(e) => setAllowSelfJoin(e.target.checked)}
-            className="h-4 w-4 accent-[var(--primary)]"
           />
           <span>允许自助报名</span>
         </label>
       </div>
       <AccessFields creation={creation} />
       <button
-        type="button"
+        type="submit"
         disabled={creating || !creation.ready}
-        onClick={() => void createRoom()}
-        className="min-h-11 w-full rounded-xl border px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
-        style={{
-          backgroundColor: "var(--surface-high)",
-          borderColor: "var(--border-subtle)",
-          color: "var(--primary)",
-        }}
+        className={primary ? "draw-cta w-full" : "site-btn-secondary w-full"}
       >
-        {creating ? "创建中..." : "创建联机房间"}
+        {creating ? "创建中…" : "创建联机房间"}
       </button>
-    </div>
+    </form>
   );
 }
 
 function ResultStage({
-  title: _title,
   subtitle,
   mode,
   result,
   digest,
   onCopy,
+  onCopyDigest,
 }: {
-  title: string;
   subtitle: string;
   mode: LocalDrawMode;
   result: { winners?: string[]; groups?: string[][]; order?: string[] };
   digest?: string;
   onCopy: (markdown: boolean) => void;
+  onCopyDigest?: (digest: string) => void;
 }) {
   return (
-    <div
-      className="animate-draw-reveal space-y-4 rounded-2xl border p-5"
-      style={{
-        backgroundColor: "var(--gold-soft)",
-        borderColor: "var(--gold)",
-      }}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: "var(--gold-ink)" }}>
+    <div className="animate-draw-reveal draw-reveal-card">
+      <div className="draw-reveal-meta">
         <span>{subtitle}</span>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onCopy(false)}
-            className="rounded-full px-2.5 py-1 font-medium"
-            style={{ backgroundColor: "var(--surface-low)", color: "var(--ink)" }}
-          >
+          <button type="button" onClick={() => onCopy(false)} className="draw-copy-btn">
             复制
           </button>
-          <button
-            type="button"
-            onClick={() => onCopy(true)}
-            className="rounded-full px-2.5 py-1 font-medium"
-            style={{ backgroundColor: "var(--surface-low)", color: "var(--ink)" }}
-          >
+          <button type="button" onClick={() => onCopy(true)} className="draw-copy-btn">
             Markdown
           </button>
         </div>
       </div>
 
       {mode === "pick" && result.winners ? (
-        <div className="flex flex-wrap gap-2.5">
+        <div className="draw-winners">
           {result.winners.map((w, idx) => (
             <div
               key={`${w}-${idx}`}
-              className="animate-draw-reveal rounded-2xl px-4 py-2.5 text-lg font-bold shadow-xs"
-              style={{
-                backgroundColor: "var(--surface-low)",
-                color: "var(--ink)",
-                animationDelay: `${idx * 65}ms`,
-              }}
+              className="animate-draw-reveal draw-winner-tile"
+              style={{ animationDelay: `${Math.min(idx * 45, 270)}ms` }}
             >
               {w}
             </div>
@@ -1067,13 +951,12 @@ function ResultStage({
           {result.groups.map((members, idx) => (
             <div
               key={idx}
-              className="rounded-2xl p-3.5"
-              style={{ backgroundColor: "var(--surface-low)" }}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--input-bg)] p-3.5"
             >
-              <div className="pb-1.5 text-xs font-semibold" style={{ color: "var(--primary)" }}>
+              <div className="pb-1.5 text-xs font-semibold text-[var(--primary)]">
                 第 {idx + 1} 组（{members.length} 人）
               </div>
-              <div className="flex flex-wrap gap-1.5 text-sm font-medium" style={{ color: "var(--ink)" }}>
+              <div className="flex flex-wrap gap-1.5 text-sm font-medium text-[var(--ink)]">
                 {members.join("、")}
               </div>
             </div>
@@ -1086,10 +969,9 @@ function ResultStage({
           {result.order.map((name, idx) => (
             <li
               key={`${name}-${idx}`}
-              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium"
-              style={{ backgroundColor: "var(--surface-low)", color: "var(--ink)" }}
+              className="flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--input-bg)] px-3 py-2 text-sm font-medium text-[var(--ink)]"
             >
-              <span className="font-mono text-xs font-bold" style={{ color: "var(--gold-ink)" }}>
+              <span className="font-mono text-xs font-bold text-[var(--gold-ink)]">
                 #{idx + 1}
               </span>
               <span>{name}</span>
@@ -1099,8 +981,13 @@ function ResultStage({
       ) : null}
 
       {digest ? (
-        <div className="pt-1 font-mono text-[11px]" style={{ color: "var(--gold-ink)" }}>
-          SHA-256: {digest}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="draw-digest">SHA-256: {digest}</div>
+          {onCopyDigest ? (
+            <button type="button" className="draw-copy-btn" onClick={() => onCopyDigest(digest)}>
+              <Copy size={13} aria-hidden className="mr-1" />复制哈希
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

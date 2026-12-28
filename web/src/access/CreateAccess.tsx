@@ -30,8 +30,8 @@ export function ProjectPassword({ value, onChange, creating = false }: {
           aria-label="项目口令" aria-describedby={issue ? id : undefined}
           placeholder={creating ? "设置项目口令，8–64 个字符" : "项目口令"}
         />
-        <button type="button" aria-label={visible ? "隐藏口令" : "显示口令"} onClick={() => setVisible(!visible)}>
-          {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+        <button type="button" aria-pressed={visible} aria-label={visible ? "隐藏口令" : "显示口令"} onClick={() => setVisible(!visible)}>
+          {visible ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
         </button>
       </div>
       {issue && <span id={id} className="access-error">{issue}</span>}

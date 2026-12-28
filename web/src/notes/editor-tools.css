@@ -92,9 +92,9 @@
   padding: 0.625rem 0.75rem;
   font: 400 1rem/1.5 var(--font-sans);
   letter-spacing: normal;
-  background: var(--surface);
+  background: var(--input-bg);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.625rem;
+  border-radius: var(--radius-sm);
 }
 .note-tools .note-tool-form textarea { font-family: var(--font-mono); resize: vertical; }
 
@@ -117,7 +117,10 @@
   .note-tool-bar[data-focused] :is(.note-tool-quick, .note-tool-dismiss) { display: flex; }
   .note-tool-bar[data-focused] button[aria-haspopup] span { display: none; }
   .note-tool-bar[data-focused] .note-tool-dismiss { border-inline-start: 1px solid var(--border-subtle); border-radius: 0; }
-  .note-tool-bar[data-focused] .note-tool-scroll { scrollbar-width: none; }
+  .note-tool-bar[data-focused] .note-tool-scroll {
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+  }
   .note-writing.note-reading:has(.note-tool-bar[data-focused]) {
     padding-block-end: calc(4rem + var(--note-keyboard, 0px));
   }

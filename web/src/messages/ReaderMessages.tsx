@@ -45,8 +45,10 @@ function MessageWriter({ code, state, onState }: WriterProps) {
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
   const writing = useRef<HTMLTextAreaElement>(null);
+  const nicknameRef = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
   const length = characterCount(body);
+  const nickLength = characterCount(nickname.trim());
 
   function toggle() {
     flushSync(() => setExpanded(!expanded));
@@ -61,8 +63,9 @@ function MessageWriter({ code, state, onState }: WriterProps) {
       writing.current?.focus();
       return;
     }
-    if (characterCount(nickname.trim()) > 32) {
+    if (nickLength > 32) {
       setError("昵称最多写 32 字。");
+      nicknameRef.current?.focus();
       return;
     }
     pending.current = true;
@@ -73,7 +76,8 @@ function MessageWriter({ code, state, onState }: WriterProps) {
       setBody("");
       setNickname("");
       setEmail("");
-      setReceipt(privateOnly ? "私密留言已送达，只有 Noel 能看到。" : "留言已送达，等待 Noel 审核。");
+      const msg = privateOnly ? "私密留言已送达，只有 Noel 能看到。" : "留言已送达，等待 Noel 审核。";
+      setReceipt(msg);
     } catch (cause) {
       if (article && cause instanceof ApiError && cause.status === 404) {
         onState("rejected");
@@ -97,19 +101,21 @@ function MessageWriter({ code, state, onState }: WriterProps) {
             disabled={sending} onClick={toggle}>{expanded ? "收起" : "写留言"}</button>
         </header>
       ) : <h1 className="site-title">留言板</h1>}
-      <form id={id} hidden={!expanded} autoComplete="off" onSubmit={submit} aria-busy={sending}
+      <form id={id} hidden={!expanded} autoComplete="off" noValidate onSubmit={submit} aria-busy={sending}
         onChange={() => { setError(""); setReceipt(""); }}>
         <fieldset disabled={sending}>
           <div className="reader-message-caption">
             <label htmlFor={`${id}-body`}>留言内容</label>
             <span id={`${id}-length`} className={length > 1000 ? "reader-message-error" : ""}>{length} / 1000</span>
           </div>
-          <textarea id={`${id}-body`} ref={writing} readOnly={rejected} required={!rejected} rows={4} aria-describedby={`${id}-length`}
+          <textarea id={`${id}-body`} ref={writing} readOnly={rejected} required={!rejected} rows={4}
+            aria-invalid={length > 1000} aria-describedby={`${id}-length`}
             placeholder={article ? "读到这里，想说点什么？" : "近来好吗？"}
             value={body} onChange={(event) => setBody(event.target.value)} />
           <div className="reader-message-contact">
             <label>昵称<span>（选填）</span>
-              <input type="text" readOnly={rejected} placeholder="留空为匿名" value={nickname} onChange={(event) => setNickname(event.target.value)} />
+              <input ref={nicknameRef} type="text" readOnly={rejected} aria-invalid={nickLength > 32}
+                placeholder="留空为匿名" value={nickname} onChange={(event) => setNickname(event.target.value)} />
             </label>
             <label>邮箱<span>（选填）</span>
               <input type="email" readOnly={rejected} maxLength={254} aria-describedby={rejected ? undefined : `${id}-email`}
@@ -126,7 +132,7 @@ function MessageWriter({ code, state, onState }: WriterProps) {
               </label>
               <button type="submit" className="workspace-primary">{sending ? "发送中…" : "发送留言"}</button>
             </div>
-            <p id={`${id}-privacy`} role="status">
+            <p id={`${id}-privacy`} role="status" className={receipt ? "reader-message-receipt-ok" : undefined}>
               {receipt || (privateOnly ? "私密留言不会公开。" : "留言通过审核后才会公开。")}
               {!receipt && privateOnly && !email.trim() && "想收到回信，请留下邮箱。"}
             </p>
@@ -191,9 +197,7 @@ function Conversation({ code }: { code?: string }) {
     if (rejected) return;
     function invalidate() { generation.current++; }
     function visibility() {
-      // Recheck publication and moderation before showing any old page again.
-      setThread(null);
-      setStatus("loading");
+      // Stale-while-revalidate: keep loaded messages visible while rechecking publication/moderation.
       if (document.hidden) invalidate();
       else void load();
     }
@@ -234,13 +238,13 @@ function Conversation({ code }: { code?: string }) {
       {status === "failed" ? (
         <div className="reader-messages-status">
           <p role="alert">留言加载失败，请检查网络后重试。</p>
-          <button type="button" className="site-control" onClick={loadPage}>重试</button>
+          <button type="button" className="site-btn-secondary mt-2" onClick={loadPage}>重试</button>
         </div>
       ) : thread?.nextBefore ? (
         <button type="button" className="site-control" disabled={loading} onClick={loadPage}>
           {loading ? "正在加载…" : "加载更多"}
         </button>
-      ) : loading && <p role="status" className="reader-messages-status">正在加载留言…</p>}
+      ) : loading && !thread && <p role="status" className="reader-messages-status">正在加载留言…</p>}
     </section>
   );
 }

@@ -124,6 +124,7 @@
   display: block;
   width: 100%;
   height: auto;
+  border-radius: var(--radius-sm);
 }
 .note-text figcaption {
   margin-top: 0.65em;
@@ -178,6 +179,85 @@
   border-radius: 0.2em;
   padding: 0.12em 0.28em;
 }
+.note-code-wrap {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-low);
+  overflow: hidden;
+}
+.note-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.75rem 0.35rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-high);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+.note-code-lang {
+  text-transform: lowercase;
+}
+.note-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 30px;
+  padding-inline: 0.5rem;
+  border-radius: 6px;
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color var(--motion-effects), color var(--motion-effects);
+}
+.note-code-copy:hover {
+  background: var(--surface-low);
+  color: var(--primary);
+}
+.note-code-wrap pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.note-reading-time {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+.note-archive-year {
+  margin-top: 1.25rem;
+  margin-bottom: 0.25rem;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.note-archive-year:first-of-type {
+  margin-top: 0;
+}
+.note-archive-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+.note-rss-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 36px;
+  padding-inline: 0.5rem;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  transition: color var(--motion-effects);
+}
+.note-rss-link:hover {
+  color: var(--primary);
+}
 .note-text pre {
   padding: 1em 1.15em;
   font-size: 0.875em;
@@ -185,7 +265,7 @@
   color: var(--ink);
   background: var(--surface-low);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   tab-size: 2;
   overflow-wrap: normal;
 }
@@ -239,20 +319,67 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.125rem 2rem;
+  gap: 0.125rem 0.75rem;
   padding-block: 0.75rem;
   line-height: 1.65;
   font-size: 1.0625rem;
   font-weight: 550;
+  transition: color var(--motion-effects), transform 180ms var(--ease-standard);
+}
+.note-archive-label { min-width: 0; }
+.note-archive-leader {
+  flex: 1;
+  min-width: 1.5rem;
+  border-bottom: 1px dotted var(--border-subtle);
+  transform: translateY(-0.32em);
 }
 .note-archive-entry time { flex: none; font-weight: 400; }
 .note-archive-entry .note-byline { font-weight: 400; }
 @media (hover: hover) {
-  .note-archive-entry:hover, .note-article h1 a:hover { color: var(--primary); }
+  .note-archive-entry:hover {
+    color: var(--primary);
+    transform: translateX(4px);
+  }
+  .note-article h1 a:hover { color: var(--primary); }
   .note-link:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 }
 @media (max-width: 36rem) {
   .note-reading { padding-inline: 0.25rem; }
   .note-archive-entry { flex-direction: column; }
+  .note-archive-leader { display: none; }
   .note-archive-meta { justify-content: flex-start; }
+  .note-text figure { width: 100% !important; }
+}
+
+@media print {
+  html, body, .journal {
+    background: #ffffff !important;
+    color: #111111 !important;
+    color-scheme: light !important;
+    padding-bottom: 0 !important;
+  }
+  .journal-header,
+  .reading-progress,
+  .record,
+  .after-article,
+  .reader-comments,
+  .note-archive,
+  .note-code-copy,
+  .skip-link,
+  .global-toast {
+    display: none !important;
+  }
+  .journal-reading,
+  .journal-reading > .record-layout {
+    display: block !important;
+  }
+  .note-article {
+    max-width: none !important;
+  }
+  .note-text pre,
+  .note-text blockquote,
+  .note-text figure,
+  .note-text tr {
+    break-inside: avoid;
+  }
 }

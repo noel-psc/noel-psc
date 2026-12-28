@@ -1,28 +1,40 @@
 import { useState } from "react";
 import { Check, Copy, KeyRound, Link2 } from "lucide-react";
 import { Modal } from "../components/Modal";
+import { useToast } from "../components/ToastContext";
 import { ACCESS_LABELS, ApiError, projectApi, type AccessInfo, type AccessMode, type ToolId } from "../lib/api";
 import { ProjectPassword, ScopePicker, passwordIssue } from "./CreateAccess";
 import { useWorkspace } from "./WorkspaceSession";
 
 function CopyLink({ label, url }: { label: string; url: string }) {
+  const { notify } = useToast();
   const [action, setAction] = useState<"copy" | "done" | "manual">("copy");
   return (
-    <div className="access-copy">
-      <button className="access-button" type="button" onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          setAction("done");
-        } catch {
-          setAction("manual");
-        }
-      }}>
-        {action === "done" ? <Check size={16} /> : <Copy size={16} />}
-        {action === "done" ? "已复制" : "复制"}{label}
-      </button>
-      {action === "manual" && <label>请手动复制{label}
-        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
-      </label>}
+    <div className="access-copy space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          readOnly
+          aria-label={label}
+          value={url}
+          className="min-w-0 flex-1 font-mono text-xs"
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <button className="access-button" type="button" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            setAction("done");
+            notify(`已复制${label}`);
+            window.setTimeout(() => setAction((prev) => (prev === "done" ? "copy" : prev)), 2000);
+          } catch {
+            setAction("manual");
+            notify("复制失败，请手动选中复制", "error");
+          }
+        }}>
+          {action === "done" ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+          {action === "done" ? "已复制" : "复制"}{label}
+        </button>
+      </div>
+      {action === "manual" && <p className="access-hint">请选中上方链接手动复制。</p>}
     </div>
   );
 }
@@ -42,6 +54,7 @@ type Action = "scope" | "claim" | "issue" | "revoke" | "leave";
 
 export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, onLeave, refresh }: ShareProps) {
   const { status } = useWorkspace();
+  const { notify } = useToast();
   const api = projectApi(tool, code);
   const [step, setStep] = useState<{ action: Action; version: number }>();
   const [mode, setMode] = useState<AccessMode>(info.mode);
@@ -106,12 +119,20 @@ export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, on
         case "scope":
           await api.update(manageToken, { version: step.version, mode, ...(password ? { passphrase } : {}) });
           await refresh();
-          onClose();
+          if (mode === "private") {
+            notify("已改为仅自己可见");
+            onClose();
+          } else {
+            notify("访问范围已更新，可直接复制链接");
+            setStep(undefined);
+            setPassphrase("");
+          }
           break;
         case "issue": {
           const result = await api.issue(step.version);
           setIssued({ token: result.manageToken, version: result.access.version });
           await refresh();
+          notify(info.hasManagementLink ? "管理链接已重置" : "管理链接已生成");
           begin();
           break;
         }
@@ -119,10 +140,16 @@ export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, on
           await api.revoke(step.version);
           setIssued(undefined);
           await refresh();
+          notify("管理链接已撤销");
           begin();
           break;
-        case "claim": await onClaim(); break;
-        case "leave": await onLeave(); break;
+        case "claim":
+          await onClaim();
+          notify("已收纳到工作台");
+          break;
+        case "leave":
+          await onLeave();
+          break;
       }
     } catch (err) {
       if (err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) await refresh();
@@ -162,7 +189,7 @@ export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, on
     <Modal title={isPrivate ? "访问设置" : info.role === "member" ? "分享" : "分享与管理"} onClose={onClose}>
       <section className="access-section">
         <div className="access-row">
-          <h3><Link2 size={17} />{ACCESS_LABELS[info.mode]}</h3>
+          <h3><Link2 size={17} aria-hidden />{ACCESS_LABELS[info.mode]}</h3>
           {canChange && <button type="button" className="access-text" onClick={() => begin("scope")}>更改范围{info.mode === "password" && "或口令"}</button>}
         </div>
         <p className="access-hint">{isPrivate ? "仅解锁工作台后可访问。更改访问范围后才能分享。"
@@ -170,7 +197,7 @@ export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, on
         {!isPrivate && <CopyLink url={url} label="成员链接" />}
       </section>
       {!isPrivate && (manager || owner) && <section className="access-section">
-        <h3><KeyRound size={17} />管理权限</h3>
+        <h3><KeyRound size={17} aria-hidden />管理权限</h3>
         {linkToken ? <>
           <p className="access-hint">{owner ? "新链接仅在本次窗口中显示。" : "请单独备份管理链接。"}持有者可以管理此项目。</p>
           <CopyLink key={info.version} url={`${url}#manage=${encodeURIComponent(linkToken)}`} label="管理链接" />

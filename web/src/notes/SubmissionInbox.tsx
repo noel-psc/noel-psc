@@ -3,6 +3,7 @@ import { Mail } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { Modal } from "../components/Modal";
+import { useToast } from "../components/ToastContext";
 import {
   ApiError,
   submissionsApi,
@@ -11,6 +12,8 @@ import {
   type SubmissionStatus,
   type WorkspaceSubmission,
 } from "../lib/api";
+import { NoteArticle } from "./NoteArticle";
+import { parseSubmissionMarkdown } from "./submissionMarkdown";
 import "../messages/inbox.css";
 
 const FILTERS = [
@@ -36,6 +39,7 @@ type Dialog =
 
 function SubmissionCard({ item }: { item: WorkspaceSubmission }) {
   const { email, author, title, status, noteCode, noteState } = item;
+  const [preview, setPreview] = useState(false);
   return (
     <>
       <header className="inbox-meta">
@@ -45,8 +49,27 @@ function SubmissionCard({ item }: { item: WorkspaceSubmission }) {
         {status === "accepted" && noteState && (
           <span className="inbox-source">{NOTE_STATE_LABELS[noteState]}</span>
         )}
+        <button
+          type="button"
+          className="ml-auto text-xs font-medium text-[var(--primary)] hover:underline"
+          onClick={() => setPreview((prev) => !prev)}
+        >
+          {preview ? "看原文" : "排版预览"}
+        </button>
       </header>
-      <p className="inbox-body" dir="auto">{item.body}</p>
+      {preview ? (
+        <div className="my-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-low)] p-4">
+          <NoteArticle
+            title={title}
+            author={author || "匿名"}
+            body=""
+            document={parseSubmissionMarkdown(item.body)}
+            publishedAt={item.createdAt}
+          />
+        </div>
+      ) : (
+        <p className="inbox-body" dir="auto">{item.body}</p>
+      )}
       {status === "accepted" && noteCode && (
         <div className="inbox-hint flex flex-wrap gap-x-4 gap-y-1">
           <Link className="note-link text-sm" to={`/workspace/notes/${noteCode}`}>编辑小记</Link>
@@ -67,6 +90,7 @@ function SubmissionCard({ item }: { item: WorkspaceSubmission }) {
 
 export default function SubmissionInbox() {
   const navigate = useNavigate();
+  const { notify } = useToast();
   const { status, concealed, error, refresh } = useWorkspace();
   const visible = !!status?.unlocked && !concealed && !error;
   const [filter, setFilter] = useState<SubmissionStatus>("pending");
@@ -102,6 +126,10 @@ export default function SubmissionInbox() {
     let active = true;
     submissionsApi.inbox(filter, before).then((data) => {
       if (!active) return;
+      if (!data.items.length && before !== undefined) {
+        setCursors((current) => current.slice(0, -1));
+        return;
+      }
       setPage(data);
       setRead("ready");
     }, (cause) => {
@@ -150,6 +178,8 @@ export default function SubmissionInbox() {
       if (!mounted.current) return;
       setDialog(null);
       setFeedback({ text: "投稿已发布为小记。", link: `/notes/${note.code}` });
+      notify("投稿已发布为小记");
+      window.dispatchEvent(new Event("noel:workspace-counts"));
       reload();
     } catch (cause) {
       if (!mounted.current || checkAccess(cause)) return;
@@ -186,6 +216,8 @@ export default function SubmissionInbox() {
       await submissionsApi.archive(item.id, item.revision);
       if (!mounted.current) return;
       setFeedback({ text: "已移入归档。" });
+      notify("投稿已移入归档");
+      window.dispatchEvent(new Event("noel:workspace-counts"));
       reload();
     } catch (cause) {
       if (!mounted.current || checkAccess(cause)) return;
@@ -204,7 +236,10 @@ export default function SubmissionInbox() {
       await submissionsApi.remove(item.id, item.revision);
       if (!mounted.current) return;
       setDialog(null);
-      setFeedback({ text: item.status === "accepted" ? "投稿记录已删除，已生成的小记不受影响。" : "投稿已永久删除。" });
+      const msg = item.status === "accepted" ? "投稿记录已删除，已生成的小记不受影响。" : "投稿已永久删除。";
+      setFeedback({ text: msg });
+      notify(msg);
+      window.dispatchEvent(new Event("noel:workspace-counts"));
       reload();
     } catch (cause) {
       if (!mounted.current || checkAccess(cause)) return;

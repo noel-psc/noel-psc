@@ -3,6 +3,7 @@ import { LockKeyhole, Mail } from "lucide-react";
 import { useBlocker } from "react-router";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { Modal } from "../components/Modal";
+import { useToast } from "../components/ToastContext";
 import { ApiError, messagesApi, type InboxMessage, type MessageInbox as Page, type MessageStatus } from "../lib/api";
 import "./inbox.css";
 
@@ -116,9 +117,21 @@ function ReplyDialog({ initial, item, visible, loaded, busy, failure, reload, cl
         save(item, item.status === "hidden" ? "hidden" : "published", reply);
       }
     }}>
-      <label htmlFor="inbox-reply" className="font-medium">作者回复</label>
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor="inbox-reply" className="font-medium">作者回复</label>
+        <span className={`font-mono text-xs tabular-nums ${tooLong ? "workspace-error" : "text-[var(--ink-muted)]"}`}>
+          {Array.from(reply).length} / 1000
+        </span>
+      </div>
       <textarea ref={field} id="inbox-reply" className="inbox-field" aria-describedby="inbox-reply-hint"
         rows={5} autoComplete="off" value={text} aria-invalid={tooLong} readOnly={busy}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && item && !busy && !failure?.conflict && !tooLong && reply !== item.reply) {
+            event.preventDefault();
+            save(item, item.status === "hidden" ? "hidden" : "published", reply);
+          }
+        }}
         onChange={(event) => setText(event.target.value)} />
       <p className="inbox-hint" id="inbox-reply-hint">
         {!item ? "留言已不在本页。请先复制回复，关闭后再查找原留言。"
@@ -141,6 +154,7 @@ function ReplyDialog({ initial, item, visible, loaded, busy, failure, reload, cl
 }
 
 export default function MessageInbox() {
+  const { notify } = useToast();
   const { status, concealed, error, refresh } = useWorkspace();
   const visible = !!status?.unlocked && !concealed && !error;
   const [filter, setFilter] = useState<MessageStatus>("pending");
@@ -232,6 +246,8 @@ export default function MessageInbox() {
       if (!mounted.current) return;
       focusIndex.current = page.items.indexOf(item);
       close();
+      window.dispatchEvent(new Event("noel:workspace-counts"));
+      notify(action === "delete" ? "留言已删除" : action === "published" ? "留言已公开" : "已更新留言状态");
       // A reply edit returns no new revision. Re-read it before allowing another change.
       if (action === filter || page.items.length === 1) setRead("loading");
       if (action !== filter) {

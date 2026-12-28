@@ -2,17 +2,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { Archive, ArrowLeft, ChevronDown, Copy, Download, Ellipsis, Files, Pencil, Plus, Share2, Trash2, Upload, UserRound } from "lucide-react";
 import { ProjectActions } from "../../access/ProjectAccess";
-import type { GanttBoard, UpdateGanttBoardRequest } from "../../lib/api";
-import { Toast, type ToastMessage } from "../../components/Toast";
-import { BoardDetails, TaskDetails } from "./BoardDetails";
 import { Modal } from "../../components/Modal";
+import { useToast } from "../../components/ToastContext";
+import type { GanttBoard, UpdateGanttBoardRequest } from "../../lib/api";
+import { BoardDetails, TaskDetails } from "./BoardDetails";
 import { JsonImportModal, TaskEditorDrawer } from "./GanttDialogs";
 import { ConfirmAction, errorText } from "./GanttAccess";
 import { CreateGanttModal } from "./CreateGanttModal";
 import { GanttTimeline } from "./GanttTimeline";
 import {
   collectBoardOwners, computeTimelineRange, formatProgressBroadcast, getTodayDateKey,
-  matchesOwnerFilter, type GanttBoardData, type GanttTask, type GanttTaskStatus,
+  matchesOwnerFilter, STATUS_LABEL, STATUS_ORDER, type GanttBoardData, type GanttTask, type GanttTaskStatus,
 } from "./engine";
 
 type Source = {
@@ -48,6 +48,7 @@ export function downloadJson(text: string, title = "甘特图") {
 
 export function GanttWorkspace({ board, source, notice }: { board: GanttBoardData; source: Source; notice: string }) {
   const navigate = useNavigate();
+  const { notify } = useToast();
   const online = source.kind === "online" ? source : null;
   const { archived, revision } = source.kind === "online" ? source.snapshot : source;
   const { remove } = source;
@@ -58,22 +59,23 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
   const [panel, setPanel] = useState<"more" | BoardAction | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [filter, setFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"" | GanttTaskStatus>("");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [today, setToday] = useState(getTodayDateKey);
   const selected = board.tasks.find((item) => item.id === selectedId);
   const owners = collectBoardOwners(board.tasks);
   const owner = owners.includes(filter) ? filter : "";
-  const tasks = owner ? board.tasks.filter((item) => matchesOwnerFilter(item, owner)) : board.tasks;
+  const query = search.trim().toLowerCase();
+  const tasks = board.tasks.filter((item) => {
+    if (owner && !matchesOwnerFilter(item, owner)) return false;
+    if (statusFilter && item.status !== statusFilter) return false;
+    if (query && !item.task.toLowerCase().includes(query) && !item.id.toLowerCase().includes(query) && !(item.owner?.toLowerCase().includes(query))) return false;
+    return true;
+  });
   const timeline = computeTimelineRange(board.tasks, today);
   const done = tasks.filter((t) => t.status === "done").length;
   const editor = typeof panel === "object" ? panel : null;
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   useEffect(() => {
     const midnight = new Date();
@@ -93,7 +95,6 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
   }
 
   function edit(mode: BoardAction["panel"], task: GanttTask | null = null) {
-    // A later remote edit must not be silently included in an open confirmation.
     setPanel({ panel: mode, task, data: board, revision });
     setSelectedId("");
   }
@@ -111,23 +112,35 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
 
   function changeStatus(task: GanttTask, status: GanttTaskStatus) {
     const next = board.tasks.map((t) => t.id === task.id ? { ...t, status } : t);
-    void save({ ...board, tasks: next }).catch((error) => {
-      setToast({ id: Date.now(), kind: "error", text: errorText(error) });
-    });
+    void save({ ...board, tasks: next }).then(
+      () => notify(`已将 ${task.id} 设为「${STATUS_LABEL[status]}」`),
+      (error) => notify(errorText(error), "error"),
+    );
   }
 
   async function copy(format: "text" | "markdown") {
     close();
     try {
       await navigator.clipboard.writeText(formatProgressBroadcast(board, format));
-      setToast({ id: Date.now(), kind: "success", text: "已复制整板进度" });
+      notify("已复制整板进度");
     } catch {
-      setToast({ id: Date.now(), kind: "error", text: "复制失败，请允许浏览器访问剪贴板" });
+      notify("复制失败，请允许浏览器访问剪贴板", "error");
+    }
+  }
+
+  async function copyJson() {
+    close();
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(board, null, 2));
+      notify("已复制看板 JSON");
+    } catch {
+      notify("复制失败，请允许浏览器访问剪贴板", "error");
     }
   }
 
   return (
     <section className="gantt-workspace">
+      <title>{`${board.title} · 项目进度`}</title>
       <Link to={listPath} className="site-control mb-2 -ml-2 px-2 text-[var(--primary)]"><ArrowLeft size={16} aria-hidden />全部甘特图</Link>
       <header className="gantt-heading">
         <div className="min-w-0">
@@ -135,11 +148,11 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
           {board.note && <p className="gantt-note">{board.note}</p>}
         </div>
         <div className="gantt-actions">
-          {editable && <button className="gantt-btn primary" disabled={busy} onClick={() => edit("edit")}><Plus size={17} />新建任务</button>}
+          {editable && <button className="gantt-btn primary" disabled={busy} onClick={() => edit("edit")}><Plus size={17} aria-hidden />新建任务</button>}
           {online ? <ProjectActions /> : (
-            <button className="gantt-btn" onClick={() => edit("publish")} disabled={busy}><Share2 size={16} />创建线上看板</button>
+            <button className="gantt-btn" onClick={() => edit("publish")} disabled={busy}><Share2 size={16} aria-hidden />创建线上看板</button>
           )}
-          {manager && <button className="gantt-icon" aria-label="更多操作" disabled={busy} onClick={() => setPanel("more")}><Ellipsis size={20} /></button>}
+          {manager && <button className="gantt-icon" aria-label="更多操作" disabled={busy} onClick={() => setPanel("more")}><Ellipsis size={20} aria-hidden /></button>}
         </div>
       </header>
       {notice && <p role="alert" className="gantt-error">{notice}</p>}
@@ -150,33 +163,58 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
           {online?.live}
           {tasks.length > 0 && <span>{done}/{tasks.length} 已完成</span>}
         </div>
-        {owners.length > 0 && <label className="gantt-owner">
-          <UserRound size={15} aria-hidden />
-          <select aria-label="按负责人筛选" value={owner} onChange={(e) => setFilter(e.target.value)}>
-            <option value="">全部负责人</option>
-            {owners.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-          <ChevronDown size={15} aria-hidden />
-        </label>}
+        <div className="flex flex-wrap items-center gap-2">
+          {board.tasks.length > 3 && (
+            <>
+              <input
+                type="search"
+                aria-label="搜索任务"
+                placeholder="搜索任务…"
+                className="gantt-field w-40 min-h-10 py-1.5 text-sm"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <select
+                aria-label="按状态筛选"
+                className="gantt-field w-auto min-h-10 py-1.5 text-sm"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as "" | GanttTaskStatus)}
+              >
+                <option value="">全部状态</option>
+                {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              </select>
+            </>
+          )}
+          {owners.length > 0 && <label className="gantt-owner">
+            <UserRound size={15} aria-hidden />
+            <select aria-label="按负责人筛选" value={owner} onChange={(e) => setFilter(e.target.value)}>
+              <option value="">全部负责人</option>
+              {owners.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <ChevronDown size={15} aria-hidden />
+          </label>}
+        </div>
       </div>
       <GanttTimeline tasks={tasks} allTasks={board.tasks} timeline={timeline} disabled={busy}
         onSelectTask={(item) => setSelectedId(item.id)} onChangeStatus={editable ? changeStatus : undefined} />
 
       {selected && <TaskDetails key={selected.id} task={selected} board={board} onClose={close}
-        onSelect={(item) => setSelectedId(item.id)} onEdit={editable ? () => edit("edit", selected) : undefined} />}
+        onSelect={(item) => setSelectedId(item.id)} onEdit={editable ? () => edit("edit", selected) : undefined}
+        onChangeStatus={editable ? changeStatus : undefined} />}
       {editor?.panel === "info" && <BoardDetails board={editor.data} onClose={close} onSave={save} />}
       {editor?.panel === "edit" && <TaskEditorDrawer board={editor.data} editingTask={editor.task} onClose={close} onSave={save} />}
       {editor?.panel === "import" && <JsonImportModal board={editor.data} onClose={close} onImport={save} />}
       {panel === "more" && <Modal title="更多操作" onClose={close}>
         <div className="gantt-menu">
-          {editable && <button onClick={() => edit("info")}><Pencil />重命名与备注</button>}
-          <button onClick={() => edit("copy")}><Files />复制甘特图</button>
-          <button onClick={() => { downloadJson(JSON.stringify(board, null, 2), board.title); close(); }}><Download />导出 JSON</button>
-          {editable && <button onClick={() => edit("import")}><Upload />更新当前排期</button>}
-          <button onClick={() => copy("text")}><Copy />复制纯文本播报</button>
-          <button onClick={() => copy("markdown")}><Copy />复制 Markdown 播报</button>
-          {editable && <button onClick={() => edit("archive")}><Archive />归档看板</button>}
-          {remove && <button className="danger" onClick={() => edit("delete")}><Trash2 />删除甘特图</button>}
+          {editable && <button onClick={() => edit("info")}><Pencil aria-hidden />重命名与备注</button>}
+          <button onClick={() => edit("copy")}><Files aria-hidden />复制甘特图</button>
+          <button onClick={() => { downloadJson(JSON.stringify(board, null, 2), board.title); notify("已导出 JSON 文件"); close(); }}><Download aria-hidden />导出 JSON</button>
+          <button onClick={() => void copyJson()}><Copy aria-hidden />复制 JSON</button>
+          {editable && <button onClick={() => edit("import")}><Upload aria-hidden />更新当前排期</button>}
+          <button onClick={() => void copy("text")}><Copy aria-hidden />复制纯文本播报</button>
+          <button onClick={() => void copy("markdown")}><Copy aria-hidden />复制 Markdown 播报</button>
+          {editable && <button onClick={() => edit("archive")}><Archive aria-hidden />归档看板</button>}
+          {remove && <button className="danger" onClick={() => edit("delete")}><Trash2 aria-hidden />删除甘特图</button>}
         </div>
       </Modal>}
       {(editor?.panel === "copy" || editor?.panel === "publish") && (
@@ -184,6 +222,7 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
       )}
       {editor?.panel === "archive" && <ConfirmAction title="归档看板" onClose={close} onConfirm={async () => {
         await source.update({ revision: editor.revision, archived: true });
+        notify("看板已归档");
         close();
       }}>
         「{editor.data.title}」归档后不能继续编辑，可复制为新项目。
@@ -191,12 +230,12 @@ export function GanttWorkspace({ board, source, notice }: { board: GanttBoardDat
       </ConfirmAction>}
       {editor?.panel === "delete" && remove && <ConfirmAction title="删除甘特图" onClose={close} onConfirm={async () => {
         await remove(editor.revision);
+        notify("看板已删除");
         await navigate(listPath, { replace: true });
       }}>
         将永久删除「{editor.data.title}」和其中的 {editor.data.tasks.length} 项任务，无法恢复。
         {online ? "原分享链接和管理链接会立即失效。" : "仅删除本机这一份，不影响线上项目。"}
       </ConfirmAction>}
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </section>
   );
 }

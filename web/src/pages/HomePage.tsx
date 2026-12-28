@@ -1,15 +1,34 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Link2, Rss } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { ApiError, notesApi, type NoteFeed } from "../lib/api";
+import { ReadingProgress } from "../components/ReadingProgress";
+import { ArticleSkeleton } from "../components/Skeleton";
+import { useToast } from "../components/ToastContext";
 import { NoteArticle, NoteDate } from "../notes/NoteArticle";
 import { Vinyl } from "../notes/Vinyl";
 import type { ReaderMessages } from "../messages/ReaderMessages";
 
+type EarlierNote = NoteFeed["earlier"][number];
+
 const thread = import.meta.glob<typeof ReaderMessages>("../messages/ReaderMessages.tsx", { import: "ReaderMessages" });
 const Comments = lazy(async () => ({ default: await thread["../messages/ReaderMessages.tsx"]() }));
 
+const yearFormatter = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric" });
+
+function groupEarlierByYear(items: EarlierNote[]): Array<{ year: string; items: EarlierNote[] }> {
+  const groups: Array<{ year: string; items: EarlierNote[] }> = [];
+  for (const item of items) {
+    const year = yearFormatter.format(new Date(item.publishedAt));
+    const last = groups.at(-1);
+    if (last && last.year === year) last.items.push(item);
+    else groups.push({ year, items: [item] });
+  }
+  return groups;
+}
+
 function ReadingPage({ code }: { code?: string }) {
+  const { notify } = useToast();
   const [content, setContent] = useState<NoteFeed | "missing" | "failed" | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -42,23 +61,30 @@ function ReadingPage({ code }: { code?: string }) {
   }, [code, attempt]);
 
   const note = content && typeof content === "object" ? content.latest : undefined;
-  const pageTitle = code && note?.title ? note.title : "小记";
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `${pageTitle} · Noel`;
-    return () => { document.title = previous; };
-  }, [pageTitle]);
+  const pageTitle = code && note?.title ? `${note.title} · Noel` : "小记 · Noel";
+  const yearGroups = content && typeof content === "object" ? groupEarlierByYear(content.earlier) : [];
+
+  async function copyPermalink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      notify("已复制文章链接");
+    } catch {
+      notify("复制失败，请手动复制地址栏链接", "error");
+    }
+  }
 
   return (
     <div className="journal-reading">
+      <title>{pageTitle}</title>
+      {code && note && <ReadingProgress />}
       {code && (content === "missing" || content === "failed") &&
         <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>}
       {content === null ? (
-        <p role="status" className="text-[var(--ink-muted)]">正在读取小记…</p>
+        <ArticleSkeleton />
       ) : content === "failed" ? (
-        <section className="note-message">
+        <section className="note-message" role="alert">
           <h1 className="site-title">小记加载失败</h1>
-          <button className="note-link" onClick={() => { setContent(null); setAttempt(attempt + 1); }}>重新加载</button>
+          <button className="site-btn-secondary mt-4" onClick={() => { setContent(null); setAttempt(attempt + 1); }}>重新加载</button>
         </section>
       ) : content === "missing" ? (
         <section className="note-message">
@@ -84,13 +110,21 @@ function ReadingPage({ code }: { code?: string }) {
             <div className="after-article">
               <div className="after-article-links">
                 <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>
-                <Link to="/submit" className="note-link">向小记投稿</Link>
+                <div className="flex flex-wrap items-center gap-4">
+                  <button type="button" className="note-link" onClick={() => void copyPermalink()}>
+                    <Link2 size={16} aria-hidden />复制链接
+                  </button>
+                  <Link to="/submit" className="note-link">向小记投稿</Link>
+                </div>
               </div>
               <Suspense fallback={null}><Comments code={code} /></Suspense>
             </div>
           ) : content.earlier.length === 0 && (
             <div className="after-article">
-              <Link to="/submit" className="note-link">向小记投稿</Link>
+              <div className="after-article-links">
+                <Link to="/submit" className="note-link">向小记投稿</Link>
+                <a href="/rss.xml" className="note-rss-link"><Rss size={14} aria-hidden />RSS</a>
+              </div>
             </div>
           )}
           {content.earlier.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
@@ -98,19 +132,28 @@ function ReadingPage({ code }: { code?: string }) {
               <h2 id="earlier-notes">更早的小记</h2>
               <Link to="/submit" className="note-link text-sm">向小记投稿</Link>
             </div>
-            <ul>
-              {content.earlier.map((item) => (
-                <li key={item.code}>
-                  <Link className="note-archive-entry" to={`/notes/${item.code}`}>
-                    <span>{item.label}</span>
-                    <span className="note-archive-meta">
-                      {item.author && <span className="note-byline">投稿 · <bdi>{item.author}</bdi></span>}
-                      <NoteDate value={item.publishedAt} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {yearGroups.map((group) => (
+              <div key={group.year}>
+                {yearGroups.length > 1 && <h3 className="note-archive-year">{group.year}</h3>}
+                <ul>
+                  {group.items.map((item) => (
+                    <li key={item.code}>
+                      <Link className="note-archive-entry" to={`/notes/${item.code}`}>
+                        <span className="note-archive-label">{item.label}</span>
+                        <span className="note-archive-leader" aria-hidden="true" />
+                        <span className="note-archive-meta">
+                          {item.author && <span className="note-byline">投稿 · <bdi>{item.author}</bdi></span>}
+                          <NoteDate value={item.publishedAt} />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div className="note-archive-footer">
+              <a href="/rss.xml" className="note-rss-link"><Rss size={14} aria-hidden />RSS 订阅</a>
+            </div>
           </section>}
         </>
       )}

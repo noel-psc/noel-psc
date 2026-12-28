@@ -55,12 +55,18 @@
 .access-error button, .access-hint a { text-decoration: underline; }
 .access-picker, .access-password input, .access-copy input {
   font-size: 14px;
-  background: var(--surface);
+  background: var(--input-bg);
   border: 1px solid var(--border-subtle);
   color: var(--ink);
   padding: 9px 12px;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
+  transition: border-color var(--motion-effects), box-shadow var(--motion-effects);
+}
+.access-picker:focus-visible, .access-password input:focus-visible, .access-copy input:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 16%, transparent);
 }
 .access-picker { cursor: pointer; padding-inline: 12px 22px; }
 .access-password > div { position: relative; }

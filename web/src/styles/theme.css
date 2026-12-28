@@ -25,6 +25,9 @@
   --motion-effects: 150ms var(--ease-standard);
   --motion-fast: 200ms var(--ease-standard);
   --motion-expressive: 320ms var(--ease-standard);
+
+  --backdrop-scrim: rgb(15 14 12 / 0.42);
+  --shadow-dialog: 0 24px 72px -12px rgb(0 0 0 / 0.28);
 }
 
 /* Tier 2: Default palette (paper / 纸墨砖橙) — Light & Dark */
@@ -34,6 +37,7 @@
   --surface-low: #f9f9f5;
   --surface-high: #e3e1da;
   --surface-hover: #dad7ce;
+  --input-bg: #ffffff;
   --border-subtle: #cbc9c1;
   --ink: #222222;
   --ink-muted: #5c5953;
@@ -67,6 +71,7 @@
   --surface-low: #2b2b2a;
   --surface-high: #353533;
   --surface-hover: #3f3e3b;
+  --input-bg: #1c1c1b;
   --border-subtle: #484743;
   --ink: #f5f1e9;
   --ink-muted: #bfbbb3;
@@ -100,6 +105,7 @@
   --surface-low: #ffffff;
   --surface-high: #e8effa;
   --surface-hover: #dde6f7;
+  --input-bg: #ffffff;
   --border-subtle: #dce4f2;
   --ink: #151b28;
   --ink-muted: #4e586c;
@@ -120,6 +126,7 @@
   --surface-low: #17191f;
   --surface-high: #222632;
   --surface-hover: #2c3141;
+  --input-bg: #111319;
   --border-subtle: #2b3040;
   --ink: #e3e5f0;
   --ink-muted: #a0a5b6;
@@ -141,6 +148,7 @@
   --surface-low: #f7faf7;
   --surface-high: #e1eae1;
   --surface-hover: #d6e2d6;
+  --input-bg: #ffffff;
   --border-subtle: #c5d3c5;
   --ink: #19241d;
   --ink-muted: #4c5d51;
@@ -161,6 +169,7 @@
   --surface-low: #202823;
   --surface-high: #29332d;
   --surface-hover: #323e36;
+  --input-bg: #141916;
   --border-subtle: #3d4b42;
   --ink: #e8f0ea;
   --ink-muted: #adbdb2;
@@ -182,6 +191,7 @@
   --surface-low: #faf8fc;
   --surface-high: #e7e0ee;
   --surface-hover: #ddd4e7;
+  --input-bg: #ffffff;
   --border-subtle: #cec4da;
   --ink: #221b2b;
   --ink-muted: #5b5068;
@@ -202,6 +212,7 @@
   --surface-low: #26212f;
   --surface-high: #30293b;
   --surface-hover: #3b3348;
+  --input-bg: #17141d;
   --border-subtle: #473e56;
   --ink: #f0eaf6;
   --ink-muted: #bfb4cc;
@@ -226,6 +237,7 @@
   --surface-low: oklch(98.5% 0.006 var(--custom-h));
   --surface-high: oklch(91.5% 0.018 var(--custom-h));
   --surface-hover: oklch(88% 0.022 var(--custom-h));
+  --input-bg: oklch(99.5% 0.002 var(--custom-h));
   --border-subtle: oklch(82% 0.022 var(--custom-h));
   --ink: oklch(21% 0.018 var(--custom-h));
   --ink-muted: oklch(44% 0.022 var(--custom-h));
@@ -246,6 +258,7 @@
   --surface-low: oklch(22.5% 0.014 var(--custom-h));
   --surface-high: oklch(27% 0.018 var(--custom-h));
   --surface-hover: oklch(31.5% 0.022 var(--custom-h));
+  --input-bg: oklch(15.5% 0.01 var(--custom-h));
   --border-subtle: oklch(37% 0.022 var(--custom-h));
   --ink: oklch(94% 0.012 var(--custom-h));
   --ink-muted: oklch(76% 0.018 var(--custom-h));
@@ -329,16 +342,18 @@
   animation: draw-reveal var(--motion-expressive) both;
 }
 
-/* Inclusive OS preference: higher contrast */
+/* Inclusive OS preference: higher contrast (match [data-palette] specificity too) */
 @media (prefers-contrast: more) {
   :root,
-  [data-theme="light"] {
+  [data-theme="light"],
+  [data-theme="light"][data-palette] {
     --border-subtle: #6e6b63;
     --ink: #111111;
     --ink-muted: #3d3b36;
   }
 
-  [data-theme="dark"] {
+  [data-theme="dark"],
+  [data-theme="dark"][data-palette] {
     --border-subtle: #9a968c;
     --ink: #ffffff;
     --ink-muted: #dedad2;
@@ -352,8 +367,16 @@
 /* Inclusive OS preference: Windows High Contrast / Forced Colors */
 @media (forced-colors: active) {
   .site-control,
+  .site-input,
+  .site-btn-secondary,
+  .site-btn-danger,
+  .site-segmented,
   .workspace-primary,
+  .workspace-menu,
+  .note-tool-popover,
   .theme-popover,
+  .cmd-dialog,
+  .global-toast,
   .site-modal {
     border: 1px solid CanvasText;
   }

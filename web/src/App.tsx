@@ -27,38 +27,31 @@ const SchedulePollPage = lazy(pages["./tools/schedule/SchedulePollPage.tsx"]);
 
 function NotFoundPage() {
   return (
-    <div
-      className="mx-auto max-w-md space-y-4 rounded-[24px] border p-8 text-center"
-      style={{
-        backgroundColor: "var(--surface-low)",
-        borderColor: "var(--border-subtle)",
-      }}
-    >
-      <p className="font-mono text-2xl font-bold" style={{ color: "var(--primary)" }}>
-        404
-      </p>
-      <h1 className="text-xl font-bold" style={{ color: "var(--ink)" }}>
-        页面不存在
-      </h1>
-      <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-        路径不存在。
-      </p>
-      <Link
-        to="/"
-        className="inline-flex items-center rounded-full px-4 py-2 text-xs font-semibold"
-        style={{ backgroundColor: "var(--primary)", color: "var(--primary-ink)" }}
-      >
-        返回首页
-      </Link>
-    </div>
+    <section className="journal-page py-8">
+      <title>页面不存在 · Noel</title>
+      <div className="space-y-4 border-y border-[var(--border-subtle)] py-12 text-center">
+        <p className="font-mono text-sm font-semibold tracking-widest text-[var(--primary)]">404</p>
+        <h1 className="site-title">页面不存在</h1>
+        <p className="text-sm text-[var(--ink-muted)]">这个地址可能已经移动，或链接输入有误。</p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <Link to="/" className="workspace-primary">返回首页</Link>
+          <Link to="/tools" className="site-btn-secondary">打开工具箱</Link>
+        </div>
+      </div>
+    </section>
   );
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<WorkspaceProvider><AppShell /></WorkspaceProvider>} errorElement={
-    <main className="mx-auto max-w-md space-y-5 px-4 pt-16">
+    <main className="mx-auto max-w-md space-y-5 px-6 pt-20 text-center">
+      <title>页面加载失败 · Noel</title>
       <h1 className="site-title">页面加载失败</h1>
-      <button className="workspace-primary" onClick={() => window.location.reload()}>重新加载</button>
+      <p className="text-sm text-[var(--ink-muted)]">发生了意外错误，请刷新重试或返回首页。</p>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <button className="workspace-primary" onClick={() => window.location.reload()}>重新加载</button>
+        <a href="/" className="site-btn-secondary">返回首页</a>
+      </div>
     </main>
   }>
     <Route index element={<HomePage />} />

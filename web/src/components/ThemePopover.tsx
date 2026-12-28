@@ -7,6 +7,7 @@ import {
   type PaletteState,
 } from "../lib/palette";
 import type { ThemeMode } from "../lib/storage";
+import { useToast } from "./ToastContext";
 import "./ThemePopover.css";
 
 interface ThemePopoverProps {
@@ -24,6 +25,7 @@ export function ThemePopover({
   setPalette,
   resetPalette,
 }: ThemePopoverProps) {
+  const { notify } = useToast();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -37,7 +39,7 @@ export function ThemePopover({
   const activeHue = palette.id === "custom" ? palette.hue : (currentPreset?.hue ?? 38);
   const activeHex = palette.id === "custom"
     ? palette.hex
-    : (currentPreset?.swatches[theme][1] ?? "#b4370a");
+    : (currentPreset?.swatches[theme][1] ?? PALETTE_PRESETS[0].swatches[theme][1]);
 
   useLayoutEffect(() => {
     if (!open || !triggerRef.current || !panelRef.current) return;
@@ -73,11 +75,19 @@ export function ThemePopover({
       setOpen(false);
       triggerRef.current?.focus();
     }
+    function onFocusOut(event: FocusEvent) {
+      const next = event.relatedTarget as Node | null;
+      if (!next) return;
+      if (panelRef.current?.contains(next) || triggerRef.current?.contains(next)) return;
+      setOpen(false);
+    }
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusout", onFocusOut);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusout", onFocusOut);
     };
   }, [open]);
 
@@ -186,7 +196,10 @@ export function ThemePopover({
               type="button"
               className="theme-reset"
               disabled={isDefault}
-              onClick={resetPalette}
+              onClick={() => {
+                resetPalette();
+                notify("已恢复默认配色");
+              }}
             >
               <RotateCcw size={15} aria-hidden />恢复默认
             </button>

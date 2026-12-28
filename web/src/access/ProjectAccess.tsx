@@ -37,11 +37,11 @@ export function ProjectActions() {
   const privateItem = info.mode === "private";
   return <>
     <button type="button" className="access-button" onClick={openShare}>
-      {privateItem ? <Settings2 size={16} /> : <Share2 size={16} />}
+      {privateItem ? <Settings2 size={16} aria-hidden /> : <Share2 size={16} aria-hidden />}
       {privateItem ? "访问设置" : managing ? "分享与管理" : "分享"}
     </button>
     {!managing && info.mode === "password" && <button type="button" className="access-button" onClick={() => void leave()}>
-      <LogOut size={16} />退出项目
+      <LogOut size={16} aria-hidden />退出项目
     </button>}
   </>;
 }
@@ -74,9 +74,9 @@ function PasswordGate({ unlock }: { unlock: (passphrase: string) => Promise<void
           setPending(false);
         }
       }}>
-        <fieldset disabled={pending}>
+        <fieldset disabled={pending} aria-invalid={Boolean(error)}>
           <ProjectPassword value={passphrase} onChange={(v) => { setPassphrase(v); setError(""); }} />
-          {error && <p className="access-error" role="alert">{error}</p>}
+          {error && <p id="access-gate-error" className="access-error" role="alert">{error}</p>}
           <button className="access-button primary" disabled={pending || !passphrase}>{pending ? "正在验证…" : "进入项目"}</button>
         </fieldset>
       </form>
@@ -84,9 +84,26 @@ function PasswordGate({ unlock }: { unlock: (passphrase: string) => Promise<void
   );
 }
 
+const TOOL_HOME: Record<ToolId, { path: string; label: string }> = {
+  draw: { path: "/tools/draw", label: "返回团队抽签" },
+  schedule: { path: "/tools/schedule", label: "发起新的约时间" },
+  gantt: { path: "/tools/gantt", label: "全部甘特图" },
+};
+
 export function ProjectGate({ tool, children }: { tool: ToolId; children: ReactNode }) {
   const { code = "" } = useParams();
-  if (!/^[a-z0-9]{10}$/.test(code)) return <h1 className="access-gate">项目链接无效</h1>;
+  if (!/^[a-z0-9]{10}$/.test(code)) {
+    return (
+      <section className="access-gate">
+        <h1>项目链接无效</h1>
+        <p>请检查链接是否完整。</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Link className="access-button primary" to={TOOL_HOME[tool].path}>{TOOL_HOME[tool].label}</Link>
+          <Link className="access-button" to="/tools">返回工具箱</Link>
+        </div>
+      </section>
+    );
+  }
   return <ProjectSession key={`${tool}:${code}`} tool={tool} code={code}>{children}</ProjectSession>;
 }
 
@@ -216,7 +233,10 @@ function ProjectSession({ tool, code, children }: { tool: ToolId; code: string; 
   }
   if (state === "missing") return <section className="access-gate">
     <h1>项目不存在或已过期</h1>
-    {tool === "gantt" && <Link className="access-button" to="/tools/gantt">全部甘特图</Link>}
+    <div className="flex flex-wrap justify-center gap-2">
+      <Link className="access-button primary" to={TOOL_HOME[tool].path}>{TOOL_HOME[tool].label}</Link>
+      <Link className="access-button" to="/tools">返回工具箱</Link>
+    </div>
   </section>;
   if (state === "private") return <section className="access-gate">
     <LockKeyhole size={28} aria-hidden />

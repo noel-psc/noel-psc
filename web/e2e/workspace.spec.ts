@@ -136,6 +136,9 @@ test("existing manager explicitly claims a guest poll, stale links lose authorit
     await page.getByLabel("访问范围").selectOption("password");
     await page.getByLabel("项目口令").fill("虚构的读书会入场口令");
     await page.getByRole("button", { name: "保存访问设置" }).click();
+    await expect(page.getByRole("dialog", { name: "分享与管理" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "复制成员链接" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(member.getByLabel("项目口令")).toBeVisible();
     await expect(member.getByText(title)).toHaveCount(0);
     await member.getByLabel("项目口令").fill("虚构的读书会入场口令");

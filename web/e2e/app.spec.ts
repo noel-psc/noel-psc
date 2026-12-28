@@ -104,6 +104,36 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
   });
 
+  test("command palette navigates, switches palette with toast feedback, and respects layout bounds", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+
+    // Open with Ctrl+K and switch palette to cobalt via keyboard Enter.
+    await page.keyboard.press("Control+k");
+    const cmdDialog = page.getByRole("dialog", { name: "快捷命令" });
+    await expect(cmdDialog).toBeVisible();
+    const input = cmdDialog.getByRole("combobox");
+    await input.fill("清泉钴蓝");
+    await input.press("Enter");
+    await expect(cmdDialog).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "cobalt");
+    await expect(page.getByRole("status").filter({ hasText: "清泉钴蓝" })).toBeVisible();
+
+    // Open via header button and jump to /tools Bento grid.
+    await page.getByRole("button", { name: "快捷命令", exact: true }).click();
+    await expect(cmdDialog).toBeVisible();
+    await input.fill("工具箱");
+    await input.press("Enter");
+    await expect(page).toHaveURL(/\/tools$/);
+    await expect(page.locator(".tools-index .tool-entry")).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+
+    // Check Works editorial catalogue.
+    await page.goto("/works");
+    await expect(page.locator(".works-list .work-row")).toHaveCount(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+  });
+
   test("team draw live multiplayer sync between creator and teammate without refresh", async ({
     page,
     browser,
@@ -275,6 +305,7 @@ test.describe("noel-psc end-to-end", () => {
     expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Escape");
     await page.getByLabel("修改 T2 状态").selectOption("in_progress");
+    await expect(page.getByRole("status").filter({ hasText: "已将 T2 设为「进行中」" })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("heading", { name: "端到端验收排期" })).toBeVisible();
     await expect(page.getByLabel("修改 T2 状态")).toHaveValue("in_progress");
@@ -328,6 +359,9 @@ test.describe("noel-psc end-to-end", () => {
       await page.getByRole("button", { name: "更改范围或口令" }).click();
       await page.getByLabel("项目口令", { exact: true }).fill(replacement);
       await page.getByRole("button", { name: "确认更换" }).click();
+      await expect(page.getByRole("dialog", { name: "分享与管理" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "复制成员链接" })).toBeVisible();
+      await page.keyboard.press("Escape");
       await expect(member.getByRole("heading", { name: "输入项目口令" })).toBeVisible();
       await expect(member.getByText("校对日程表")).toHaveCount(0);
       await enter(passphrase);
@@ -394,5 +428,40 @@ test.describe("noel-psc end-to-end", () => {
       const scroller = table.parentElement!;
       return scroller.scrollWidth > scroller.clientWidth && getComputedStyle(scroller).overflowX === "auto";
     })).toBe(true);
+  });
+
+  test("editorial feeds, 1024px header clearance, and submit draft persistence", async ({ page, request }) => {
+    const rss = await request.get("/rss.xml");
+    expect(rss.status()).toBe(200);
+    expect(rss.headers()["content-type"]).toContain("application/rss+xml");
+    expect(await rss.text()).toContain("<rss version=\"2.0\">");
+
+    const robots = await request.get("/robots.txt");
+    expect(robots.status()).toBe(200);
+    expect(await robots.text()).toContain("Disallow: /workspace");
+
+    const sitemap = await request.get("/sitemap.xml");
+    expect(sitemap.status()).toBe(200);
+    expect(await sitemap.text()).toContain("<urlset");
+
+    // Verify nav links and utility controls never overlap at 1024px.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto("/");
+    const overlap = await page.evaluate(() => {
+      const nav = document.querySelector("header nav")!.getBoundingClientRect();
+      const utils = document.querySelector(".journal-utils")!.getBoundingClientRect();
+      return nav.right > utils.left + 1;
+    });
+    expect(overlap).toBe(false);
+
+    // Verify /submit persists draft across reload and clears cleanly.
+    await page.goto("/submit");
+    await page.getByLabel("正文").fill("这是一段等待自动暂存的投稿草稿。");
+    await page.waitForTimeout(600);
+    await page.reload();
+    await expect(page.getByLabel("正文")).toHaveValue("这是一段等待自动暂存的投稿草稿。");
+    await expect(page.getByText("已恢复本地暂存的草稿")).toBeVisible();
+    await page.getByRole("button", { name: "清空" }).click();
+    await expect(page.getByLabel("正文")).toHaveValue("");
   });
 });

@@ -174,6 +174,7 @@ export function GanttLibrary() {
   const owner = Boolean(status?.unlocked && !error);
   return (
     <section className="gantt-workspace board-library">
+      <title>项目进度 · Noel</title>
       <header className="gantt-heading">
         <h1>项目进度</h1>
         <div className="gantt-actions">

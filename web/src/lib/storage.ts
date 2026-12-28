@@ -3,7 +3,44 @@ import { DEFAULT_PALETTE, parseStoredPalette, type PaletteState } from "./palett
 
 const THEME_KEY = "noel_psc:theme";
 const PALETTE_KEY = "noel_psc:palette";
+const SUBMIT_DRAFT_KEY = "noel_psc:submit_draft";
 const SCHEDULE_PARTICIPANT_PREFIX = "noel_psc:schedule:participant:";
+
+export interface SubmitDraft {
+  title: string;
+  body: string;
+  author: string;
+  email: string;
+}
+
+export function readSubmitDraft(): SubmitDraft | null {
+  try {
+    const raw = localStorage.getItem(SUBMIT_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SubmitDraft>;
+    if (typeof parsed !== "object" || !parsed) return null;
+    return {
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      body: typeof parsed.body === "string" ? parsed.body : "",
+      author: typeof parsed.author === "string" ? parsed.author : "",
+      email: typeof parsed.email === "string" ? parsed.email : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSubmitDraft(draft: SubmitDraft | null): void {
+  try {
+    if (!draft || (!draft.title && !draft.body && !draft.author && !draft.email)) {
+      localStorage.removeItem(SUBMIT_DRAFT_KEY);
+      return;
+    }
+    localStorage.setItem(SUBMIT_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota failures.
+  }
+}
 
 export type ThemeMode = "light" | "dark";
 

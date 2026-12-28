@@ -4,6 +4,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { Modal } from "../components/Modal";
+import { useToast } from "../components/ToastContext";
 import { notesApi, type NoteDocument, type NoteDraft } from "../lib/api";
 import { NoteArticle } from "./NoteArticle";
 import { NoteData, NOTE_STATES } from "./NoteData";
@@ -29,6 +30,7 @@ interface EditorProps {
 }
 
 function Editor({ initial, checkAccess }: EditorProps) {
+  const { notify } = useToast();
   const [title, setTitle] = useState(initial?.title ?? "");
   const [author, setAuthor] = useState(initial?.author ?? "");
   const showAuthor = Boolean(initial?.author || author);
@@ -70,6 +72,17 @@ function Editor({ initial, checkAccess }: EditorProps) {
   });
   const dialog = confirmation && CONFIRMATIONS[confirmation];
   const pending = busy || !!files.progress;
+  const charCount = doc.textContent.replace(/\s+/g, "").length;
+  const readMinutes = charCount >= 180 ? Math.max(1, Math.round(charCount / 350)) : 0;
+
+  async function onConfirm() {
+    const kind = confirmation;
+    await confirm();
+    if (kind === "publish") notify("小记已发布");
+    else if (kind === "update") notify("公开稿已更新");
+    else if (kind === "withdraw") notify("小记已撤回");
+    else if (kind === "remove") notify("草稿已删除");
+  }
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -84,6 +97,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
 
   return (
     <div className="note-reading note-writing" onKeyDown={onKeyDown}>
+      <title>{title.trim() ? `${title.trim()} · 编辑小记` : "编辑小记 · Noel"}</title>
       <div className="note-heading">
         <Link className="note-link text-sm" to="/workspace"><ArrowLeft size={16} aria-hidden />返回小记</Link>
         <div className="note-state" role="status">
@@ -92,6 +106,11 @@ function Editor({ initial, checkAccess }: EditorProps) {
             {files.progress || (busy && !dialog ? "保存中…" : dirty ? "未保存" : draft && state !== "published" ? "已保存" : "")}
           </>}
         </div>
+        {!conflict && charCount > 0 && (
+          <span className="font-mono text-xs text-[var(--ink-muted)] tabular-nums">
+            {charCount} 字{readMinutes > 0 ? ` · 约 ${readMinutes} 分钟` : ""}
+          </span>
+        )}
         <div className="note-actions">
           <button type="button" className="site-control px-3" disabled={pending || (empty && !preview)}
             onClick={() => setPreviewDate(preview ? null : new Date().toISOString())}>
@@ -101,7 +120,11 @@ function Editor({ initial, checkAccess }: EditorProps) {
             {conflict ? "另存为新草稿" : "保存草稿"}
           </button>
           {!conflict && state !== "published" && (
-            <button type="button" className="workspace-primary" disabled={pending || !draft || dirty || !hasBody}
+            <button
+              type="button"
+              className="workspace-primary"
+              title={dirty ? "等待自动保存完成后可发布" : undefined}
+              disabled={pending || !draft || dirty || !hasBody}
               onClick={() => showDialog(state === "revised" ? "update" : "publish")}
             >{state === "revised" ? "更新公开稿" : "发布"}</button>
           )}
@@ -160,8 +183,13 @@ function Editor({ initial, checkAccess }: EditorProps) {
           <p>{dialog.detail}</p>
           {error && <p role="alert" className="workspace-error mt-2">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
-            <button type="button" className="site-control px-4" disabled={busy} onClick={() => showDialog(null)}>取消</button>
-            <button type="button" className="workspace-primary" disabled={busy} onClick={confirm}>{dialog.action}</button>
+            <button type="button" className="site-btn-secondary" disabled={busy} onClick={() => showDialog(null)}>取消</button>
+            <button
+              type="button"
+              className={confirmation === "remove" || confirmation === "withdraw" ? "site-btn-danger" : "workspace-primary"}
+              disabled={busy}
+              onClick={() => void onConfirm()}
+            >{dialog.action}</button>
           </div>
         </Modal>
       )}

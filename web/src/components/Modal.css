@@ -12,14 +12,29 @@ body:has(.site-modal[open]) { overflow: hidden; }
   max-width: none;
   max-height: calc(100dvh - 32px);
   border: 1px solid var(--border-subtle);
-  border-radius: 22px;
+  border-radius: var(--radius-lg);
   padding: 20px 24px 24px;
   overscroll-behavior: contain;
-  box-shadow: 0 18px 64px rgb(0 0 0 / .16);
+  box-shadow: var(--shadow-dialog);
 }
 [data-theme="dark"] .site-modal { color-scheme: dark; }
 .site-modal.wide { width: min(640px, 100vw - 24px); }
-.site-modal::backdrop { background: rgb(10 16 29 / .42); }
+.site-modal[open] {
+  animation: modal-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.site-modal::backdrop {
+  background: var(--backdrop-scrim);
+  backdrop-filter: blur(3px);
+  animation: modal-fade 160ms ease both;
+}
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.975); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes modal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .site-modal > header {
   display: flex;
   justify-content: space-between;

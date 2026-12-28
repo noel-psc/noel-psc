@@ -107,6 +107,7 @@ export const workspaceApi = {
   }),
   lock: () => requestJSON<void>(workspacePath, { method: "DELETE" }),
   items: () => requestJSON<WorkspaceItem[]>("/api/v1/workspace/items"),
+  counts: () => requestJSON<{ pendingMessages: number; pendingSubmissions: number }>("/api/v1/workspace/counts"),
 };
 
 export type NoteState = components["schemas"]["NoteState"];

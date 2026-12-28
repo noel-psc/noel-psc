@@ -1,32 +1,41 @@
 import { Suspense, useLayoutEffect, useState } from "react";
 import { Outlet, useLocation, useNavigationType } from "react-router";
-import { LockKeyhole } from "lucide-react";
-import { Modal } from "./Modal";
+import { LockKeyhole, Search } from "lucide-react";
+import { CommandPalette } from "./CommandPalette";
 import { JournalHeader } from "./JournalHeader";
+import { Modal } from "./Modal";
 import { ThemePopover } from "./ThemePopover";
+import { ToastProvider } from "./ToastContext";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { ApiError } from "../lib/api";
 import { useTheme } from "../lib/theme";
-import "../styles/site.css";
+import "../styles/pages.css";
 
-export function AppShell() {
+const isApplePlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+const shortcutHint = isApplePlatform ? "⌘K" : "Ctrl K";
+
+function ShellContent() {
   const { theme, setTheme, palette, setPalette, resetPalette } = useTheme();
   const { pathname, state, key } = useLocation();
   const pageKey = pathname.startsWith("/workspace/notes/") ? state?.draftKey ?? key : pathname;
   const navigation = useNavigationType();
   useLayoutEffect(() => {
-    if (navigation === "PUSH") window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+    if (navigation === "PUSH") {
+      window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+    }
   }, [navigation, pathname]);
   const { status, lock } = useWorkspace();
   const [dirty, setDirty] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
   const [locking, setLocking] = useState(false);
   const [lockError, setLockError] = useState("");
+  const [cmdOpen, setCmdOpen] = useState(false);
   const section = pathname.split("/")[1].toLowerCase();
   const reading = !section || section === "notes" || section === "submit";
   const active = reading ? "/" : `/${section}`;
   const standaloneJournal = reading || section === "guestbook" || section === "works";
-  const wideTool = section === "tools" && !["/tools", "/tools/schedule", "/tools/gantt"].includes(pathname);
+  const wideTool = section === "tools" && !["/tools", "/tools/gantt"].includes(pathname);
 
   async function lockWorkspace() {
     setConfirmLock(false);
@@ -43,24 +52,42 @@ export function AppShell() {
     }
   }
 
+  const requestLock = () => {
+    if (dirty) setConfirmLock(true);
+    else void lockWorkspace();
+  };
+
   if (lockError && status?.unlocked === false) setLockError("");
   if (confirmLock && !dirty) setConfirmLock(false);
   const content = (
     <Suspense key={pageKey} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
-      <Outlet context={{ setDirty, lockPending: confirmLock || locking }} />
+      <div className="route-stage">
+        <Outlet context={{ setDirty, lockPending: confirmLock || locking }} />
+      </div>
     </Suspense>
   );
 
   return (
     <div className="journal">
+      <a href="#main-content" className="skip-link">跳至正文</a>
       <JournalHeader active={active}>
+        <button
+          type="button"
+          className="cmd-trigger"
+          aria-label="快捷命令"
+          title={`快捷命令 (${shortcutHint})`}
+          onClick={() => setCmdOpen(true)}
+        >
+          <Search size={17} aria-hidden />
+          <span className="cmd-trigger-kbd" aria-hidden>{shortcutHint}</span>
+        </button>
         {(status?.unlocked || locking || lockError) && (
           <button
             type="button"
             className="site-control"
             aria-label="锁定工作台"
             title="锁定工作台"
-            onClick={() => dirty ? setConfirmLock(true) : void lockWorkspace()}
+            onClick={requestLock}
             disabled={locking}
           >
             <LockKeyhole size={18} aria-hidden />
@@ -79,21 +106,40 @@ export function AppShell() {
           <p role="alert" className="mb-4 rounded-xl bg-[var(--danger-soft)] px-4 py-2 text-sm">{lockError}</p>
         </div>
       )}
-      <main className="journal-main">
+      <main id="main-content" tabIndex={-1} className="journal-main outline-none">
         {standaloneJournal ? content : (
           <div className={wideTool ? "journal-wide" : "journal-content"}>{content}</div>
         )}
       </main>
 
+      <CommandPalette
+        open={cmdOpen}
+        onOpenChange={setCmdOpen}
+        theme={theme}
+        setTheme={setTheme}
+        palette={palette}
+        setPalette={setPalette}
+        resetPalette={resetPalette}
+        onRequestLock={status?.unlocked ? requestLock : undefined}
+      />
+
       {confirmLock && dirty && status?.unlocked && (
         <Modal title="还有未保存的文字" onClose={() => setConfirmLock(false)}>
           <p>锁定工作台后，这些修改会丢失。你可以先返回编辑页保存草稿。</p>
           <div className="mt-5 flex flex-wrap justify-end gap-3">
-            <button className="site-control px-3" onClick={() => setConfirmLock(false)}>继续编辑</button>
+            <button className="site-btn-secondary" onClick={() => setConfirmLock(false)}>继续编辑</button>
             <button className="workspace-primary" onClick={lockWorkspace}>放弃修改并锁定</button>
           </div>
         </Modal>
       )}
     </div>
+  );
+}
+
+export function AppShell() {
+  return (
+    <ToastProvider>
+      <ShellContent />
+    </ToastProvider>
   );
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight, LockKeyhole, NotebookPen, Plus } from "lucide-react";
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from "react-router";
 import { useWorkspace } from "../access/WorkspaceSession";
@@ -72,7 +72,7 @@ function UnlockForm() {
           required
           disabled={pending}
           aria-describedby="workspace-hint workspace-error"
-          className="min-h-12 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 text-base"
+          className="site-input min-h-12"
           value={passphrase}
           onChange={(event) => {
             setPassphrase(event.target.value);
@@ -194,20 +194,24 @@ function WorkspaceProjects() {
 function moveFocus(event: KeyboardEvent<HTMLButtonElement>, groupRole: "menu" | "tablist") {
   const vertical = groupRole === "menu";
   const button = event.currentTarget;
-  const group = button.parentElement!;
-  let next: Element | null;
+  const group = button.parentElement;
+  if (!group) return;
+  const selector = vertical ? '[role="menuitem"]' : '[role="tab"]';
+  const items = Array.from(group.querySelectorAll<HTMLButtonElement>(selector));
+  const idx = items.indexOf(button);
+  if (idx < 0 || items.length === 0) return;
+  let nextIdx = -1;
   switch (event.key) {
-    case "Home": next = group.firstElementChild; break;
-    case "End": next = group.lastElementChild; break;
-    case vertical ? "ArrowUp" : "ArrowLeft": next = button.previousElementSibling ?? group.lastElementChild; break;
-    case vertical ? "ArrowDown" : "ArrowRight": next = button.nextElementSibling ?? group.firstElementChild; break;
+    case "Home": nextIdx = 0; break;
+    case "End": nextIdx = items.length - 1; break;
+    case vertical ? "ArrowUp" : "ArrowLeft": nextIdx = (idx - 1 + items.length) % items.length; break;
+    case vertical ? "ArrowDown" : "ArrowRight": nextIdx = (idx + 1) % items.length; break;
     default: return;
   }
   event.preventDefault();
-  if (next instanceof HTMLButtonElement) {
-    next.focus();
-    if (!vertical) next.click();
-  }
+  const next = items[nextIdx];
+  next.focus();
+  if (!vertical) next.click();
 }
 
 function CreateMenu() {
@@ -225,7 +229,8 @@ function CreateMenu() {
     function outside(event: MouseEvent) {
       if (list.parentElement?.contains(event.target as Node)) return;
       setPanel(null);
-      if (document.activeElement === document.body) trigger.current?.focus();
+      const active = document.activeElement;
+      if (!active || active === document.body || active.id === "main-content") trigger.current?.focus();
     }
     document.addEventListener("click", outside, true);
     return () => document.removeEventListener("click", outside, true);
@@ -279,22 +284,80 @@ export function WorkspaceHome({ notes, messages, submissions }: { notes: ReactNo
   const { state } = useLocation();
   const [params, setParams] = useSearchParams();
   const active = TABS.find(({ id }) => id === params.get("tab"))?.id ?? "notes";
+  const [counts, setCounts] = useState<{ pendingMessages: number; pendingSubmissions: number } | null>(null);
+  const tablistRef = useRef<HTMLDivElement>(null);
+  const tabIndicatorRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (concealed || error) return;
+    let mounted = true;
+    const refreshCounts = () => {
+      workspaceApi.counts().then((data) => {
+        if (mounted) setCounts(data);
+      }).catch(() => {});
+    };
+    refreshCounts();
+    window.addEventListener("noel:workspace-counts", refreshCounts);
+    return () => {
+      mounted = false;
+      window.removeEventListener("noel:workspace-counts", refreshCounts);
+    };
+  }, [active, concealed, error]);
+
+  useLayoutEffect(() => {
+    const list = tablistRef.current;
+    const indicator = tabIndicatorRef.current;
+    if (!list || !indicator) return;
+    const place = () => {
+      const current = list.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!current) return;
+      indicator.style.width = `${current.offsetWidth}px`;
+      indicator.style.transform = `translateX(${current.offsetLeft}px)`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [active, counts]);
+
   const panels = { notes, projects: <WorkspaceProjects />, messages, submissions };
+  const badgeFor = (id: (typeof TABS)[number]["id"]) => {
+    if (!counts) return 0;
+    if (id === "messages") return counts.pendingMessages;
+    if (id === "submissions") return counts.pendingSubmissions;
+    return 0;
+  };
   return (
     <div className="space-y-5 sm:space-y-7 sm:pt-3">
+      <title>工作台 · Noel</title>
       <div className="flex items-center justify-between gap-2">
         <h1 className="site-title">工作台</h1>
         {!error && <CreateMenu />}
       </div>
-      <div className="workspace-tabs" role="tablist" aria-label="工作台">
-        {TABS.map(({ id, label }) => (
-          <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`}
-            aria-selected={active === id} tabIndex={active === id ? 0 : -1}
-            onKeyDown={(event) => moveFocus(event, "tablist")}
-            onClick={() => {
-              if (active !== id) setParams(id === "notes" ? {} : { tab: id }, { state });
-            }}>{label}</button>
-        ))}
+      <div ref={tablistRef} className="workspace-tabs" role="tablist" aria-label="工作台">
+        {TABS.map(({ id, label }) => {
+          const count = badgeFor(id);
+          return (
+            <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`}
+              aria-selected={active === id} tabIndex={active === id ? 0 : -1}
+              aria-label={label}
+              onKeyDown={(event) => moveFocus(event, "tablist")}
+              onClick={() => {
+                if (active !== id) setParams(id === "notes" ? {} : { tab: id }, { state });
+              }}>
+              <span>{label}</span>
+              {count > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--primary-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[var(--primary)] tabular-nums"
+                >
+                  {count > 99 ? "99+" : count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <span ref={tabIndicatorRef} className="workspace-tab-indicator" aria-hidden="true" />
       </div>
       {TABS.map(({ id }) => (
         <div key={id} role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={active !== id} tabIndex={0}>
@@ -321,7 +384,8 @@ export function WorkspacePage() {
   }
 
   return (
-    <div className="mx-auto mt-4 max-w-md space-y-6 rounded-[24px] bg-[var(--surface-low)] p-5 sm:mt-12 sm:p-8">
+    <div className="mx-auto mt-4 max-w-md space-y-6 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-low)] p-5 sm:mt-12 sm:p-8">
+      <title>工作台 · Noel</title>
       <h1 className="site-title flex items-center gap-3">
         <LockKeyhole className="size-6 text-[var(--primary)]" aria-hidden="true" />工作台
       </h1>

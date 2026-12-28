@@ -246,8 +246,8 @@
   }
 
   .gantt-editor-dates .gantt-field {
-    padding-inline: 6px;
-    font-size: 13px;
+    padding-inline: 8px;
+    font-size: max(16px, 1rem);
   }
 
   .gantt-editor-actions .gantt-btn {

@@ -33,6 +33,9 @@ export function Modal({ title, children, busy, wide, onClose }: ModalProps) {
         event.preventDefault();
         if (!busy) onClose();
       }}
+      onClick={(event) => {
+        if (!busy && event.target === dialog.current) onClose();
+      }}
     >
       <header>
         <h2 id={heading}>{title}</h2>
