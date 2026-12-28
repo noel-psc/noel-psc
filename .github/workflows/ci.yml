@@ -51,3 +51,26 @@ jobs:
       - name: Run Playwright E2E against compiled Go binary
         working-directory: web
         run: pnpm run test:e2e
+
+      - name: Build and smoke-test scratch Docker image
+        run: |
+          docker build -t noel-psc:ci .
+          trap 'docker rm -f noel-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name noel-ci \
+            --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --tmpfs /data:rw,mode=1777 -e RATE_LIMIT_RPM=0 \
+            -p 127.0.0.1:18088:8080 noel-psc:ci
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18088/healthz >/dev/null; then break; fi
+            sleep 0.5
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/healthz)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/rss.xml)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/robots.txt)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/sitemap.xml)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/theme-init.js)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/assets/missing.js)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/.gitkeep)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18088/api/v1/schedule/polls \
+            -H 'Content-Type: application/json' \
+            -d '{"title":"CI时区冒烟","dateMode":"weekdays","dates":["mon"],"startMinute":600,"endMinute":660,"slotMinutes":30,"timezone":"Asia/Shanghai"}')" = "201"
