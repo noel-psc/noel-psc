@@ -39,6 +39,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+workspacePath, h.ownerOnly(h.list))
 	mux.HandleFunc("GET "+workspacePath+"/{code}", h.ownerOnly(h.draft))
 	mux.HandleFunc("POST "+workspacePath, h.ownerOnly(h.write(create)))
+	mux.HandleFunc("POST "+workspacePath+"/preview", h.ownerOnly(h.preview))
+	mux.HandleFunc("PUT "+workspacePath+"/{code}/home", h.ownerOnly(h.setHome))
 	mux.HandleFunc("PUT "+workspacePath+"/{code}", h.ownerOnly(h.write(save)))
 	mux.HandleFunc("POST "+workspacePath+"/{code}/publish", h.ownerOnly(h.write(publish)))
 	mux.HandleFunc("POST "+workspacePath+"/{code}/withdraw", h.ownerOnly(h.write(withdraw)))

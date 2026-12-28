@@ -26,39 +26,44 @@ const (
 )
 
 type draftResponse struct {
+	Code         string          `json:"code"`
+	Title        string          `json:"title"`
+	Author       string          `json:"author"`
+	Body         string          `json:"body"`
+	Font         string          `json:"font"`
+	ExcerptAfter int             `json:"excerptAfter"`
+	Revision     int64           `json:"revision"`
+	State        string          `json:"state"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
+	PublishedAt  time.Time       `json:"publishedAt"`
+	Document     *jsontext.Value `json:"document"`
+}
+
+type excerptResponse struct {
 	Code        string          `json:"code"`
 	Title       string          `json:"title"`
 	Author      string          `json:"author"`
 	Body        string          `json:"body"`
 	Font        string          `json:"font"`
-	Revision    int64           `json:"revision"`
-	State       string          `json:"state"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
 	PublishedAt time.Time       `json:"publishedAt"`
 	Document    *jsontext.Value `json:"document"`
 }
 
 type publicResponse struct {
-	Code        string          `json:"code"`
-	Title       string          `json:"title"`
-	Author      string          `json:"author"`
-	Body        string          `json:"body"`
-	Font        string          `json:"font"`
-	PublishedAt time.Time       `json:"publishedAt"`
-	Document    *jsontext.Value `json:"document"`
-	Older       *publicNoteLink `json:"older"`
-	Newer       *publicNoteLink `json:"newer"`
+	excerptResponse
+	Older *publicNoteLink `json:"older"`
+	Newer *publicNoteLink `json:"newer"`
 }
 
 type feedResponse struct {
-	Latest    *publicResponse `json:"latest"`
-	Truncated bool            `json:"truncated"`
-	Earlier   []struct {
+	Featured  *excerptResponse `json:"featured"`
+	Truncated bool             `json:"truncated"`
+	Archive   []struct {
 		Code        string    `json:"code"`
 		Label       string    `json:"label"`
 		Author      string    `json:"author"`
 		PublishedAt time.Time `json:"publishedAt"`
-	} `json:"earlier"`
+	} `json:"archive"`
 }
 
 type noteListing struct {
@@ -66,6 +71,8 @@ type noteListing struct {
 	Label     string    `json:"label"`
 	Author    string    `json:"author"`
 	State     string    `json:"state"`
+	Revision  int64     `json:"revision"`
+	Home      bool      `json:"home"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
@@ -83,7 +90,7 @@ func noteRequest[T any](w *workspaceTest, method, path string, body any, headers
 func createDraft(w *workspaceTest, owner map[string]string, title, body string) draftResponse {
 	w.t.Helper()
 	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]string{"title": title, "body": body}, owner, 201)
-	if len(d.Code) != 12 || strings.Trim(d.Code, "abcdefghijklmnopqrstuvwxyz0123456789") != "" || d.Revision != 1 || d.UpdatedAt.IsZero() || d.State != "draft" || !d.PublishedAt.IsZero() || d.Title != title || d.Body != body || d.Font != "default" {
+	if len(d.Code) != 12 || strings.Trim(d.Code, "abcdefghijklmnopqrstuvwxyz0123456789") != "" || d.Revision != 1 || d.UpdatedAt.IsZero() || d.State != "draft" || !d.PublishedAt.IsZero() || d.Title != title || d.Body != body || d.Font != "default" || d.ExcerptAfter != 0 {
 		w.t.Fatal("invalid initial draft")
 	}
 	return d
@@ -92,7 +99,7 @@ func createDraft(w *workspaceTest, owner map[string]string, title, body string) 
 func expectEmptyFeed(w *workspaceTest, headers map[string]string) {
 	w.t.Helper()
 	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, headers, 200)
-	if feed.Latest != nil || feed.Earlier == nil || len(feed.Earlier) != 0 || feed.Truncated {
+	if feed.Featured != nil || feed.Archive == nil || len(feed.Archive) != 0 || feed.Truncated {
 		w.t.Fatal("expected an empty public feed with an empty index")
 	}
 }
@@ -127,7 +134,7 @@ func TestNotesRequireCurrentOwnerSession(t *testing.T) {
 		t.Fatal("another owner session could not resume the draft")
 	}
 	items := noteRequest[[]noteListing](w, "GET", draftsPath, nil, phone, 200)
-	if len(items) != 1 || items[0] != (noteListing{Code: d.Code, Label: "初稿第一行", State: "draft", UpdatedAt: d.UpdatedAt}) {
+	if len(items) != 1 || items[0] != (noteListing{Code: d.Code, Label: "初稿第一行", State: "draft", Revision: d.Revision, UpdatedAt: d.UpdatedAt}) {
 		t.Fatal("incorrect private index for an untitled draft")
 	}
 	if _, raw := w.request("GET", itemsPath, nil, laptop, 200); string(bytes.TrimSpace(raw)) != "[]" {
@@ -149,13 +156,18 @@ func TestNotesRequireCurrentOwnerSession(t *testing.T) {
 		w.request("GET", path, nil, headers, 401)
 		w.request("GET", draftsPath+"/missing00000", nil, headers, 401)
 		w.request("POST", draftsPath, map[string]string{"title": "", "body": "无权保存"}, headers, 401)
+		w.request("POST", draftsPath+"/preview", map[string]string{"title": "", "body": "无权预览"}, headers, 401)
+		w.request("PUT", path+"/home", map[string]any{"revision": d.Revision, "selected": true}, headers, 401)
 		w.request("PUT", path, map[string]any{"revision": 1, "title": "无权修改", "body": ""}, headers, 401)
 		for _, op := range []string{"/publish", "/withdraw"} {
 			w.request("POST", path+op, map[string]int{"revision": 1}, headers, 401)
 		}
 		w.request("DELETE", path, map[string]int{"revision": 1}, headers, 401)
 	}
-	w.request("POST", path+"/publish", map[string]int{"revision": 1}, map[string]string{"Cookie": phone["Cookie"], "Origin": "https://other.example"}, 403)
+	cross := map[string]string{"Cookie": phone["Cookie"], "Origin": "https://other.example"}
+	w.request("POST", path+"/publish", map[string]int{"revision": 1}, cross, 403)
+	w.request("POST", draftsPath+"/preview", map[string]string{"title": "", "body": "无权预览"}, cross, 403)
+	w.request("PUT", path+"/home", map[string]any{"revision": d.Revision, "selected": true}, cross, 403)
 	w.request("DELETE", ownerPath, nil, laptop, 204)
 	w.request("GET", path, nil, laptop, 401)
 	w.request("POST", path+"/publish", map[string]int{"revision": 1}, laptop, 401)
@@ -178,7 +190,7 @@ func updateDraft(w *workspaceTest, owner map[string]string, d draftResponse, tit
 func changePublication(w *workspaceTest, owner map[string]string, d draftResponse, action string) draftResponse {
 	w.t.Helper()
 	got := noteRequest[draftResponse](w, "POST", draftsPath+"/"+d.Code+"/"+action, map[string]int64{"revision": d.Revision}, owner, 200)
-	if got.Code != d.Code || got.Title != d.Title || got.Body != d.Body || got.Font != d.Font || got.Revision != d.Revision+1 || got.UpdatedAt.Before(d.UpdatedAt) {
+	if got.Code != d.Code || got.Title != d.Title || got.Body != d.Body || got.Font != d.Font || got.ExcerptAfter != d.ExcerptAfter || got.Revision != d.Revision+1 || got.UpdatedAt.Before(d.UpdatedAt) {
 		w.t.Fatalf("%s unexpectedly changed the draft or lost its revision", action)
 	}
 	return got
@@ -207,17 +219,19 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 		w.request("POST", path+"/"+op, map[string]int{"revision": 2}, desktop, 409)
 	}
 	w.request("DELETE", path, map[string]int{"revision": 3}, desktop, 409)
-	original := publicResponse{Code: d.Code, Title: d.Title, Body: d.Body, Font: d.Font, PublishedAt: published.PublishedAt}
+	selectHomeNote(w, desktop, revised)
+	original := excerptResponse{Code: d.Code, Title: d.Title, Body: d.Body, Font: d.Font, PublishedAt: published.PublishedAt}
 	for _, headers := range []map[string]string{nil, phone} {
 		got := noteRequest[publicResponse](w, "GET", public, nil, headers, 200)
 		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, headers, 200)
-		if got != original || feed.Latest == nil || *feed.Latest != original || feed.Truncated || feed.Earlier == nil || len(feed.Earlier) != 0 {
+		if got != (publicResponse{excerptResponse: original}) || feed.Featured == nil || *feed.Featured != original || feed.Truncated || feed.Archive == nil || len(feed.Archive) != 0 {
 			t.Fatal("private changes leaked into public text")
 		}
 	}
 	updated := changePublication(w, desktop, revised, "publish")
 	got := noteRequest[publicResponse](w, "GET", public, nil, nil, 200)
-	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{Code: d.Code, Title: "三片树叶", Body: "仅限草稿的第二版", Font: d.Font, PublishedAt: published.PublishedAt}) {
+	original.Title, original.Body = revised.Title, revised.Body
+	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{excerptResponse: original}) {
 		t.Fatal("updating a publication lost its URL, date or text")
 	}
 	pending := updateDraft(w, phone, updated, "四片树叶", "在撤回时仍要保留的第三版")
@@ -364,7 +378,7 @@ func TestNotesFeedUnicodeBoundaries(t *testing.T) {
 	full := strings.Repeat("𠮷", 360)
 	paragraph := strings.Repeat("松", 320)
 	sentence := paragraph + "。\n她说：“明天再来吧！”"
-	for _, tc := range []struct {
+	for i, tc := range []struct {
 		body      string
 		want      string
 		truncated bool
@@ -380,8 +394,11 @@ func TestNotesFeedUnicodeBoundaries(t *testing.T) {
 	} {
 		d = updateDraft(w, owner, d, d.Title, tc.body)
 		d = changePublication(w, owner, d, "publish")
+		if i == 0 {
+			selectHomeNote(w, owner, d)
+		}
 		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-		if feed.Latest == nil || feed.Latest.Body != tc.want || feed.Truncated != tc.truncated {
+		if feed.Featured == nil || feed.Featured.Body != tc.want || feed.Truncated != tc.truncated {
 			t.Fatalf("wrong excerpt at revision %d", d.Revision)
 		}
 		if got := noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, nil, 200); got.Body != tc.body {
@@ -406,30 +423,31 @@ func TestNotesOrderAcrossRevisionsAndRepublication(t *testing.T) {
 	old := publishOn(1, "", strings.Repeat("潮", 70)+"\n不进索引的第二行")
 	middle := publishOn(2, "", "一辆蓝色的车\n\n另起一段")
 	latest := publishOn(3, "湖边的船", "一条小船")
+	selectHomeNote(w, owner, latest)
 	edited := updateDraft(w, owner, old, "私下改过的标题", "尚未确认的正文")
 	items := noteRequest[[]noteListing](w, "GET", draftsPath, nil, owner, 200)
 	if len(items) != 3 || items[0].Code != old.Code || items[0].Label != edited.Title || items[0].State != "revised" || items[1].Code != latest.Code || items[2].Code != middle.Code {
 		t.Fatal("workspace did not sort by last edit")
 	}
 	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, owner, 200)
-	if feed.Latest == nil || feed.Latest.Code != latest.Code || len(feed.Earlier) != 2 || feed.Earlier[0].Code != middle.Code || feed.Earlier[0].Label != "一辆蓝色的车" || feed.Earlier[1].Code != old.Code || feed.Earlier[1].PublishedAt != old.PublishedAt {
+	if feed.Featured == nil || feed.Featured.Code != latest.Code || len(feed.Archive) != 2 || feed.Archive[0].Code != middle.Code || feed.Archive[0].Label != "一辆蓝色的车" || feed.Archive[1].Code != old.Code || feed.Archive[1].PublishedAt != old.PublishedAt {
 		t.Fatal("public index lost order or exposed a private label")
 	}
-	opening, clipped := strings.CutSuffix(feed.Earlier[1].Label, "…")
+	opening, clipped := strings.CutSuffix(feed.Archive[1].Label, "…")
 	if !clipped || opening == "" || !strings.HasPrefix(old.Body, opening) || len(opening) >= len(strings.Repeat("潮", 70)) {
 		t.Fatal("untitled index entry did not abbreviate the public first line")
 	}
 	updated := changePublication(w, owner, edited, "publish")
 	feed = noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if feed.Latest == nil || feed.Latest.Code != latest.Code || len(feed.Earlier) != 2 || feed.Earlier[1].Label != edited.Title || feed.Earlier[1].PublishedAt != old.PublishedAt {
+	if feed.Featured == nil || feed.Featured.Code != latest.Code || len(feed.Archive) != 2 || feed.Archive[1].Label != edited.Title || feed.Archive[1].PublishedAt != old.PublishedAt {
 		t.Fatal("republishing a revision should keep the original position")
 	}
 	withdrawn := changePublication(w, owner, updated, "withdraw")
 	w.request("GET", notesPath+"/"+old.Code, nil, nil, 404)
 	again := changePublication(w, owner, withdrawn, "publish")
 	feed = noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if !again.PublishedAt.After(latest.PublishedAt) || feed.Latest == nil || feed.Latest.Code != old.Code || feed.Latest.PublishedAt != again.PublishedAt || len(feed.Earlier) != 2 || feed.Earlier[0].Label != latest.Title || feed.Earlier[1].Code != middle.Code {
-		t.Fatal("publishing after withdrawal should reuse the URL with a new date")
+	if !again.PublishedAt.After(latest.PublishedAt) || feed.Featured == nil || feed.Featured.Code != latest.Code || feed.Featured.PublishedAt != latest.PublishedAt || len(feed.Archive) != 2 || feed.Archive[0].Code != old.Code || feed.Archive[0].PublishedAt != again.PublishedAt || feed.Archive[1].Code != middle.Code {
+		t.Fatal("republishing after withdrawal must move the same URL to the front of the archive without replacing the home note")
 	}
 }
 
@@ -472,25 +490,35 @@ func TestNotesDocumentPublication(t *testing.T) {
 		t.Fatal("untitled document lost its opening line")
 	}
 	d = changePublication(w, owner, d, "publish")
-	long := strings.Repeat("潮", 361)
-	second := jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"` + long + `"}]}]}`)
+	selectHomeNote(w, owner, d)
+	opening := strings.Repeat("潮", 360)
+	marked := func(text string) jsontext.Value {
+		return jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"bold"}],"text":"` + text + `"}]}]}`)
+	}
+	second := marked(opening + "只在单篇出现")
 	d = noteRequest[draftResponse](w, "PUT", draftsPath+"/"+d.Code, map[string]any{"revision": d.Revision, "title": "", "document": second}, owner, 200)
 	short := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if short.Latest == nil || short.Truncated || short.Latest.Font != "huiwen" {
+	if short.Featured == nil || short.Truncated || short.Featured.Font != "huiwen" {
 		t.Fatal("short publication unexpectedly missing, truncated or missing its font")
 	}
-	expectDocument(t, short.Latest.Document, doc)
+	expectDocument(t, short.Featured.Document, doc)
 	expectDocument(t, noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, owner, 200).Document, doc)
 	saved := noteRequest[draftResponse](w, "GET", draftsPath+"/"+d.Code, nil, owner, 200)
 	if d.Font != "huiwen" || saved.Font != "huiwen" {
 		t.Fatal("saving a document without font lost the selected font")
 	}
 	expectDocument(t, saved.Document, second)
+	preview := noteRequest[previewResponse](w, "POST", draftsPath+"/preview", map[string]any{"title": "", "document": second}, owner, 200)
+	if !preview.Truncated || preview.Body != opening {
+		t.Fatal("automatic preview did not cut the first long paragraph")
+	}
+	expectDocument(t, preview.Document, marked(opening))
 	changePublication(w, owner, d, "publish")
 	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if feed.Latest == nil || !feed.Truncated || feed.Latest.Body != strings.Repeat("潮", 360) || feed.Latest.Document != nil {
-		t.Fatal("long document should yield only a plain-text excerpt in the feed")
+	if feed.Featured == nil || feed.Truncated != preview.Truncated || feed.Featured.Body != preview.Body {
+		t.Fatal("published automatic excerpt differs from preview")
 	}
+	expectDocument(t, feed.Featured.Document, *preview.Document)
 	expectDocument(t, noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, nil, 200).Document, second)
 }
 
@@ -591,9 +619,10 @@ func TestNotesMigrateVersionFive(t *testing.T) {
 	owner := w.unlock()
 	path, public := draftsPath+"/"+code, notesPath+"/"+code
 	d := noteRequest[draftResponse](w, "GET", path, nil, owner, 200)
-	if d.Body != privateText || d.Document != nil || d.Font != "default" || d.Title != "旧草稿" || d.State != "revised" || d.Revision != 9 || d.PublishedAt.UnixMilli() != 1000 {
+	if d.Body != privateText || d.Document != nil || d.Font != "default" || d.ExcerptAfter != 0 || d.Title != "旧草稿" || d.State != "revised" || d.Revision != 9 || d.PublishedAt.UnixMilli() != 1000 {
 		t.Fatal("migration changed the legacy draft or revision")
 	}
+	selectHomeNote(w, owner, d)
 	for _, url := range []string{path, public, notesPath} {
 		if _, raw := w.request("GET", url, nil, owner, 200); bytes.Contains(raw, []byte(`"document"`)) {
 			t.Fatal("legacy text unexpectedly acquired a document field")

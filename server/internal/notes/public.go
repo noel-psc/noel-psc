@@ -31,16 +31,16 @@ type NoteLink struct {
 	Label string `json:"label"`
 }
 
-type earlierNote struct {
+type archiveEntry struct {
 	NoteLink
 	Author      string    `json:"author,omitempty"`
 	PublishedAt time.Time `json:"publishedAt"`
 }
 
 type Feed struct {
-	Latest    *Publication  `json:"latest,omitempty"`
-	Truncated bool          `json:"truncated"`
-	Earlier   []earlierNote `json:"earlier"`
+	Featured  *Publication   `json:"featured,omitempty"`
+	Truncated bool           `json:"truncated"`
+	Archive   []archiveEntry `json:"archive"`
 }
 
 func (h *Handler) ReadPublication(ctx context.Context, code string) (*Publication, error) {
@@ -62,37 +62,38 @@ func (h *Handler) ReadPublication(ctx context.Context, code string) (*Publicatio
 }
 
 func (h *Handler) ReadFeed(ctx context.Context) (Feed, error) {
-	// A simultaneous publication must not change which row the index skips.
+	// Take one snapshot so a concurrent replacement can neither lose nor duplicate a row.
 	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return Feed{}, err
 	}
 	defer tx.Rollback()
 	q := h.q.WithTx(tx)
-	latest, err := q.GetLatestNote(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Feed{Earlier: []earlierNote{}}, nil
-	}
-	if err != nil {
+	home, err := q.GetHomeNote(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Feed{}, err
 	}
-	rows, err := q.ListEarlierNotes(ctx)
+	rows, err := q.ListNoteArchive(ctx)
 	if err != nil {
 		return Feed{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Feed{}, err
 	}
-	body, truncated := excerpt(latest.Excerpt)
-	items := Feed{
-		Latest: &Publication{
-			Code: latest.Code, Title: latest.PublishedTitle, Author: latest.PublishedAuthor, Font: latest.PublishedFont, Body: body,
-			Document: jsontext.Value(latest.PublishedDocument), PublishedAt: time.UnixMilli(latest.PublishedAt).UTC(),
-		},
-		Truncated: truncated, Earlier: make([]earlierNote, len(rows)),
+	items := Feed{Archive: make([]archiveEntry, len(rows))}
+	if home.Code != "" {
+		preview, err := makeExcerpt(home.PublishedBody, jsontext.Value(home.PublishedDocument), home.PublishedExcerptAfter)
+		if err != nil {
+			return Feed{}, err
+		}
+		items.Featured = &Publication{
+			Code: home.Code, Title: home.PublishedTitle, Author: home.PublishedAuthor, Font: home.PublishedFont,
+			Body: preview.Body, Document: preview.Document, PublishedAt: time.UnixMilli(home.PublishedAt).UTC(),
+		}
+		items.Truncated = preview.Truncated
 	}
 	for i, row := range rows {
-		items.Earlier[i] = earlierNote{
+		items.Archive[i] = archiveEntry{
 			NoteLink: NoteLink{Code: row.Code, Label: label(row.PublishedTitle, row.Opening)},
 			Author:   row.PublishedAuthor, PublishedAt: time.UnixMilli(row.PublishedAt).UTC(),
 		}

@@ -134,19 +134,20 @@ export function CommandPalette({
     ];
 
     const articles: CommandItem[] = [];
-    if (feed?.latest) {
+    const featured = feed?.featured;
+    if (featured) {
       articles.push({
-        id: `note-${feed.latest.code}`,
+        id: `note-${featured.code}`,
         group: "小记文章",
-        label: feed.latest.title || feed.latest.body.slice(0, 28) || "最新小记",
-        detail: feed.latest.author || "最新",
-        keywords: `note article 小记 文章 ${feed.latest.title} ${feed.latest.author ?? ""} ${feed.latest.body.slice(0, 80)}`,
+        label: featured.title || featured.body.trim().split("\n", 1)[0].slice(0, 40) || "无题小记",
+        detail: featured.author || featured.publishedAt.slice(0, 10),
+        keywords: `note article 小记 文章 ${featured.title} ${featured.author ?? ""} ${featured.body.slice(0, 80)}`,
         icon: <FileText size={17} aria-hidden />,
-        to: `/notes/${feed.latest.code}`,
+        to: `/notes/${featured.code}`,
       });
     }
-    if (feed?.earlier) {
-      for (const item of feed.earlier.slice(0, 15)) {
+    if (feed) {
+      for (const item of feed.archive) {
         articles.push({
           id: `note-${item.code}`,
           group: "小记文章",

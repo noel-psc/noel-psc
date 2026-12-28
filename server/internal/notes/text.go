@@ -7,6 +7,7 @@ import (
 )
 
 const (
+	excerptLimit = 360
 	lineBreaks   = "\r\n\v\f\u0085\u2028\u2029"
 	sentenceEnds = "。！？…!?．."
 	closers      = "”’」』）》】〕〉\"')]}"
@@ -40,12 +41,28 @@ func label(title, opening string) string {
 }
 
 func excerpt(text string) (string, bool) {
-	body, truncated := prefix(text, 360)
+	body, truncated := prefix(text, excerptLimit)
 	if !truncated {
 		return text, false
 	}
-	// The extra character selected by GetLatestNote reveals a closing quote
-	// just beyond the limit. In that case prefer an earlier complete sentence.
+	// Prefer a blank line to a later sentence. A single newline is a soft break.
+	end := 0
+	for i, r := range text {
+		if i > len(body) {
+			break
+		}
+		if r == '\u2029' || r == '\n' && strings.HasPrefix(strings.TrimLeft(text[i+1:], " \t\r"), "\n") {
+			end = i
+		}
+	}
+	if paragraph := strings.TrimRightFunc(body[:end], unicode.IsSpace); paragraph != "" {
+		return paragraph, true
+	}
+	return sentencePrefix(text, body), true
+}
+
+// body is a rune-aligned prefix of text. Avoid ending just before a closing quote.
+func sentencePrefix(text, body string) string {
 	if next, _ := utf8.DecodeRuneInString(text[len(body):]); strings.ContainsRune(closers, next) {
 		if earlier := strings.TrimRight(body, sentenceEnds+closers); earlier != "" {
 			body = earlier
@@ -65,8 +82,8 @@ func excerpt(text string) (string, bool) {
 			end = len(body) - len(strings.TrimLeft(body[i+size:], closers))
 		}
 		if complete := strings.TrimRightFunc(body[:end], unicode.IsSpace); complete != "" {
-			return complete, true
+			return complete
 		}
 	}
-	return body, true
+	return body
 }

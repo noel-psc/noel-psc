@@ -3,7 +3,8 @@ import { useBlocker, useLocation, useNavigate, useOutletContext } from "react-ro
 import { useEditorState, type Editor } from "@tiptap/react";
 import type { Node } from "@tiptap/pm/model";
 import { useWorkspace } from "../access/WorkspaceSession";
-import { ApiError, notesApi, type NoteDocument, type NoteDraft, type NoteFont } from "../lib/api";
+import { ApiError, notesApi, type CreateNoteRequest, type NoteDraft, type NoteFont } from "../lib/api";
+import { noteContent } from "./homeBreak";
 
 function useDraftNavigation(unsaved: boolean) {
   const { setDirty, lockPending } = useOutletContext<{ setDirty: (dirty: boolean) => void; lockPending: boolean }>();
@@ -101,6 +102,16 @@ export function useNoteDraft(editor: Editor, { initial, title, author, font, che
   const state = dirty && draft?.state === "published" ? "revised" : draft?.state ?? "draft";
   const writable = status?.unlocked && !concealed && !sessionError && !lockPending;
 
+  function draftInput(): CreateNoteRequest {
+    // Reuse untouched rich text and keep legacy prose literal for both save and preview.
+    const content = !draft || bodyChanged ? noteContent(doc)
+      : draft.document ? { document: draft.document, excerptAfter: draft.excerptAfter } : { body: draft.body };
+    return {
+      title, font, ...content,
+      ...(author !== saved.author || draft?.author ? { author: author.trim() } : {}),
+    };
+  }
+
   function showDialog(action: Confirmation | null) {
     setError("");
     setConfirmation(action);
@@ -116,13 +127,7 @@ export function useNoteDraft(editor: Editor, { initial, title, author, font, che
     setBusy(true);
     try {
       if (action === "save") {
-        // A font-only edit must not reserialize a rich document or convert legacy prose.
-        const content = !draft || bodyChanged ? { document: doc.toJSON() as NoteDocument }
-          : draft.document ? { document: draft.document } : { body: draft.body };
-        const input = {
-          title, font, ...content,
-          ...(author !== saved.author || (draft?.author ?? "") !== "" ? { author: author.trim() } : {}),
-        };
+        const input = draftInput();
         const result = draft && !conflict
           ? await notesApi.save(draft.code, { ...input, revision: draft.revision })
           : await notesApi.create(input);
@@ -171,7 +176,7 @@ export function useNoteDraft(editor: Editor, { initial, title, author, font, che
   }, [automatic, title, author, font, doc]);
 
   return {
-    draft, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,
+    draft, draftInput, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,
     blocker, confirmation, showDialog,
     save: () => { if (canSave && !confirmation) void run("save"); },
     confirm: () => { if (confirmation) void run(confirmation); },

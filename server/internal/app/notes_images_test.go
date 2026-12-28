@@ -223,6 +223,9 @@ func TestNotesOrphanImageCleanup(t *testing.T) {
 		}
 	}
 	age()
+	preview := noteRequest[previewResponse](w, "POST", draftsPath+"/preview", map[string]any{"title": "", "document": imageDocument(unused)}, owner, 200)
+	expectDocument(t, preview.Document, imageDocument(unused))
+	w.request("GET", unused, nil, nil, 404)
 	fresh := upload()
 	clean()
 	w.request("GET", unused, nil, owner, 404)

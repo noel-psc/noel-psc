@@ -1,12 +1,23 @@
--- name: GetLatestNote :one
-SELECT code, published_title, published_author, published_font, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
-       CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
-FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1;
+-- name: GetHomeNote :one
+SELECT code, published_title, published_author, published_font, published_body, published_document,
+       published_excerpt_after, published_at
+FROM notes WHERE home = 1 AND published_at > 0;
 
--- name: ListEarlierNotes :many
+-- name: ListNoteArchive :many
 SELECT code, published_title, published_author, published_at,
        CAST(CASE WHEN published_title = '' THEN substr(published_body, 1, 60) ELSE '' END AS TEXT) AS opening
-FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT -1 OFFSET 1;
+FROM notes WHERE published_at > 0 AND home = 0 ORDER BY published_at DESC, code DESC;
+
+-- name: GetHomeTarget :one
+SELECT n.revision, n.published_at,
+       CAST(coalesce((SELECT h.code FROM notes h WHERE h.home = 1), '') AS TEXT) AS current_home
+FROM notes n WHERE n.code = ?;
+
+-- name: ClearHomeNote :exec
+UPDATE notes SET home = 0 WHERE home = 1;
+
+-- name: SelectHomeNote :exec
+UPDATE notes SET home = 1 WHERE code = ? AND published_at > 0;
 
 -- name: GetPublishedNote :one
 SELECT n.code, n.published_title, n.published_author, n.published_font, n.published_body, n.published_document, n.published_at,
@@ -28,16 +39,16 @@ LEFT JOIN notes newer ON newer.code = (
 WHERE n.code = ? AND n.published_at > 0;
 
 -- name: ListWorkspaceNotes :many
-SELECT code, title, author, revision, updated_at, published_revision,
+SELECT code, title, author, revision, updated_at, published_revision, home,
        CAST(CASE WHEN title = '' THEN substr(body, 1, 60) ELSE '' END AS TEXT) AS opening
 FROM notes ORDER BY updated_at DESC, code DESC;
 
 -- name: GetNoteDraft :one
-SELECT code, title, author, font, body, document, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?;
+SELECT code, title, author, font, body, document, excerpt_after, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?;
 
 -- name: CreateNote :one
-INSERT INTO notes(code, title, author, font, body, document, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
+INSERT INTO notes(code, title, author, font, body, document, excerpt_after, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING code, title, author, font, body, document, excerpt_after, revision, updated_at, published_at, published_revision;
 
 -- name: CreatePublishedNote :one
 INSERT INTO notes(
@@ -47,7 +58,7 @@ INSERT INTO notes(
     sqlc.arg(code), sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1,
     sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1, sqlc.arg(now_ms)
 )
-RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, excerpt_after, revision, updated_at, published_at, published_revision;
 
 -- name: SaveNote :one
 UPDATE notes SET
@@ -56,24 +67,26 @@ UPDATE notes SET
     font = coalesce(sqlc.narg(font), font),
     body = sqlc.arg(body),
     document = sqlc.arg(document),
+    excerpt_after = sqlc.arg(excerpt_after),
     updated_at = sqlc.arg(updated_at),
     revision = revision + 1
 WHERE code = sqlc.arg(code) AND revision = sqlc.arg(revision)
-RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, excerpt_after, revision, updated_at, published_at, published_revision;
 
 -- name: PublishNote :one
 UPDATE notes SET published_title = title, published_author = author, published_font = font, published_body = body, published_document = document,
+    published_excerpt_after = excerpt_after,
     published_at = CASE WHEN published_at = 0 THEN sqlc.arg(now_ms) ELSE published_at END,
     updated_at = sqlc.arg(now_ms), published_updated_at = sqlc.arg(now_ms),
     published_revision = revision + 1, revision = revision + 1
 WHERE code = sqlc.arg(code) AND revision = sqlc.arg(revision) AND published_revision < revision AND body <> ''
-RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, excerpt_after, revision, updated_at, published_at, published_revision;
 
 -- name: WithdrawNote :one
 UPDATE notes SET published_title = '', published_author = '', published_font = 'default', published_body = '', published_document = '', published_at = 0,
-    published_revision = 0, published_updated_at = NULL, updated_at = ?, revision = revision + 1
+    home = 0, published_excerpt_after = 0, published_revision = 0, published_updated_at = NULL, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ? AND published_at > 0
-RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, excerpt_after, revision, updated_at, published_at, published_revision;
 
 -- name: DeleteNoteDraft :execrows
 DELETE FROM notes WHERE code = ? AND revision = ? AND published_at = 0;

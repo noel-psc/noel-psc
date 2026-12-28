@@ -39,7 +39,7 @@ paths:
     get:
       operationId: getNoteFeed
       tags: [notes]
-      summary: Latest public note (up to 360 characters) and an index of earlier publications
+      summary: Optional owner-selected public note and the chronological index of all other publications
       parameters: &publicValidators
         - name: If-None-Match
           in: header
@@ -53,7 +53,7 @@ paths:
             Cache-Control:
               schema: { type: string }
         '200':
-          description: Newest first. No drafts, even for the owner.
+          description: Archive newest first. With no selection the archive includes every publication. No drafts, even for the owner.
           headers: *publicHeaders
           content:
             application/json:
@@ -459,6 +459,49 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/notes/{code}/home:
+    parameters: *noteParams
+    put:
+      operationId: setHomeNote
+      tags: [notes]
+      security: [{ Workspace: [] }]
+      summary: Select or remove the public home note without publishing a draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetHomeNoteRequest' }
+      responses:
+        '204': { description: Home selection applied }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/notes/preview:
+    post:
+      operationId: previewHomeNote
+      summary: Preview the home excerpt of an unsaved note without storing or publishing it
+      tags: [notes]
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateNoteRequest' }
+      responses:
+        '200':
+          description: Private excerpt with the same cut and formatting as a published home note
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotePreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /api/v1/workspace/notes/{code}/publish:
@@ -1500,6 +1543,26 @@ components:
       type: string
       description: Whole-note typeface. The default keeps the site's original typography.
       enum: [default, wenkai, huiwen, marker]
+    ExcerptAfter:
+      type: integer
+      minimum: 0
+      description: Number of top-level document blocks to show. Zero or omitted selects automatic excerpting. A nonzero cut requires a rich document and cannot exceed its block count.
+    SetHomeNoteRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, selected]
+      properties:
+        revision: { type: integer, minimum: 1, description: Observed revision of the target note. }
+        selected: { type: boolean, description: Select the target or clear it if it is still the home note. }
+        previous: { $ref: '#/components/schemas/NoteCode', description: Required when replacing a different home note. Omit when no note is selected or clearing the target. }
+    NotePreview:
+      type: object
+      additionalProperties: false
+      required: [body, truncated]
+      properties:
+        body: { $ref: '#/components/schemas/NoteBody' }
+        document: { $ref: '#/components/schemas/NoteDocument' }
+        truncated: { type: boolean }
     CreateNoteRequest:
       type: object
       description: Supply either a literal body or a document. At least the title or the content must be nonempty.
@@ -1520,6 +1583,7 @@ components:
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         font: { $ref: '#/components/schemas/NoteFont', description: Omit for the site default. }
+        excerptAfter: { $ref: '#/components/schemas/ExcerptAfter' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
     SaveNoteRequest:
@@ -1532,14 +1596,16 @@ components:
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         font: { $ref: '#/components/schemas/NoteFont', description: Omit to keep the saved font. }
+        excerptAfter: { $ref: '#/components/schemas/ExcerptAfter' }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
     NoteDraft:
       type: object
       additionalProperties: false
-      required: [code, title, font, body, revision, state, updatedAt]
+      required: [code, title, font, body, excerptAfter, revision, state, updatedAt]
       properties:
         code: { $ref: '#/components/schemas/NoteCode' }
+        excerptAfter: { $ref: '#/components/schemas/ExcerptAfter' }
         font: { $ref: '#/components/schemas/NoteFont' }
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
@@ -1552,9 +1618,11 @@ components:
     WorkspaceNote:
       type: object
       additionalProperties: false
-      required: [code, label, state, updatedAt]
+      required: [code, label, state, updatedAt, revision, home]
       properties:
         code: { $ref: '#/components/schemas/NoteCode' }
+        revision: { type: integer, minimum: 1 }
+        home: { type: boolean, description: The public snapshot is selected on the home page. }
         label: { type: string, description: Draft title or text opening }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         state: { $ref: '#/components/schemas/NoteState' }
@@ -1576,7 +1644,7 @@ components:
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
-        document: { $ref: '#/components/schemas/NoteDocument', description: Absent for plain text and truncated feed excerpts. }
+        document: { $ref: '#/components/schemas/NoteDocument', description: Preserves formatting in excerpts. Absent only for literal prose. }
         publishedAt: { type: string, format: date-time }
     PublishedNote:
       type: object
@@ -1589,11 +1657,11 @@ components:
     NoteFeed:
       type: object
       additionalProperties: false
-      required: [earlier]
+      required: [archive, truncated]
       properties:
-        latest: { $ref: '#/components/schemas/NoteExcerpt' }
-        truncated: { type: boolean, description: True only if latest.body is an excerpt }
-        earlier:
+        featured: { $ref: '#/components/schemas/NoteExcerpt' }
+        truncated: { type: boolean, description: True only when the featured note has more content. }
+        archive:
           type: array
           items:
             type: object

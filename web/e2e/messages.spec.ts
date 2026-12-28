@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { setHomeNote } from "./homeNote";
 import { expectPageToFit } from "./layout";
 
 const button = (parent: Page | Locator, name: string) => parent.getByRole("button", { name, exact: true });
@@ -189,6 +190,7 @@ test("article messages: per-note switch, separate thread, concurrent moderation,
     await expect(input(guest)).toBeFocused();
     await expect(guest.getByText("下次一起去。")).toBeVisible();
     expect(await (await guest.request.get("/api/v1/guestbook")).text()).not.toContain(body);
+    await setHomeNote(page, path, true);
     const homeRequests: string[] = [];
     guest.on("request", req => { if (req.url().endsWith("/comments")) homeRequests.push(req.url()); });
     await guest.goto("/");

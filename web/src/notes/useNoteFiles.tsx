@@ -3,6 +3,7 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { Modal } from "../components/Modal";
 import { ApiError, notesApi } from "../lib/api";
+import { homeBreakPosition } from "./homeBreak";
 import { looksLikeMarkdown, parseMarkdown, toMarkdown } from "./markdown";
 
 const formats = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -148,7 +149,7 @@ export function useNoteFiles(editor: Editor, title: string, setTitle: (text: str
         <button className="site-control px-3" onClick={() => setIssue("")}>关闭</button>
       </div>}
       {pending && <Modal title="导入 Markdown？" onClose={() => setPending(null)}>
-        <p>用「{pending.name}」替换当前{pending.title ? "标题和" : ""}正文。导入后会自动保存为私人草稿，公开稿不变。</p>
+        <p>用「{pending.name}」替换当前{pending.title ? "标题和" : ""}正文{homeBreakPosition(editor.state.doc) !== null && "，并移除首页分界"}。导入后会自动保存为私人草稿，公开稿不变。</p>
         <div className="flex justify-end gap-3 mt-5">
           <button type="button" className="site-control px-4" onClick={() => setPending(null)}>取消</button>
           <button type="button" className="workspace-primary" onClick={() => {

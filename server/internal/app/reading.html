@@ -1,14 +1,20 @@
 {{define "head" -}}
 <title>{{.Title}} · Noel</title>
 {{if and .Note (ne .Note.Font "default")}}<link rel="stylesheet" href="/fonts/{{.Note.Font}}.css" data-precedence="note-font" />{{end}}
-{{if .Canonical}}<link data-reading-head rel="canonical" href="{{.Canonical}}" />{{end}}
-{{if and .Note (not .Feed)}}
+{{if .Canonical}}
+<link data-reading-head rel="canonical" href="{{.Canonical}}" />
 <meta data-reading-head name="description" content="{{.Description}}" />
-<meta data-reading-head property="og:title" content="{{.Title}}" />
+<meta data-reading-head property="og:site_name" content="Noel" />
+<meta data-reading-head property="og:title" content="{{.Title}}{{if .Feed}} · Noel{{end}}" />
 <meta data-reading-head property="og:description" content="{{.Description}}" />
-<meta data-reading-head property="og:type" content="article" />
+<meta data-reading-head property="og:type" content="{{if .Feed}}website{{else}}article{{end}}" />
 <meta data-reading-head property="og:url" content="{{.Canonical}}" />
-{{else if not .Feed}}<meta data-reading-head name="robots" content="noindex" />{{end}}
+<meta data-reading-head property="og:image" content="https://noel-psc.cn/noel-card.png" />
+<meta data-reading-head property="og:image:width" content="1200" />
+<meta data-reading-head property="og:image:height" content="630" />
+<meta data-reading-head property="og:image:alt" content="Noel 的签名与黑胶唱片" />
+<meta data-reading-head name="twitter:card" content="summary_large_image" />
+{{else}}<meta data-reading-head name="robots" content="noindex" />{{end}}
 {{- end}}
 
 {{define "date"}}<time datetime="{{timestamp .}}">{{date .}}</time>{{end}}
@@ -56,22 +62,33 @@
         <div class="note-text{{if and $body.ShortQuote (not $truncated)}} short-quote{{end}}"{{if not $truncated}} data-complete="true"{{end}}>{{$body.HTML}}</div>
         {{if $truncated}}<a class="note-link" href="/notes/{{.Code}}">继续阅读</a>{{end}}
       </article>
-      {{else with .Feed}}
-      <section class="note-message"><h1 class="site-title">小记</h1><p>还没有公开的小记。</p></section>
-      {{else}}
-      <section class="note-message"><h1 class="site-title">找不到这篇小记</h1><p>链接有误，或这篇小记已撤回。</p><a class="note-link" href="/">返回小记列表</a></section>
       {{end}}
       {{with .Feed}}
-      {{if .Earlier}}
-      <section class="note-archive" aria-labelledby="earlier-notes">
-        <h2 id="earlier-notes">更早的小记</h2>
-        <ul>{{range .Earlier}}<li><a class="note-archive-entry" href="/notes/{{.Code}}">
+      {{if .Archive}}
+      <section class="note-archive{{if not .Featured}} note-archive-standalone{{end}}" aria-labelledby="note-index">
+        <div class="note-archive-heading">
+          {{if .Featured}}<h2 id="note-index">其他小记</h2>{{else}}<h1 class="site-title" id="note-index">小记</h1>{{end}}
+          <a class="note-link text-sm" href="/submit">向小记投稿</a>
+        </div>
+        {{$group := ne (year (index .Archive 0).PublishedAt) (year (index .Archive (last (len .Archive))).PublishedAt)}}
+        {{$year := 0}}
+        {{range .Archive}}{{if ne $year (year .PublishedAt)}}
+          {{if $year}}</ul></div>{{end}}
+          {{$year = year .PublishedAt}}<div>{{if $group}}<h3 class="note-archive-year">{{$year}}年</h3>{{end}}<ul>
+        {{end}}
+        <li><a class="note-archive-entry" href="/notes/{{.Code}}">
           <span class="note-archive-label">{{.Label}}</span><span class="note-archive-leader" aria-hidden="true"></span>
           <span class="note-archive-meta">{{template "author" .Author}}{{template "date" .PublishedAt}}</span>
-        </a></li>{{end}}</ul>
+        </a></li>{{end}}</ul></div>
+        <div class="note-archive-footer"><a class="note-rss-link" href="/rss.xml">RSS 订阅</a></div>
+      </section>
+      {{else if .Featured}}
+      <div class="after-article"><div class="after-article-links"><a class="note-link" href="/submit">向小记投稿</a><a class="note-rss-link" href="/rss.xml">RSS</a></div></div>
+      {{else}}
+      <section class="note-message"><h1 class="site-title">小记</h1><p>还没有公开的小记。</p>
+        <div class="after-article-links"><a class="note-link" href="/submit">向小记投稿</a><a class="note-link" href="/guestbook">去留言板</a></div>
       </section>
       {{end}}
-      <div class="after-article"><a class="note-rss-link" href="/rss.xml">RSS 订阅</a></div>
       {{else with .Note}}
       <footer class="after-article">
         <div class="article-utilities"><a class="note-link" href="/">返回小记</a></div>
@@ -82,6 +99,8 @@
         </nav>
         {{end}}
       </footer>
+      {{else}}
+      <section class="note-message"><h1 class="site-title">找不到这篇小记</h1><p>链接有误，或这篇小记已撤回。</p><a class="note-link" href="/">返回小记列表</a></section>
       {{end}}
     </div>
   </main>

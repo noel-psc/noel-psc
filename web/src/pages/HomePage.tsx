@@ -7,15 +7,15 @@ import { useToast } from "../components/ToastContext";
 import { NoteArticle, NoteDate } from "../notes/NoteArticle";
 import type { ReaderMessages } from "../messages/ReaderMessages";
 
-type EarlierNote = NoteFeed["earlier"][number];
+type ArchiveEntry = NoteFeed["archive"][number];
 
 const thread = import.meta.glob<typeof ReaderMessages>("../messages/ReaderMessages.tsx", { import: "ReaderMessages" });
 const Comments = lazy(async () => ({ default: await thread["../messages/ReaderMessages.tsx"]() }));
 
 const yearFormatter = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric" });
 
-function groupEarlierByYear(items: EarlierNote[]): Array<{ year: string; items: EarlierNote[] }> {
-  const groups: Array<{ year: string; items: EarlierNote[] }> = [];
+function groupArchiveByYear(items: ArchiveEntry[]) {
+  const groups: Array<{ year: string; items: ArchiveEntry[] }> = [];
   for (const item of items) {
     const year = yearFormatter.format(new Date(item.publishedAt));
     const last = groups.at(-1);
@@ -102,11 +102,11 @@ function ReadingPage({ code }: { code?: string }) {
 
   const result = typeof content === "object" ? content : null;
   const article = result && "code" in result ? result : null;
-  const feed = result && "earlier" in result ? result : null;
-  const note = article ?? feed?.latest;
-  const yearGroups = feed ? groupEarlierByYear(feed.earlier) : [];
+  const feed = result && "archive" in result ? result : null;
+  const note = article ?? feed?.featured;
+  const yearGroups = feed ? groupArchiveByYear(feed.archive) : [];
   const title = article?.title || (article && opening(article.body.trim(), 40)) || "小记";
-  const description = article ? opening(article.body, 140).trim().replace(/\s+/g, " ") : undefined;
+  const description = article ? opening(article.body, 140).trim().replace(/\s+/g, " ") : "Noel 的随笔、作品和日常工具。";
   const canonical = `https://noel-psc.cn/${article ? `notes/${article.code}` : ""}`;
   const commentsSlot = code ? <Suspense fallback={null}><Comments code={code} /></Suspense> : null;
 
@@ -123,13 +123,19 @@ function ReadingPage({ code }: { code?: string }) {
     <div className="journal-reading" data-initial={attempt === 0 || undefined}>
       <title>{`${content === "missing" ? "找不到这篇小记" : title} · Noel`}</title>
       {content === "missing" && <meta name="robots" content="noindex" />}
-      {result && <link rel="canonical" href={canonical} />}
-      {article && <>
+      {result && <>
+        <link rel="canonical" href={canonical} />
         <meta name="description" content={description} />
-        <meta property="og:title" content={title} />
+        <meta property="og:site_name" content="Noel" />
+        <meta property="og:title" content={article ? title : "小记 · Noel"} />
         <meta property="og:description" content={description} />
-        <meta property="og:type" content="article" />
+        <meta property="og:type" content={article ? "article" : "website"} />
         <meta property="og:url" content={canonical} />
+        <meta property="og:image" content="https://noel-psc.cn/noel-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Noel 的签名与黑胶唱片" />
+        <meta name="twitter:card" content="summary_large_image" />
       </>}
       {code && (content === "missing" || content === "failed") &&
         <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>}
@@ -145,7 +151,7 @@ function ReadingPage({ code }: { code?: string }) {
           <h1 className="site-title">找不到这篇小记</h1>
           <p>链接有误，或这篇小记已撤回。</p>
         </section>
-      ) : !note ? (
+      ) : !note && yearGroups.length === 0 ? (
         <section className="note-message">
           <h1 className="site-title">小记</h1>
           <p>还没有公开的小记。</p>
@@ -156,8 +162,8 @@ function ReadingPage({ code }: { code?: string }) {
         </section>
       ) : (
         <>
-          <NoteArticle code={note.code} title={note.title} font={note.font} author={note.author} body={note.body} document={note.document}
-            publishedAt={note.publishedAt} permalink={code ? undefined : `/notes/${note.code}`} truncated={feed?.truncated} />
+          {note && <NoteArticle code={note.code} title={note.title} font={note.font} author={note.author} body={note.body} document={note.document}
+            publishedAt={note.publishedAt} permalink={code ? undefined : `/notes/${note.code}`} truncated={feed?.truncated} />}
           {article ? (
             <footer className="after-article">
               <div className="after-article-links article-utilities">
@@ -177,9 +183,9 @@ function ReadingPage({ code }: { code?: string }) {
               </div>
             </div>
           )}
-          {yearGroups.length > 0 && <section className="note-archive" aria-labelledby="earlier-notes">
+          {yearGroups.length > 0 && <section className={note ? "note-archive" : "note-archive note-archive-standalone"} aria-labelledby="note-index">
             <div className="note-archive-heading">
-              <h2 id="earlier-notes">更早的小记</h2>
+              {note ? <h2 id="note-index">其他小记</h2> : <h1 id="note-index" className="site-title">小记</h1>}
               <Link to="/submit" className="note-link text-sm">向小记投稿</Link>
             </div>
             {yearGroups.map((group) => (

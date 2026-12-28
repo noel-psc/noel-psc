@@ -197,19 +197,21 @@ interface ArticleProps {
   publishedAt: string;
   permalink?: string;
   truncated?: boolean;
+  homePreview?: boolean;
+  onContinue?: () => void;
 }
 
-export function NoteArticle({ code, font = "default", title, author, body, document, publishedAt, permalink, truncated }: ArticleProps) {
+export function NoteArticle({ code, font = "default", title, author, body, document, publishedAt, permalink, truncated, homePreview, onContinue }: ArticleProps) {
   const date = <NoteDate value={publishedAt} />;
   const heading = title || date;
-  const fullText = !truncated ? document : undefined;
-  const { headings, ids } = useMemo(() => outline(code ? fullText : undefined), [code, fullText]);
+  const guide = !!code || !!homePreview;
+  const { headings, ids } = useMemo(() => outline(guide ? document : undefined), [guide, document]);
   const length = useMemo(() => {
     if (truncated) return 0;
     const text = body || document?.content.map(nodeText).join("") || "";
     return text.replace(/\s+/g, "").length;
   }, [body, document, truncated]);
-  const minutes = !permalink && length >= 180 ? Math.max(1, Math.round(length / 350)) : 0;
+  const minutes = !permalink && !homePreview && length >= 180 ? Math.max(1, Math.round(length / 350)) : 0;
   const short = !title && length > 0 && length <= 120 && (!document || document.content.every((node) => node.type === "paragraph"));
   const metadata = (title || author || minutes > 0) && (
     <div className="note-meta">
@@ -219,20 +221,21 @@ export function NoteArticle({ code, font = "default", title, author, body, docum
     </div>
   );
   return (
-    <article className={code ? "note-article reading-spread" : "note-article"} data-font={font}>
+    <article className={guide ? "note-article reading-spread" : "note-article"} data-font={font}>
       <NoteFontStyle font={font} />
       <header>
         <h1 className={title ? undefined : "untitled"}>
           {permalink ? <Link to={permalink}>{heading}</Link> : heading}
         </h1>
-        {!code && metadata}
+        {!guide && metadata}
       </header>
-      {code && <ReadingGuide key={code} code={code} metadata={metadata} headings={headings} />}
-      <div className={short ? "note-text short-quote" : "note-text"} data-complete={code && !truncated ? true : undefined}>
-        {fullText ? fullText.content.map((node, index) => renderNode(node, index, ids.get(node))) :
+      {guide && <ReadingGuide key={code} code={code ?? ""} metadata={metadata} headings={headings} />}
+      <div className={short ? "note-text short-quote" : "note-text"} data-complete={guide && !truncated ? true : undefined}>
+        {document ? document.content.map((node, index) => renderNode(node, index, ids.get(node))) :
           body.split(/\r?\n(?:[ \t]*\r?\n)+/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
       </div>
       {truncated && permalink && <Link className="note-link" to={permalink}>继续阅读</Link>}
+      {truncated && onContinue && <button type="button" className="note-link" onClick={onContinue}>继续阅读</button>}
     </article>
   );
 }

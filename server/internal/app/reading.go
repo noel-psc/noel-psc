@@ -39,6 +39,8 @@ func newReadingShell(index []byte, journal *notes.Handler) (readingShell, error)
 	view, err := template.New("index").Funcs(template.FuncMap{
 		"timestamp": func(t time.Time) string { return t.Format(time.RFC3339Nano) },
 		"date":      func(t time.Time) string { return t.In(zone).Format("2006年1月2日") },
+		"year":      func(t time.Time) int { return t.In(zone).Year() },
+		"last":      func(n int) int { return n - 1 },
 	}).Parse(readingTemplate + shell)
 	if err != nil {
 		return readingShell{}, err
@@ -64,7 +66,10 @@ func (p readingPage) Initial() any {
 func (s readingShell) load(r *http.Request, code string) (readingPage, error) {
 	if code == "" {
 		feed, err := s.journal.ReadFeed(r.Context())
-		return readingPage{Feed: &feed, Note: feed.Latest, Title: "小记", Canonical: siteOrigin + "/"}, err
+		return readingPage{
+			Feed: &feed, Note: feed.Featured, Title: "小记", Canonical: siteOrigin + "/",
+			Description: "Noel 的随笔、作品和日常工具。",
+		}, err
 	}
 	p, err := s.journal.ReadPublication(r.Context(), code)
 	if err != nil {

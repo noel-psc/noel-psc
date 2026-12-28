@@ -1,4 +1,4 @@
-import { nodeInputRule, type Extensions } from "@tiptap/core";
+import { Node, nodeInputRule, type Extensions } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -9,8 +9,16 @@ import { TableKit } from "@tiptap/extension-table";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { isNoteImage, safeNoteLink } from "./document";
 import { lowlight } from "./highlight";
+import { HomeBreak } from "./homeBreak";
 import { NoteImageView } from "./NoteImageView";
 import "katex/dist/katex.min.css";
+
+const EditorDocument = Node.create({
+  name: "doc",
+  topNode: true,
+  content: "block+ (homeBreak block*)?",
+  renderMarkdown: (node, h) => h.renderChildren(node.content ?? [], "\n\n"),
+});
 
 const Illustration = Image.extend({
   addAttributes() {
@@ -45,10 +53,14 @@ export function makeExtensions(): Extensions {
   const katexOptions = { trust: false, throwOnError: false, maxSize: 20, maxExpand: 1000 };
   return [
     StarterKit.configure({
+      document: false,
+      trailingNode: { notAfter: [HomeBreak.name] },
       heading: { levels: [2, 3] },
       codeBlock: false,
       link: { openOnClick: false, defaultProtocol: "https", isAllowedUri: safeNoteLink },
     }),
+    EditorDocument,
+    HomeBreak,
     Highlight,
     TaskList,
     TaskItem.configure({ nested: true }),

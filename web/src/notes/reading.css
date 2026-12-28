@@ -314,6 +314,12 @@
   border-top: 1px solid var(--border-subtle);
   padding-top: 1.75rem;
 }
+.journal-reading > .note-archive.note-archive-standalone {
+  max-width: 42rem;
+  margin: 0 auto;
+  border: 0;
+  padding-top: 0;
+}
 .note-archive-heading {
   display: flex;
   align-items: center;

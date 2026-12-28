@@ -46,9 +46,9 @@ func TestPublicReadingMigrateVersionNine(t *testing.T) {
 	expectPublicLinks(w, middle.Code, old, latest)
 	expectPublicLinks(w, latest.Code, middle, nil)
 	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if feed.Latest == nil || feed.Latest.Code != latest.Code || feed.Latest.Older != nil || feed.Latest.Newer != nil ||
-		len(feed.Earlier) != 2 || feed.Earlier[0].Code != middle.Code || feed.Earlier[0].Label != middle.Label || feed.Earlier[1].Code != old.Code {
-		t.Fatal("public index disagrees with the published order or labels, or includes detail links")
+	if feed.Featured != nil || feed.Truncated || len(feed.Archive) != 3 || feed.Archive[0].Code != latest.Code ||
+		feed.Archive[1].Code != middle.Code || feed.Archive[1].Label != middle.Label || feed.Archive[1].Author != "摆渡人" || feed.Archive[2].Code != old.Code {
+		t.Fatal("migrated publications must all be in the archive, in public order with their published labels")
 	}
 
 	_, raw := doJSON(t, w.server.Client(), "GET", w.server.URL+"/sitemap.xml", nil, nil)
@@ -78,13 +78,14 @@ func TestPublicReadingFont(t *testing.T) {
 	owner := w.unlock()
 	excerpt := strings.Repeat("潮", 360)
 	d := changePublication(w, owner, createDraft(w, owner, "海边", excerpt+"又起"), "publish")
+	selectHomeNote(w, owner, d)
 	path, api, page := draftsPath+"/"+d.Code, notesPath+"/"+d.Code, "/notes/"+d.Code
 	tags := make(map[string]string)
 	checkText := func(font string) {
 		t.Helper()
 		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
 		note := noteRequest[publicResponse](w, "GET", api, nil, nil, 200)
-		if feed.Latest == nil || !feed.Truncated || feed.Latest.Body != excerpt || feed.Latest.Font != font || note.Body != excerpt+"又起" || note.Font != font {
+		if feed.Featured == nil || !feed.Truncated || feed.Featured.Body != excerpt || feed.Featured.Font != font || note.Body != excerpt+"又起" || note.Font != font {
 			t.Fatalf("expected %s on both the excerpt and the unchanged full text", font)
 		}
 	}
@@ -131,6 +132,9 @@ func TestPublicReadingFont(t *testing.T) {
 			w.request("GET", api, nil, nil, 404)
 		}
 		d = changePublication(w, owner, revised, "publish")
+		if font == "marker" {
+			selectHomeNote(w, owner, d)
+		}
 		checkPublication(font)
 		resp, rss := doJSON(t, w.server.Client(), "GET", w.server.URL+"/rss.xml", nil, nil)
 		if resp.StatusCode != 200 || !bytes.Contains(rss, []byte(d.Code)) || bytes.Contains(rss, []byte(font)) {
@@ -194,6 +198,14 @@ func TestPublicReadingRevalidation(t *testing.T) {
 	for _, path := range paths {
 		read("GET", path, "", 200)
 		read("GET", path, "*", 304)
+	}
+	selectHomeNote(w, owner, target)
+	for _, path := range paths {
+		if path == notesPath || path == "/" {
+			read("GET", path, tags[path], 200)
+		} else {
+			read("GET", path, tags[path], 304)
+		}
 	}
 	revision := updateDraft(w, owner, target, "暮色初临", "仅新稿中的正文")
 	for _, path := range paths {

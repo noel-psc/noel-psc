@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Latest public note (up to 360 characters) and an index of earlier publications */
+        /** Optional owner-selected public note and the chronological index of all other publications */
         get: operations["getNoteFeed"];
         put?: never;
         post?: never;
@@ -287,6 +287,42 @@ export interface paths {
         post?: never;
         /** Permanently delete an unpublished draft */
         delete: operations["deleteNoteDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes/{code}/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Select or remove the public home note without publishing a draft */
+        put: operations["setHomeNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/notes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview the home excerpt of an unsaved note without storing or publishing it */
+        post: operations["previewHomeNote"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -991,12 +1027,28 @@ export interface components {
          * @enum {string}
          */
         NoteFont: "default" | "wenkai" | "huiwen" | "marker";
+        /** @description Number of top-level document blocks to show. Zero or omitted selects automatic excerpting. A nonzero cut requires a rich document and cannot exceed its block count. */
+        ExcerptAfter: number;
+        SetHomeNoteRequest: {
+            /** @description Observed revision of the target note. */
+            revision: number;
+            /** @description Select the target or clear it if it is still the home note. */
+            selected: boolean;
+            /** @description Required when replacing a different home note. Omit when no note is selected or clearing the target. */
+            previous?: components["schemas"]["NoteCode"];
+        };
+        NotePreview: {
+            body: components["schemas"]["NoteBody"];
+            document?: components["schemas"]["NoteDocument"];
+            truncated: boolean;
+        };
         /** @description Supply either a literal body or a document. At least the title or the content must be nonempty. */
         CreateNoteRequest: {
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
             /** @description Omit for the site default. */
             font?: components["schemas"]["NoteFont"];
+            excerptAfter?: components["schemas"]["ExcerptAfter"];
             body?: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
         } & ({
@@ -1012,6 +1064,7 @@ export interface components {
             author?: components["schemas"]["NoteAuthor"];
             /** @description Omit to keep the saved font. */
             font?: components["schemas"]["NoteFont"];
+            excerptAfter?: components["schemas"]["ExcerptAfter"];
             body?: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
         } & ({
@@ -1023,6 +1076,7 @@ export interface components {
         });
         NoteDraft: {
             code: components["schemas"]["NoteCode"];
+            excerptAfter: components["schemas"]["ExcerptAfter"];
             font: components["schemas"]["NoteFont"];
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
@@ -1037,6 +1091,9 @@ export interface components {
         };
         WorkspaceNote: {
             code: components["schemas"]["NoteCode"];
+            revision: number;
+            /** @description The public snapshot is selected on the home page. */
+            home: boolean;
             /** @description Draft title or text opening */
             label: string;
             author?: components["schemas"]["NoteAuthor"];
@@ -1055,7 +1112,7 @@ export interface components {
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];
-            /** @description Absent for plain text and truncated feed excerpts. */
+            /** @description Preserves formatting in excerpts. Absent only for literal prose. */
             document?: components["schemas"]["NoteDocument"];
             /** Format: date-time */
             publishedAt: string;
@@ -1066,7 +1123,7 @@ export interface components {
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];
-            /** @description Absent for plain text and truncated feed excerpts. */
+            /** @description Preserves formatting in excerpts. Absent only for literal prose. */
             document?: components["schemas"]["NoteDocument"];
             /** Format: date-time */
             publishedAt: string;
@@ -1076,10 +1133,10 @@ export interface components {
             newer?: components["schemas"]["NoteLink"];
         };
         NoteFeed: {
-            latest?: components["schemas"]["NoteExcerpt"];
-            /** @description True only if latest.body is an excerpt */
-            truncated?: boolean;
-            earlier: {
+            featured?: components["schemas"]["NoteExcerpt"];
+            /** @description True only when the featured note has more content. */
+            truncated: boolean;
+            archive: {
                 code: components["schemas"]["NoteCode"];
                 /** @description Public title or opening of an untitled note */
                 label: string;
@@ -1539,7 +1596,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Newest first. No drafts, even for the owner. */
+            /** @description Archive newest first. With no selection the archive includes every publication. No drafts, even for the owner. */
             200: {
                 headers: {
                     ETag?: string;
@@ -2164,6 +2221,64 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    setHomeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["NoteCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHomeNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Home selection applied */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    previewHomeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Private excerpt with the same cut and formatting as a published home note */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
         };
     };

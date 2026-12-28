@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { setHomeNote } from "./homeNote";
 
 const button = (parent: Page | Locator, name: string) => parent.getByRole("button", { name, exact: true });
 const submissionItem = (page: Page, text: string) =>
@@ -65,8 +66,14 @@ test("submissions: anonymous quote one-click publish and titled Markdown article
     const quotePermalink = await page.getByRole("link", { name: "查看公开稿" }).getAttribute("href");
     expect(quotePermalink).toMatch(/^\/notes\/[a-z0-9]{12}$/);
 
-    // Verify public feed and permalink show attribution and never leak email.
+    // Acceptance adds an archive entry. Only the owner's selection expands the quote.
     await reader.goto("/");
+    const archive = reader.locator(".note-archive");
+    const quoteLink = archive.getByRole("link", { name: /慢慢来，比较快。/ });
+    await expect(quoteLink).toHaveAttribute("href", quotePermalink!);
+    await expect(quoteLink).toContainText("投稿 · 匿名");
+    await setHomeNote(page, quotePermalink!, true);
+    await reader.reload();
     await expect(reader.locator("article")).toContainText("慢慢来，比较快。");
     await expect(reader.locator("article")).toContainText("投稿 · 匿名");
     const feedText = await (await reader.request.get("/api/v1/notes")).text();
@@ -105,8 +112,15 @@ test("submissions: anonymous quote one-click publish and titled Markdown article
     await button(page.getByRole("dialog"), "确认发布").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    // Public reading shows formatted content, safe link, neutralized HTML/javascript, and archive byline.
     await reader.goto("/");
+    await expect(reader.locator("article")).toContainText("慢慢来，比较快。");
+    const articleLink = archive.getByRole("link", { name: /夜行散记（修订）/ });
+    await expect(articleLink).toHaveAttribute("href", articlePath);
+    await expect(articleLink).toContainText("投稿 · 青岚子");
+
+    // The selected article keeps its formatting and attribution without exposing the author's email.
+    await setHomeNote(page, articlePath, true);
+    await reader.reload();
     await expect(reader.locator("article h1")).toHaveText("夜行散记（修订）");
     await expect(reader.locator("article")).toContainText("投稿 · 青岚子");
     await expect(reader.locator("article strong")).toHaveText("加粗");
@@ -116,9 +130,11 @@ test("submissions: anonymous quote one-click publish and titled Markdown article
     await expect(reader.locator("article a", { hasText: "bad" })).toHaveCount(0);
     expect(await reader.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 
-    // Earlier-notes archive includes the anonymous quote byline.
-    const archive = reader.locator(".note-archive");
-    await expect(archive).toContainText("投稿 · 匿名");
+    await expect(quoteLink).toContainText("投稿 · 匿名");
+    const articleFeed = await (await reader.request.get("/api/v1/notes")).text();
+    expect(articleFeed).not.toContain(articleEmail);
+    expect(articleFeed).not.toContain(quoteEmail);
+    await setHomeNote(page, articlePath, false);
 
     // 5. Spam submission: archive and permanently delete.
     await reader.goto("/submit");

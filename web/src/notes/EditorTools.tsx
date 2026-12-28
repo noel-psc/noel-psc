@@ -3,7 +3,7 @@ import type { ChainedCommands, Editor } from "@tiptap/core";
 import { AllSelection, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { useEditorState } from "@tiptap/react";
 import {
-  Bold, ChevronDown, Code, FileDown, FileUp, FileText, Heading2, Heading3, Highlighter, Image, Italic,
+  BetweenHorizontalStart, Bold, ChevronDown, Code, FileDown, FileUp, FileText, Heading2, Heading3, Highlighter, Image, Italic,
   KeyboardOff, Link2, List, ListChecks, ListOrdered, Minus, Pilcrow, Plus, Quote, Redo2, Sigma, SquareCode,
   SquareFunction, Strikethrough, Table2, TableColumnsSplit, TableRowsSplit, Trash2, Type, Underline, Undo2,
   type LucideIcon,
@@ -11,6 +11,7 @@ import {
 import { Modal } from "../components/Modal";
 import { safeNoteLink } from "./document";
 import { codeLanguages } from "./highlight";
+import { changeHomeBreak, homeBreakPosition } from "./homeBreak";
 import { ToolMenu, ToolPopover, useMobileBar, type Action } from "./EditorToolMenu";
 import "./editor-tools.css";
 
@@ -156,7 +157,11 @@ export function EditorTools({ editor, onImage, onImport, onExport, onCommandMenu
     ...(state.language === null ? [open("行内公式", SquareFunction, () => setDialog("inlineMath"), "inline math latex")] : []),
     open("独立公式", Sigma, () => setDialog("blockMath"), "块级公式 block math latex"),
     command("分割线", Minus, c => c.setHorizontalRule(), undefined, "hr divider"),
+    command("首页分界", BetweenHorizontalStart, c => c.command(changeHomeBreak(false)), undefined, "首页节选 继续阅读 home break excerpt"),
   ];
+  if ((menu?.name === "插入" || menu?.name === "/") && homeBreakPosition(editor.state.doc) !== null) {
+    insert.push(command("移除首页分界", Trash2, c => c.command(changeHomeBreak(true)), undefined, "自动节选 remove home break"));
+  }
   const table = [
     command("在上方插入行", TableRowsSplit, c => c.addRowBefore()),
     command("在下方插入行", TableRowsSplit, c => c.addRowAfter()),

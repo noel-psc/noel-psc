@@ -45,6 +45,15 @@ describe("Markdown paste detection", () => {
 });
 
 describe("note Markdown", () => {
+  it("keeps both sides of a home break without exporting it as a rule or an empty paragraph", () => {
+    const editor = editorFor({ type: "doc", content: [
+      { type: "paragraph", content: [{ type: "text", text: "渡口", marks: [{ type: "bold" }] }] },
+      { type: "homeBreak" },
+      { type: "paragraph", content: [{ type: "text", text: "夜雾散了。" }] },
+    ] });
+    expect(toMarkdown(editor)).toBe("**渡口**\n\n夜雾散了。");
+  });
+
   it("imports body headings without replacing the current document or selection", () => {
     const editor = editorFor();
     const before = editor.state;

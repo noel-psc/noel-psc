@@ -38,11 +38,12 @@ var (
 const defaultFont = "default"
 
 type noteText struct {
-	Title    *string                        `json:"title"`
-	Font     httpx.OptionalNullable[string] `json:"font"`
-	Author   httpx.OptionalNullable[string] `json:"author"`
-	Body     httpx.OptionalNullable[string] `json:"body"`
-	Document jsontext.Value                 `json:"document"`
+	Title        *string                        `json:"title"`
+	Font         httpx.OptionalNullable[string] `json:"font"`
+	ExcerptAfter httpx.OptionalNullable[int64]  `json:"excerptAfter"`
+	Author       httpx.OptionalNullable[string] `json:"author"`
+	Body         httpx.OptionalNullable[string] `json:"body"`
+	Document     jsontext.Value                 `json:"document"`
 }
 
 type noteRevision struct {
@@ -92,9 +93,12 @@ func (c *change) decode(w http.ResponseWriter, r *http.Request, op operation) er
 		}
 		c.Author.Value = trimText(c.Author.Value)
 	}
+	if c.ExcerptAfter.Null || c.ExcerptAfter.Value < 0 || c.ExcerptAfter.Value != 0 && c.Document == nil {
+		return invalidNote("请在正文段落后设置首页分界")
+	}
 	if c.Document != nil {
 		var err error
-		c.Body.Value, c.images, err = readDocument(c.Document)
+		c.Body.Value, c.images, err = readDraftDocument(c.Document, c.ExcerptAfter.Value)
 		if err != nil {
 			return err
 		}
@@ -222,7 +226,7 @@ func (c change) apply(ctx context.Context, q *store.Queries, code string, op ope
 	case create:
 		row, err := q.CreateNote(ctx, store.CreateNoteParams{
 			Code: code, Title: *c.Title, Author: c.Author.Value, Font: c.Font.Value,
-			Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+			Body: c.Body.Value, Document: string(c.Document), ExcerptAfter: c.ExcerptAfter.Value, UpdatedAt: now,
 		})
 		return store.GetNoteDraftRow(row), err
 	case save:
@@ -233,7 +237,7 @@ func (c change) apply(ctx context.Context, q *store.Queries, code string, op ope
 		row, err := q.SaveNote(ctx, store.SaveNoteParams{
 			Code: code, Revision: c.Revision, Title: *c.Title, SetAuthor: setAuthor, Author: c.Author.Value,
 			Font: sql.NullString{String: c.Font.Value, Valid: c.Font.Set},
-			Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+			Body: c.Body.Value, Document: string(c.Document), ExcerptAfter: c.ExcerptAfter.Value, UpdatedAt: now,
 		})
 		return store.GetNoteDraftRow(row), err
 	case publish:

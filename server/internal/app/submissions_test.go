@@ -72,10 +72,7 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 	}, nil, 202)
 
 	// Before review, nothing appears publicly.
-	emptyFeed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if emptyFeed.Latest != nil {
-		t.Fatalf("pending submission must not appear publicly: %#v", emptyFeed.Latest)
-	}
+	expectEmptyFeed(w, nil)
 
 	owner := w.unlock()
 	// Cross-origin GET to owner inbox is rejected because it returns emails.
@@ -102,6 +99,11 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 	w.request("POST", sub1.path()+"/accept", map[string]any{"revision": sub1.Revision + 1, "publish": true}, owner, 409)
 
 	// Public feed and permalink include attribution and never leak email.
+	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
+	if feed.Featured != nil || feed.Truncated || len(feed.Archive) != 1 || feed.Archive[0].Code != published.Code || feed.Archive[0].Author != "匿名" {
+		t.Fatalf("accepting a submission must only add it to the archive: %#v", feed)
+	}
+	selectHomeNote(w, owner, published)
 	_, feedRaw := w.request("GET", notesPath, nil, nil, 200)
 	if strings.Contains(string(feedRaw), quoteEmail) || strings.Contains(string(feedRaw), "email") {
 		t.Fatalf("email leaked in public feed: %s", string(feedRaw))
@@ -158,11 +160,10 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 		t.Fatalf("expected safe link preserved, got %s", docStr)
 	}
 
-	// Publish the edited draft.
-	time.Sleep(5 * time.Millisecond)
-	noteRequest[draftResponse](w, "POST", draftsPath+"/"+draft.Code+"/publish", map[string]any{"revision": preserved.Revision}, owner, 200)
-	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if feed.Latest == nil || feed.Latest.Author != "青岚子" || len(feed.Earlier) != 1 || feed.Earlier[0].Author != "匿名" {
+	// Publishing an edited submission leaves the selected anonymous quote in place.
+	changePublication(w, owner, preserved, "publish")
+	feed = noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
+	if feed.Featured == nil || feed.Featured.Code != published.Code || feed.Featured.Author != "匿名" || len(feed.Archive) != 1 || feed.Archive[0].Code != draft.Code || feed.Archive[0].Author != "青岚子" {
 		t.Fatalf("unexpected mixed feed: %#v", feed)
 	}
 
@@ -178,6 +179,15 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 	acceptedFromArchive := noteRequest[draftResponse](w, "POST", sub3.path()+"/accept", map[string]any{"revision": sub3.Revision + 1, "publish": false}, owner, 200)
 	if acceptedFromArchive.State != "draft" {
 		t.Fatalf("expected draft accepted from archive, got %#v", acceptedFromArchive)
+	}
+
+	// Direct publication also leaves an existing selection alone.
+	w.request("POST", submissionsPublicPath, map[string]string{"body": "又收到一封信。"}, nil, 202)
+	letter := listSubs(w, owner, "pending").Items[0]
+	direct := noteRequest[draftResponse](w, "POST", letter.path()+"/accept", map[string]any{"revision": letter.Revision, "publish": true}, owner, 200)
+	feed = noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
+	if feed.Featured == nil || feed.Featured.Code != published.Code || len(feed.Archive) != 2 || (feed.Archive[0].Code != direct.Code && feed.Archive[1].Code != direct.Code) {
+		t.Fatalf("direct publication replaced the home note or lost the submission: %#v", feed)
 	}
 
 	// Delete accepted submission record: linked published note must remain intact.

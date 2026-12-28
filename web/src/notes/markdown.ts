@@ -1,6 +1,7 @@
 import { Node, type Editor, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { isNoteImage, safeNoteLink } from "./document";
+import { noteContent } from "./homeBreak";
 
 // Plain clipboard text should keep the editor's normal paste behavior. In
 // particular, HTML examples and bare URLs aren't a request to parse Markdown.
@@ -175,5 +176,5 @@ export function parseMarkdown(editor: Editor, source: string): JSONContent {
 }
 
 export function toMarkdown(editor: Editor): string {
-  return managerFor(editor).serialize(editor.getJSON());
+  return managerFor(editor).serialize(noteContent(editor.state.doc).document);
 }

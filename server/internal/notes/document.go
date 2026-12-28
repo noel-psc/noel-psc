@@ -13,6 +13,7 @@ import (
 const (
 	invalidDocument = invalidNote("正文格式不受支持，请检查排版、链接和插图")
 	imagePath       = "/api/v1/note-images/"
+	blockSeparator  = "\n\n"
 )
 
 var (
@@ -22,15 +23,15 @@ var (
 
 type node struct {
 	Type    string         `json:"type"`
-	Text    literal        `json:"text"`
-	Attrs   attributes     `json:"attrs"`
-	Marks   elements[mark] `json:"marks"`
-	Content elements[node] `json:"content"`
+	Text    literal        `json:"text,omitzero"`
+	Attrs   attributes     `json:"attrs,omitzero"`
+	Marks   elements[mark] `json:"marks,omitzero"`
+	Content elements[node] `json:"content,omitzero"`
 }
 
 type mark struct {
 	Type  string     `json:"type"`
-	Attrs attributes `json:"attrs"`
+	Attrs attributes `json:"attrs,omitzero"`
 }
 
 // Tiptap omits unused fields. A null field is distinct from an omitted one.
@@ -143,26 +144,44 @@ func validMarks(marks []mark) bool {
 }
 
 type documentText struct {
-	text    strings.Builder
-	started bool
-	images  map[string]struct{}
+	text          strings.Builder
+	started       bool
+	collectImages bool
+	images        map[string]struct{}
 }
 
 func readDocument(raw jsontext.Value) (string, map[string]struct{}, error) {
-	var d documentText
-	if _, err := decodeDocument(raw, &d); err != nil {
+	return readDraftDocument(raw, 0)
+}
+
+func readDraftDocument(raw jsontext.Value, after int64) (string, map[string]struct{}, error) {
+	d := documentText{collectImages: true}
+	blocks, err := decodeDocument(raw, &d)
+	if err != nil {
 		return "", nil, err
+	}
+	if after < 0 || after > int64(len(blocks)) {
+		return "", nil, invalidExcerptAfter
 	}
 	return d.text.String(), d.images, nil
 }
 
 // A nil collector validates the tree without rebuilding the published text and image index.
 func decodeDocument(raw jsontext.Value, d *documentText) ([]node, error) {
+	blocks, err := unmarshalDocument(raw)
+	if err != nil || !d.blocks(blocks) {
+		return nil, invalidDocument
+	}
+	return blocks, nil
+}
+
+// Callers must validate every block with documentText.block before using the document.
+func unmarshalDocument(raw jsontext.Value) ([]node, error) {
 	var root struct {
 		Type    string         `json:"type"`
 		Content elements[node] `json:"content"`
 	}
-	if err := json.Unmarshal(raw, &root, json.RejectUnknownMembers(true)); err != nil || root.Type != "doc" || !d.blocks(root.Content) {
+	if err := json.Unmarshal(raw, &root, json.RejectUnknownMembers(true)); err != nil || root.Type != "doc" || len(root.Content) == 0 {
 		return nil, invalidDocument
 	}
 	return root.Content, nil
@@ -180,14 +199,14 @@ func (d *documentText) startBlock() {
 		return
 	}
 	if d.started {
-		d.text.WriteString("\n\n")
+		d.text.WriteString(blockSeparator)
 	}
 	d.started = true
 }
 
 func (d *documentText) blocks(nodes []node) bool {
 	for _, n := range nodes {
-		if n.Text != "" || n.Marks != nil || !d.block(n) {
+		if !d.block(n) {
 			return false
 		}
 	}
@@ -195,6 +214,9 @@ func (d *documentText) blocks(nodes []node) bool {
 }
 
 func (d *documentText) block(n node) bool {
+	if n.Text != "" || n.Marks != nil {
+		return false
+	}
 	a := n.Attrs
 	switch n.Type {
 	case "paragraph":
@@ -272,10 +294,12 @@ func (d *documentText) image(a attributes) bool {
 	if d == nil {
 		return true
 	}
-	if d.images == nil {
-		d.images = make(map[string]struct{})
+	if d.collectImages {
+		if d.images == nil {
+			d.images = make(map[string]struct{})
+		}
+		d.images[src[len(imagePath):]] = struct{}{}
 	}
-	d.images[src[len(imagePath):]] = struct{}{}
 	caption, _ := a["title"].(string)
 	if strings.TrimSpace(caption) == "" {
 		caption, _ = a["alt"].(string)

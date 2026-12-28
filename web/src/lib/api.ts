@@ -117,6 +117,8 @@ export type NoteNode = components["schemas"]["NoteNode"];
 export type NoteMark = components["schemas"]["NoteMark"];
 export type NoteImage = components["schemas"]["NoteImage"];
 export type NoteDraft = components["schemas"]["NoteDraft"];
+export type CreateNoteRequest = components["schemas"]["CreateNoteRequest"];
+export type NotePreview = components["schemas"]["NotePreview"];
 export type WorkspaceNote = components["schemas"]["WorkspaceNote"];
 export type NoteFeed = components["schemas"]["NoteFeed"];
 export type PublishedNote = components["schemas"]["PublishedNote"];
@@ -137,7 +139,10 @@ export const notesApi = {
   list: () => requestJSON<WorkspaceNote[]>(drafts),
   draft: (code: string) => requestJSON<NoteDraft>(draftPath(code)),
   uploadImage: (file: File) => requestJSON<NoteImage>("/api/v1/workspace/note-images", { method: "POST", body: file }),
-  create: (body: components["schemas"]["CreateNoteRequest"]) => requestJSON<NoteDraft>(drafts, { method: "POST", body }),
+  create: (body: CreateNoteRequest) => requestJSON<NoteDraft>(drafts, { method: "POST", body }),
+  preview: (body: CreateNoteRequest) => requestJSON<NotePreview>(`${drafts}/preview`, { method: "POST", body }),
+  setHome: (code: string, body: components["schemas"]["SetHomeNoteRequest"]) =>
+    requestJSON<void>(`${draftPath(code)}/home`, { method: "PUT", body }),
   save: (code: string, body: components["schemas"]["SaveNoteRequest"]) =>
     requestJSON<NoteDraft>(draftPath(code), { method: "PUT", body }),
   publish: (code: string, revision: number) => requestJSON<NoteDraft>(`${draftPath(code)}/publish`, {

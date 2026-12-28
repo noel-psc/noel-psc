@@ -5,19 +5,20 @@ import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastContext";
-import { notesApi, type NoteDocument, type NoteDraft, type NoteFont } from "../lib/api";
-import { NoteArticle, NoteFontStyle } from "./NoteArticle";
+import { notesApi, type NoteDraft, type NoteFont } from "../lib/api";
+import { NoteFontStyle } from "./NoteArticle";
 import { NoteData, NOTE_STATES } from "./NoteData";
 import { EditorTools } from "./EditorTools";
 import { CommentSwitch } from "../messages/CommentSwitch";
-import { literalDocument } from "./document";
+import { editorDocument } from "./homeBreak";
 import { makeExtensions } from "./extensions";
 import { useNoteDraft, type Confirmation } from "./useNoteDraft";
 import { useNoteFiles } from "./useNoteFiles";
+import { useNotePreview } from "./useNotePreview";
 import "./editor.css";
 
 const CONFIRMATIONS = {
-  publish: { title: "发布小记？", action: "确认发布", detail: "发布后，任何人都可以在首页和小记链接中阅读正文、查看插图。" },
+  publish: { title: "发布小记？", action: "确认发布", detail: "发布后，小记会列入首页目录。任何人都可以打开链接阅读正文、查看插图。" },
   update: { title: "更新公开稿？", action: "确认更新", detail: "当前草稿将替换公开稿，任何人都可以阅读。原链接和发布日期不变。" },
   withdraw: { title: "撤回小记？", action: "确认撤回", detail: "小记将从首页移除，原链接也将无法访问。草稿会保留。" },
   remove: { title: "删除草稿？", action: "确认删除", detail: "这篇小记、未保存的修改及该文的留言和回复都会永久删除，无法恢复。" },
@@ -44,11 +45,9 @@ function Editor({ initial, checkAccess }: EditorProps) {
   const showAuthor = Boolean(initial?.author || author);
   const [composing, setComposing] = useState(false);
   const [searching, setSearching] = useState(false);
-  const [previewDate, setPreviewDate] = useState<string | null>(null);
-  const preview = previewDate !== null;
   const [options] = useState(() => ({
     extensions: makeExtensions(),
-    content: initial?.document ?? literalDocument(initial?.body ?? ""),
+    content: editorDocument(initial),
   }));
   const editor = useEditor({
     ...options,
@@ -68,7 +67,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
   });
   const files = useNoteFiles(editor, title, setTitle, checkAccess);
   const {
-    draft, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,
+    draft, draftInput, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,
     confirmation, showDialog, save, confirm, blocker,
   } = useNoteDraft(editor, {
     initial,
@@ -79,6 +78,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
     uploading: !!files.progress,
     paused: files.pending || composing || searching,
   });
+  const { active: preview, toggle, controls, article } = useNotePreview(draftInput, font, draft, checkAccess);
   const dialog = confirmation && CONFIRMATIONS[confirmation];
   const pending = busy || !!files.progress;
   const charCount = doc.textContent.replace(/\s+/g, "").length;
@@ -121,8 +121,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
           </span>
         )}
         <div className="note-actions">
-          <button type="button" className="site-control px-3" disabled={pending || (empty && !preview)}
-            onClick={() => setPreviewDate(preview ? null : new Date().toISOString())}>
+          <button type="button" className="site-control px-3" disabled={!preview && (pending || empty)} onClick={toggle}>
             {preview ? "继续编辑" : "预览"}
           </button>
           <button type="button" className="site-control px-3" disabled={!canSave} onClick={save}>
@@ -139,14 +138,17 @@ function Editor({ initial, checkAccess }: EditorProps) {
           )}
         </div>
       </div>
-      <div className="note-fonts" role="radiogroup" aria-label="整篇字体">
-        <span aria-hidden>字体</span>
-        {FONTS.map(([value, label, name]) => (
-          <label key={value} title={name}>
-            <input type="radio" name="note-font" value={value} checked={font === value} onChange={() => setFont(value)} />
-            <span>{label}</span>
-          </label>
-        ))}
+      <div className="note-layout">
+        <div className="note-fonts" role="radiogroup" aria-label="整篇字体">
+          <span aria-hidden>字体</span>
+          {FONTS.map(([value, label, name]) => (
+            <label key={value} title={name}>
+              <input type="radio" name="note-font" value={value} checked={font === value} onChange={() => setFont(value)} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        {controls}
       </div>
       <div className="note-page">
         {conflict && (
@@ -159,8 +161,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
         )}
         {!dialog && (validation || error) && <p className="workspace-error mb-4" role="alert">{validation || error}</p>}
         {!dirty && draft && !hasBody && !conflict && <p className="mb-4 text-sm text-[var(--ink-muted)]">写下正文后才能发布。</p>}
-        {preview && <NoteArticle title={title.trim()} author={author.trim() || undefined} font={font} body="" document={doc.toJSON() as NoteDocument}
-          publishedAt={draft?.publishedAt ?? previewDate} />}
+        {article}
         <div hidden={preview} className="note-fields" data-font={font} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
           {!preview && <NoteFontStyle font={font} />}
           <h1 className="sr-only">{draft ? "编辑小记" : "写小记"}</h1>

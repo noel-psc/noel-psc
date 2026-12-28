@@ -529,7 +529,7 @@ func TestMessagesMigrateVersionSix(t *testing.T) {
 	}
 	current := noteRequest[draftResponse](w, "GET", draftsPath+"/"+code, nil, owner, 200)
 	public := noteRequest[publicResponse](w, "GET", notesPath+"/"+code, nil, nil, 200)
-	if current.Revision != 8 || current.Title != "草稿" || current.UpdatedAt.UnixMilli() != 2000 || public.Title != "旧文" || public.PublishedAt.UnixMilli() != 1000 {
+	if current.Revision != 8 || current.ExcerptAfter != 0 || current.Title != "草稿" || current.UpdatedAt.UnixMilli() != 2000 || public.Title != "旧文" || public.PublishedAt.UnixMilli() != 1000 {
 		t.Fatal("migration changed an existing draft or its public version")
 	}
 	expectDocument(t, current.Document, draft)

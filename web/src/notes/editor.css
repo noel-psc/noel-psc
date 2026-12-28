@@ -25,18 +25,27 @@
   cursor: default;
 }
 .note-actions .workspace-primary:disabled { background: var(--surface-high); }
-.note-fonts {
+.note-layout {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 1rem;
+  margin-top: 0.375rem;
+}
+.note-fonts,
+.note-preview-switch {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: clamp(2px, 1vw, 0.625rem);
-  margin-top: 0.375rem;
   color: var(--ink-muted);
   font-size: 0.875rem;
 }
 .note-fonts > span { margin-inline-end: 0.5rem; }
 .note-fonts label { position: relative; }
 .note-fonts input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.note-fonts label span {
+.note-fonts label span,
+.note-preview-switch button {
   display: grid;
   place-items: center;
   min-width: 44px;
@@ -45,16 +54,31 @@
   white-space: nowrap;
   font-weight: 500;
 }
-.note-fonts input:checked + span {
+.note-preview-switch button { cursor: pointer; }
+.note-fonts input:checked + span,
+.note-preview-switch button[aria-pressed="true"] {
   color: var(--primary);
   text-decoration: underline 2px;
   text-underline-offset: 0.45em;
 }
-.note-fonts input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
+.note-fonts input:focus-visible + span,
+.note-preview-switch button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 @media (hover: hover) {
-  .note-fonts label:hover { color: var(--ink); }
+  .note-fonts label:hover, .note-preview-switch button:hover { color: var(--ink); }
 }
 .note-page { margin-top: clamp(0.875rem, 1.5vw, 1.5rem); }
+/* Let the real reading spread use the same space as the public page, keeping
+   the editor controls in their usual column. */
+.journal-content:has(.note-home-preview),
+.note-writing:has(.note-home-preview) { max-width: none; }
+.note-writing:has(.note-home-preview) > :is(.note-heading, .note-layout),
+.note-page:has(.note-home-preview) > :not(.note-home-preview) {
+  max-width: 42rem;
+  margin-inline: auto;
+}
+@media (max-width: 36rem) {
+  .note-writing:has(.note-home-preview) { padding-inline: 0; }
+}
 .note-secondary {
   justify-content: space-between;
   padding-top: 0.5rem;
@@ -112,6 +136,20 @@
   height: 0;
 }
 .note-canvas .ProseMirror-selectednode { outline: 2px solid var(--primary); outline-offset: 2px; }
+.note-canvas .note-home-break {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  color: var(--primary);
+  font: 500 0.875rem/1.5 var(--font-sans);
+  cursor: pointer;
+  user-select: none;
+}
+/* Keep the label out of copied text and HTML. */
+.note-home-break::before { content: attr(aria-label) " · 继续阅读"; }
+.note-home-break:last-child::before { content: attr(aria-label) " · 展示全文"; }
+.note-home-break::after { content: ""; flex: 1; border-top: 1px dashed currentColor; }
 .note-canvas .tiptap-mathematics-render { cursor: pointer; }
 .note-canvas .note-photo { position: relative; }
 .note-canvas .note-photo img { cursor: grab; }

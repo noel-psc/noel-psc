@@ -1,6 +1,7 @@
 /// <reference lib="es2024.promise" />
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { setHomeNote } from "./homeNote";
 import { expectPageToFit } from "./layout";
 
 async function unlockNotes(page: Page) {
@@ -116,7 +117,14 @@ test("journal: only confirmed text reaches the feed, permalink and archive", asy
     expect((await reader.request.get(`/api/v1${path}`)).status()).toBe(404);
     await confirm(page, "发布", "确认发布");
     await reader.reload();
+    const archive = reader.locator(".note-archive");
+    const firstLink = archive.getByRole("link", { name: title });
+    await expect(firstLink).toHaveAttribute("href", path);
+    await expect(reader.getByText("一辆自行车经过。")).toHaveCount(0);
+    await setHomeNote(page, path, true);
+    await reader.reload();
     await expect(reader.locator("article")).toContainText("一辆自行车经过。");
+    await expect(firstLink).toHaveCount(0);
     await expect(reader.getByText("继续阅读")).toHaveCount(0);
     await reader.getByRole("link", { name: title }).click();
     await expect(reader).toHaveURL(path);
@@ -139,7 +147,12 @@ test("journal: only confirmed text reaches the feed, permalink and archive", asy
     const longPath = await writeDraft(page, "一段回程", longText);
     await confirm(page, "发布", "确认发布");
     await reader.goto("/");
-    await expect(reader.getByRole("heading", { name: "更早的小记" })).toBeVisible();
+    await expect(reader.locator("article")).toContainText(revision);
+    await expect(archive.getByRole("link", { name: /一段回程/ })).toHaveAttribute("href", longPath);
+    await setHomeNote(page, longPath, true);
+    await reader.reload();
+    await expect(reader.getByRole("heading", { name: "其他小记", exact: true })).toBeVisible();
+    await expect(firstLink).toHaveAttribute("href", path);
     await expectPageToFit(reader);
     await expect(reader.getByRole("link", { name: "向小记投稿" })).toHaveAttribute("href", "/submit");
     await expect(reader.locator("article")).not.toContainText("最后一班车");
@@ -161,6 +174,11 @@ test("journal: only confirmed text reaches the feed, permalink and archive", asy
     await reader.goto(longPath);
     await expect(reader.getByRole("heading", { name: "找不到这篇小记" })).toBeVisible();
     await reader.goto("/");
+    await expect(reader.getByRole("heading", { name: "小记", exact: true, level: 1 })).toBeVisible();
+    await expect(reader.locator("article")).toHaveCount(0);
+    await expect(reader.getByRole("link", { name: /一段回程/ })).toHaveCount(0);
+    await firstLink.click();
+    await expect(reader).toHaveURL(path);
     await expect(reader.locator("article")).toContainText(revision);
     await page.goto(`/workspace${path}`);
     await confirm(page, "撤回", "确认撤回");
@@ -311,6 +329,7 @@ test("journal: untitled notes have a date permalink and render as text; locking 
   const literal = "我在手册中看到了 <strong>这行字</strong>。";
   const path = await writeDraft(page, "", literal);
   await confirm(page, "发布", "确认发布");
+  await setHomeNote(page, path, true);
   await page.getByRole("navigation").getByRole("link", { name: "小记" }).click();
   await expect(page.locator("article")).toContainText(literal);
   await expect(page.locator("article strong")).toHaveCount(0);
@@ -535,19 +554,27 @@ test("journal: inline images, captions and widths follow the published snapshot"
     await expect(page.locator(".note-state")).toContainText("已保存");
     const path = new URL(page.url()).pathname.replace("/workspace", "");
     await confirm(page, "发布", "确认发布");
+    await setHomeNote(page, path, true);
     const guest = await reader.newPage();
-    await guest.goto(path);
-    await expect(guest.getByAltText("蓝底白字的路牌")).toBeVisible();
-    await expect(guest.locator("figcaption")).toHaveText("河边的路牌");
-    expect(await guest.locator("figure").evaluate(el => el.style.width)).toBe("25%");
+    for (const url of [path, "/"]) {
+      await guest.goto(url);
+      await expect(guest.getByAltText("蓝底白字的路牌")).toBeVisible();
+      await expect(guest.locator("figcaption")).toHaveText("河边的路牌");
+      expect(await guest.locator("figure").evaluate(el => el.style.width)).toBe("25%");
+    }
     expect((await reader.request.get(src)).status()).toBe(200);
     await button(page, "图片设置").click();
     await button(page, "移除图片").click();
     await expect(image).toHaveCount(0);
     await page.getByLabel("正文", { exact: true }).fill("下一稿不含插图。");
     await expect(button(page, "更新公开稿")).toBeEnabled();
+    await guest.reload();
+    await expect(guest.getByAltText("蓝底白字的路牌")).toBeVisible();
     expect((await reader.request.get(src)).status()).toBe(200);
     await confirm(page, "更新公开稿", "确认更新");
+    await guest.reload();
+    await expect(guest.locator("article")).toContainText("下一稿不含插图。");
+    await expect(guest.locator("figure")).toHaveCount(0);
     expect((await reader.request.get(src)).status()).toBe(404);
     await confirm(page, "撤回", "确认撤回");
   } finally { await reader.close(); }
