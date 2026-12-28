@@ -498,6 +498,25 @@ paths:
         '204': { description: Locked }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /api/v1/workspace/counts:
+    get:
+      operationId: getWorkspaceCounts
+      summary: Return pending moderation counts for reader messages and note submissions
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: Pending counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pendingMessages, pendingSubmissions]
+                properties:
+                  pendingMessages: { type: integer, minimum: 0 }
+                  pendingSubmissions: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/v1/workspace/items:
     get:
       operationId: listWorkspaceItems

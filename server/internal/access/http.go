@@ -101,6 +101,9 @@ func setCookie(w http.ResponseWriter, r *http.Request, name, path, token string,
 func decode(w http.ResponseWriter, r *http.Request, body any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := json.UnmarshalRead(r.Body, body, json.RejectUnknownMembers(true)); err != nil {
+		if httpx.IsBodyTooLarge(err) {
+			return &Error{http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "请求体过大"}
+		}
 		return invalid("请求体 JSON 格式错误")
 	}
 	return nil
@@ -109,7 +112,7 @@ func decode(w http.ResponseWriter, r *http.Request, body any) error {
 func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	if err != nil {
 		if !WriteError(w, r, err) {
-			httpx.WriteError(w, r, 500, "INTERNAL_ERROR", "服务器内部错误")
+			httpx.WriteInternalError(w, r, err)
 		}
 		return
 	}

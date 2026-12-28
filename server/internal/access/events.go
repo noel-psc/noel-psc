@@ -41,7 +41,12 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, i item) {
 		respond(w, r, nil, err)
 		return
 	}
-	ch, _, unsubscribe := s.broker.Subscribe(i.topic())
+	clientIP := httpx.ClientIP(r, s.trustedProxies)
+	ch, _, unsubscribe, ok := s.broker.SubscribeLimited(i.topic(), clientIP)
+	if !ok {
+		httpx.WriteError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "实时连接数已达上限，请稍后再试")
+		return
+	}
 	defer unsubscribe()
 	var locks <-chan realtime.Event
 	if grant.role == "owner" {

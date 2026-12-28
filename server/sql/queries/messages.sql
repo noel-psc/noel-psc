@@ -39,3 +39,6 @@ WHERE id = ? AND revision = ?;
 
 -- name: DeleteMessage :execrows
 DELETE FROM reader_messages WHERE id = ? AND revision = ?;
+
+-- name: CountPendingReaderMessages :one
+SELECT COUNT(*) FROM reader_messages WHERE status = 'pending';

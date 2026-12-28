@@ -23,6 +23,17 @@ func (q *Queries) ClearNoteImageRefs(ctx context.Context, arg ClearNoteImageRefs
 	return err
 }
 
+const countPendingNoteSubmissions = `-- name: CountPendingNoteSubmissions :one
+SELECT COUNT(*) FROM note_submissions WHERE status = 'pending'
+`
+
+func (q *Queries) CountPendingNoteSubmissions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingNoteSubmissions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createNote = `-- name: CreateNote :one
 INSERT INTO notes(code, title, author, body, document, updated_at) VALUES (?, ?, ?, ?, ?, ?)
 RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision
@@ -175,7 +186,7 @@ func (q *Queries) DeleteUnusedNoteImages(ctx context.Context) (int64, error) {
 }
 
 const getLatestNote = `-- name: GetLatestNote :one
-SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
+SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at, published_revision,
        CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1
 `
@@ -186,6 +197,7 @@ type GetLatestNoteRow struct {
 	PublishedAuthor   string
 	Excerpt           string
 	PublishedAt       int64
+	PublishedRevision int64
 	PublishedDocument string
 }
 
@@ -198,6 +210,7 @@ func (q *Queries) GetLatestNote(ctx context.Context) (GetLatestNoteRow, error) {
 		&i.PublishedAuthor,
 		&i.Excerpt,
 		&i.PublishedAt,
+		&i.PublishedRevision,
 		&i.PublishedDocument,
 	)
 	return i, err
@@ -237,7 +250,9 @@ func (q *Queries) GetNoteDraft(ctx context.Context, code string) (GetNoteDraftRo
 }
 
 const getNoteImage = `-- name: GetNoteImage :one
-SELECT mime, data FROM note_images i WHERE i.id = ?1
+SELECT mime, data,
+       CAST(EXISTS(SELECT 1 FROM note_image_refs r WHERE r.image_id = i.id AND r.published = 1) AS INTEGER) AS is_published
+FROM note_images i WHERE i.id = ?1
 AND (?2 = 1 OR EXISTS (
     SELECT 1 FROM note_image_refs r WHERE r.image_id = i.id AND r.published = 1
 ))
@@ -249,19 +264,20 @@ type GetNoteImageParams struct {
 }
 
 type GetNoteImageRow struct {
-	Mime string
-	Data []byte
+	Mime        string
+	Data        []byte
+	IsPublished int64
 }
 
 func (q *Queries) GetNoteImage(ctx context.Context, arg GetNoteImageParams) (GetNoteImageRow, error) {
 	row := q.db.QueryRowContext(ctx, getNoteImage, arg.ID, arg.Owner)
 	var i GetNoteImageRow
-	err := row.Scan(&i.Mime, &i.Data)
+	err := row.Scan(&i.Mime, &i.Data, &i.IsPublished)
 	return i, err
 }
 
 const getPublishedNote = `-- name: GetPublishedNote :one
-SELECT code, published_title, published_author, published_body, published_document, published_at FROM notes WHERE code = ? AND published_at > 0
+SELECT code, published_title, published_author, published_body, published_document, published_at, published_revision FROM notes WHERE code = ? AND published_at > 0
 `
 
 type GetPublishedNoteRow struct {
@@ -271,6 +287,7 @@ type GetPublishedNoteRow struct {
 	PublishedBody     string
 	PublishedDocument string
 	PublishedAt       int64
+	PublishedRevision int64
 }
 
 func (q *Queries) GetPublishedNote(ctx context.Context, code string) (GetPublishedNoteRow, error) {
@@ -283,6 +300,7 @@ func (q *Queries) GetPublishedNote(ctx context.Context, code string) (GetPublish
 		&i.PublishedBody,
 		&i.PublishedDocument,
 		&i.PublishedAt,
+		&i.PublishedRevision,
 	)
 	return i, err
 }
@@ -316,6 +334,84 @@ func (q *Queries) ListEarlierNotes(ctx context.Context) ([]ListEarlierNotesRow, 
 			&i.PublishedAuthor,
 			&i.PublishedAt,
 			&i.Opening,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedNoteSlugs = `-- name: ListPublishedNoteSlugs :many
+SELECT code, published_at, updated_at
+FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC
+`
+
+type ListPublishedNoteSlugsRow struct {
+	Code        string
+	PublishedAt int64
+	UpdatedAt   int64
+}
+
+func (q *Queries) ListPublishedNoteSlugs(ctx context.Context) ([]ListPublishedNoteSlugsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishedNoteSlugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublishedNoteSlugsRow{}
+	for rows.Next() {
+		var i ListPublishedNoteSlugsRow
+		if err := rows.Scan(&i.Code, &i.PublishedAt, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedNotesForRSS = `-- name: ListPublishedNotesForRSS :many
+SELECT code, published_title, published_author, CAST(substr(published_body, 1, 320) AS TEXT) AS excerpt, published_at, updated_at
+FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 20
+`
+
+type ListPublishedNotesForRSSRow struct {
+	Code            string
+	PublishedTitle  string
+	PublishedAuthor string
+	Excerpt         string
+	PublishedAt     int64
+	UpdatedAt       int64
+}
+
+func (q *Queries) ListPublishedNotesForRSS(ctx context.Context) ([]ListPublishedNotesForRSSRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishedNotesForRSS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublishedNotesForRSSRow{}
+	for rows.Next() {
+		var i ListPublishedNotesForRSSRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.PublishedTitle,
+			&i.PublishedAuthor,
+			&i.Excerpt,
+			&i.PublishedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

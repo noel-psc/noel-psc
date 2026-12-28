@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +62,16 @@ func (w *workspaceTest) request(method, path string, body any, headers map[strin
 	if resp.StatusCode != want {
 		w.t.Fatalf("%s %s got %d want %d", method, path, resp.StatusCode, want)
 	}
-	if !bytes.Contains([]byte(resp.Header.Get("Cache-Control")), []byte("no-store")) {
+	isPublicCacheable := method == http.MethodGet && want == http.StatusOK && (
+		path == notesPath ||
+			strings.HasPrefix(path, notesPath+"/") ||
+			strings.HasPrefix(path, "/api/v1/note-images/"))
+	cc := resp.Header.Get("Cache-Control")
+	if isPublicCacheable {
+		if !bytes.Contains([]byte(cc), []byte("no-store")) && !bytes.Contains([]byte(cc), []byte("no-cache")) {
+			w.t.Fatalf("cacheable route %s missing revalidation Cache-Control: %q", path, cc)
+		}
+	} else if !bytes.Contains([]byte(cc), []byte("no-store")) {
 		w.t.Fatal("private response is cacheable")
 	}
 	if bytes.Contains(raw, []byte(w.secret)) {

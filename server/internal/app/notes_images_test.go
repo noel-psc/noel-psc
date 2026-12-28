@@ -149,8 +149,23 @@ func TestNotesImagesFollowPublications(t *testing.T) {
 	d := create(imageDocument(first))
 	path := draftsPath + "/" + d.Code
 	w.request("GET", first, nil, nil, 404)
+	draftResp, _ := w.request("GET", first, nil, owner, 200)
+	if !bytes.Contains([]byte(draftResp.Header.Get("Cache-Control")), []byte("no-store")) || draftResp.Header.Get("ETag") != "" {
+		t.Fatalf("private draft image must be no-store without ETag: %q %q", draftResp.Header.Get("Cache-Control"), draftResp.Header.Get("ETag"))
+	}
 	d = changePublication(w, owner, d, "publish")
-	w.request("GET", first, nil, nil, 200)
+	pubResp, _ := w.request("GET", first, nil, nil, 200)
+	if pubETag := pubResp.Header.Get("ETag"); pubETag == "" {
+		t.Fatal("published image should expose ETag")
+	} else {
+		req304 := httptest.NewRequest(http.MethodGet, first, nil)
+		req304.Header.Set("If-None-Match", pubETag)
+		rec304 := httptest.NewRecorder()
+		w.app.Handler().ServeHTTP(rec304, req304)
+		if rec304.Code != http.StatusNotModified {
+			t.Fatalf("expected 304 for published image ETag, got %d", rec304.Code)
+		}
+	}
 	save := func(src string, revision int64) map[string]any {
 		return map[string]any{"title": "", "document": imageDocument(src), "revision": revision}
 	}

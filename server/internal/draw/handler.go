@@ -35,7 +35,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 func (h *Handler) createRoom(w http.ResponseWriter, r *http.Request) {
 	var req CreateRoomRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.CreateRoom(r.Context(), req)
@@ -59,7 +59,7 @@ func (h *Handler) updateRoom(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	var req UpdateRoomRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.UpdateRoom(r.Context(), code, r.Header.Get("X-Manage-Token"), req)
@@ -75,7 +75,7 @@ func (h *Handler) addCandidates(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	var req AddCandidatesRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.AddCandidates(r.Context(), code, r.Header.Get("X-Manage-Token"), req)
@@ -109,7 +109,7 @@ func (h *Handler) executeRound(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	var req ExecuteRoundRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.ExecuteRound(r.Context(), code, r.Header.Get("X-Manage-Token"), req)
@@ -144,5 +144,5 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, de.Status, de.Code, de.Message)
 		return
 	}
-	httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
+	httpx.WriteInternalError(w, r, err)
 }

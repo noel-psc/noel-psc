@@ -84,6 +84,6 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errSubmissionConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "SUBMISSION_CONFLICT", err.Error())
 	default:
-		httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
+		httpx.WriteInternalError(w, r, err)
 	}
 }

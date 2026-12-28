@@ -67,7 +67,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "MESSAGE_CONFLICT", errConflict.Error())
 	default:
-		httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
+		httpx.WriteInternalError(w, r, err)
 	}
 }
 
@@ -75,6 +75,9 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) error {
 	// Allow the full text limit even when every code point is a JSON surrogate pair.
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := json.UnmarshalRead(r.Body, dst, json.RejectUnknownMembers(true)); err != nil {
+		if httpx.IsBodyTooLarge(err) {
+			return &access.Error{Status: http.StatusRequestEntityTooLarge, Code: "PAYLOAD_TOO_LARGE", Message: "请求体过大"}
+		}
 		return invalid("请求体 JSON 格式错误")
 	}
 	return nil

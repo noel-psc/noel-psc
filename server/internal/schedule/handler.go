@@ -35,7 +35,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 func (h *Handler) createPoll(w http.ResponseWriter, r *http.Request) {
 	var req CreatePollRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.CreatePoll(r.Context(), req)
@@ -64,7 +64,7 @@ func (h *Handler) updatePoll(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	var req UpdatePollRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.UpdatePoll(r.Context(), code, r.Header.Get("X-Manage-Token"), req)
@@ -80,7 +80,7 @@ func (h *Handler) upsertResponse(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	var req UpsertResponseRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return
 	}
 	res, err := h.svc.UpsertResponse(
@@ -146,5 +146,5 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, de.Status, de.Code, de.Message)
 		return
 	}
-	httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
+	httpx.WriteInternalError(w, r, err)
 }

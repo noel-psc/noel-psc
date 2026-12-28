@@ -42,6 +42,17 @@ func (q *Queries) AddReaderMessage(ctx context.Context, arg AddReaderMessagePara
 	return result.RowsAffected()
 }
 
+const countPendingReaderMessages = `-- name: CountPendingReaderMessages :one
+SELECT COUNT(*) FROM reader_messages WHERE status = 'pending'
+`
+
+func (q *Queries) CountPendingReaderMessages(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingReaderMessages)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteMessage = `-- name: DeleteMessage :execrows
 DELETE FROM reader_messages WHERE id = ? AND revision = ?
 `

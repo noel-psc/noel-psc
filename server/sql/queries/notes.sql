@@ -1,5 +1,5 @@
 -- name: GetLatestNote :one
-SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
+SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at, published_revision,
        CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1;
 
@@ -9,7 +9,7 @@ SELECT code, published_title, published_author, published_at,
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT -1 OFFSET 1;
 
 -- name: GetPublishedNote :one
-SELECT code, published_title, published_author, published_body, published_document, published_at FROM notes WHERE code = ? AND published_at > 0;
+SELECT code, published_title, published_author, published_body, published_document, published_at, published_revision FROM notes WHERE code = ? AND published_at > 0;
 
 -- name: ListWorkspaceNotes :many
 SELECT code, title, author, revision, updated_at, published_revision,
@@ -64,7 +64,9 @@ DELETE FROM notes WHERE code = ? AND revision = ? AND published_at = 0;
 INSERT INTO note_images(id, mime, data, touched_at) VALUES (?, ?, ?, unixepoch());
 
 -- name: GetNoteImage :one
-SELECT mime, data FROM note_images i WHERE i.id = sqlc.arg(id)
+SELECT mime, data,
+       CAST(EXISTS(SELECT 1 FROM note_image_refs r WHERE r.image_id = i.id AND r.published = 1) AS INTEGER) AS is_published
+FROM note_images i WHERE i.id = sqlc.arg(id)
 AND (sqlc.arg(owner) = 1 OR EXISTS (
     SELECT 1 FROM note_image_refs r WHERE r.image_id = i.id AND r.published = 1
 ));
@@ -84,3 +86,14 @@ WHERE draft.code = sqlc.arg(code) AND draft.published = 0;
 -- name: DeleteUnusedNoteImages :execrows
 DELETE FROM note_images WHERE touched_at < unixepoch() - 86400
   AND NOT EXISTS (SELECT 1 FROM note_image_refs r WHERE r.image_id = note_images.id);
+
+-- name: CountPendingNoteSubmissions :one
+SELECT COUNT(*) FROM note_submissions WHERE status = 'pending';
+
+-- name: ListPublishedNotesForRSS :many
+SELECT code, published_title, published_author, CAST(substr(published_body, 1, 320) AS TEXT) AS excerpt, published_at, updated_at
+FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 20;
+
+-- name: ListPublishedNoteSlugs :many
+SELECT code, published_at, updated_at
+FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC;

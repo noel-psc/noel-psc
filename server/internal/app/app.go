@@ -64,6 +64,11 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
+	mux.HandleFunc("GET /rss.xml", a.handleRSS)
+	mux.HandleFunc("GET /feed.xml", a.handleRSS)
+	mux.HandleFunc("GET /robots.txt", a.handleRobots)
+	mux.HandleFunc("GET /sitemap.xml", a.handleSitemap)
+	mux.HandleFunc("GET /api/v1/workspace/counts", a.handleWorkspaceCounts)
 	draw.NewHandler(drawSvc, broker).RegisterRoutes(mux)
 	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
 	gantt.NewHandler(ganttSvc, broker).RegisterRoutes(mux)
@@ -76,12 +81,13 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "接口不存在")
 	})
-	mux.Handle("/", newSPAHandler(distFS))
+	mux.Handle("/", a.newSPAHandler(distFS))
 
 	limiter := httpx.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.TrustedProxies)
 	var root http.Handler = mux
 	root = limiter.Middleware(root)
 	root = accessSvc.Middleware(root)
+	root = httpx.RecoveryMiddleware(logger)(root)
 	root = httpx.LoggingMiddleware(logger, cfg.TrustedProxies)(root)
 	root = securityHeadersMiddleware(root)
 	root = httpx.RequestIDMiddleware(root)
@@ -153,7 +159,9 @@ func (a *App) StartCleanupLoop(ctx context.Context, interval time.Duration) {
 func (a *App) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := a.db.PingContext(ctx); err != nil {
+	var one int
+	if err := a.db.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
+		a.logger.Error("healthz_db_failed", "error", err.Error(), "request_id", httpx.RequestID(r.Context()))
 		httpx.WriteError(w, r, http.StatusServiceUnavailable, "DB_UNAVAILABLE", "数据库连接异常")
 		return
 	}
@@ -164,16 +172,24 @@ func (a *App) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {
+	const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		w.Header().Set("Content-Security-Policy", csp)
 		next.ServeHTTP(w, r)
 	})
 }
 
-func newSPAHandler(distFS fs.FS) http.Handler {
+func (a *App) newSPAHandler(distFS fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(distFS))
+	indexBytes, indexErr := fs.ReadFile(distFS, "index.html")
+	var indexETag string
+	if indexErr == nil {
+		indexETag = weakETag(indexBytes)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			httpx.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "不支持的请求方法")
@@ -182,7 +198,12 @@ func newSPAHandler(distFS fs.FS) http.Handler {
 
 		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if cleanPath == "" || cleanPath == "." {
-			serveIndexHTML(w, r, distFS)
+			serveIndexHTML(w, r, indexBytes, indexETag, indexErr)
+			return
+		}
+
+		if strings.HasPrefix(path.Base(cleanPath), ".") {
+			http.NotFound(w, r)
 			return
 		}
 
@@ -194,18 +215,39 @@ func newSPAHandler(distFS fs.FS) http.Handler {
 			return
 		}
 
-		serveIndexHTML(w, r, distFS)
+		if strings.HasPrefix(cleanPath, "assets/") {
+			http.NotFound(w, r)
+			return
+		}
+
+		if indexErr == nil {
+			if code, ok := strings.CutPrefix(cleanPath, "notes/"); ok && code != "" && !strings.Contains(code, "/") {
+				if title, desc, found := a.lookupNoteMeta(r, code); found {
+					rendered := injectNoteMeta(indexBytes, title, desc, siteOrigin+"/notes/"+code)
+					serveIndexHTML(w, r, rendered, weakETag(rendered), nil)
+					return
+				}
+			}
+		}
+
+		serveIndexHTML(w, r, indexBytes, indexETag, indexErr)
 	})
 }
 
-func serveIndexHTML(w http.ResponseWriter, r *http.Request, distFS fs.FS) {
-	data, err := fs.ReadFile(distFS, "index.html")
-	if err != nil {
+func serveIndexHTML(w http.ResponseWriter, r *http.Request, data []byte, etag string, loadErr error) {
+	if loadErr != nil {
 		http.Error(w, "index.html not found", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+		if matchETag(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(data)

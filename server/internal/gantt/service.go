@@ -103,7 +103,12 @@ func loadBoard(ctx context.Context, q *store.Queries, code, manageToken string) 
 }
 
 func (s *Service) GetBoard(ctx context.Context, code, manageToken string) (Board, error) {
-	row, grant, err := loadBoard(ctx, s.queries, code, manageToken)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Board{}, err
+	}
+	defer tx.Rollback()
+	row, grant, err := loadBoard(ctx, s.queries.WithTx(tx), code, manageToken)
 	if err != nil {
 		return Board{}, err
 	}

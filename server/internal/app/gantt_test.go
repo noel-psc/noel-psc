@@ -484,8 +484,12 @@ func TestGanttRejectsMalformedRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != 400 {
-			t.Fatalf("malformed PATCH %d returned %d", i, resp.StatusCode)
+		want := 400
+		if i == 9 {
+			want = 413
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("malformed PATCH %d returned %d (want %d)", i, resp.StatusCode, want)
 		}
 	}
 	for _, body := range []map[string]any{

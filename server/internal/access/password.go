@@ -15,13 +15,17 @@ import (
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 )
 
-const iterations = 600_000
+const (
+	iterations  = 600_000
+	maxAttempts = 4_096
+)
 
-// Preserve the encoding of existing boards. Bound expensive work across all tools.
+// Preserve the encoding of existing boards. Separate owner slot prevents guest traffic from locking out the owner.
 var (
-	hashPrefix     = fmt.Sprintf("pbkdf2-sha256$%d$", iterations)
-	digestSlots    = make(chan struct{}, 2)
-	errRateLimited = &Error{429, "RATE_LIMITED", "操作过于频繁，请稍后再试"}
+	hashPrefix         = fmt.Sprintf("pbkdf2-sha256$%d$", iterations)
+	ownerDigestSlots   = make(chan struct{}, 1)
+	projectDigestSlots = make(chan struct{}, 2)
+	errRateLimited     = &Error{429, "RATE_LIMITED", "操作过于频繁，请稍后再试"}
 )
 
 func validatePassphrase(value string, workspace bool) error {
@@ -36,12 +40,23 @@ func validatePassphrase(value string, workspace bool) error {
 	return nil
 }
 
-func derive(value, salt string) (string, error) {
-	select {
-	case digestSlots <- struct{}{}:
-		defer func() { <-digestSlots }()
-	default:
-		return "", errRateLimited
+func derive(value, salt string, workspace bool) (string, error) {
+	if workspace {
+		timer := time.NewTimer(200 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case ownerDigestSlots <- struct{}{}:
+			defer func() { <-ownerDigestSlots }()
+		case <-timer.C:
+			return "", errRateLimited
+		}
+	} else {
+		select {
+		case projectDigestSlots <- struct{}{}:
+			defer func() { <-projectDigestSlots }()
+		default:
+			return "", errRateLimited
+		}
 	}
 	key, err := pbkdf2.Key(sha256.New, value, []byte(salt), iterations, sha256.Size)
 	if err != nil {
@@ -58,7 +73,7 @@ func hashPassword(value string, workspace bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return derive(value, salt)
+	return derive(value, salt, workspace)
 }
 
 // HashWorkspacePassphrase emits a verifier for runtime configuration, not an API credential.
@@ -87,7 +102,8 @@ type passwords struct {
 }
 
 func (p *passwords) verify(key attempt, value, stored string) error {
-	if err := validatePassphrase(value, key.topic == "workspace"); err != nil {
+	isWorkspace := key.topic == "workspace"
+	if err := validatePassphrase(value, isWorkspace); err != nil {
 		return err
 	}
 	p.mu.Lock()
@@ -100,16 +116,25 @@ func (p *passwords) verify(key attempt, value, stored string) error {
 	if err != nil {
 		return err
 	}
-	candidate, err := derive(value, salt)
+	candidate, err := derive(value, salt, isWorkspace)
 	if err != nil {
 		return err
 	}
 	if subtle.ConstantTimeCompare([]byte(candidate), []byte(stored)) == 1 {
+		p.mu.Lock()
+		delete(p.attempts, key)
+		p.mu.Unlock()
 		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
+	if len(p.attempts) >= maxAttempts {
+		p.pruneLocked(now)
+	}
+	if len(p.attempts) >= maxAttempts {
+		p.evictOldestLocked()
+	}
 	f = p.attempts[key]
 	if !now.Before(f.until) {
 		f = failures{until: now.Add(time.Minute)}
@@ -119,12 +144,32 @@ func (p *passwords) verify(key attempt, value, stored string) error {
 	return &Error{403, "INVALID_PASSPHRASE", "口令不正确，请检查后重试"}
 }
 
-func (p *passwords) forgetExpired(now time.Time) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (p *passwords) pruneLocked(now time.Time) {
 	for k, f := range p.attempts {
 		if !now.Before(f.until) {
 			delete(p.attempts, k)
 		}
 	}
+}
+
+func (p *passwords) evictOldestLocked() {
+	var oldestKey attempt
+	var oldestUntil time.Time
+	first := true
+	for k, f := range p.attempts {
+		if first || f.until.Before(oldestUntil) {
+			oldestKey = k
+			oldestUntil = f.until
+			first = false
+		}
+	}
+	if !first {
+		delete(p.attempts, oldestKey)
+	}
+}
+
+func (p *passwords) forgetExpired(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pruneLocked(now)
 }

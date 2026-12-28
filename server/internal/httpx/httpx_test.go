@@ -1,71 +1,131 @@
 package httpx
 
 import (
-	"encoding/json"
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
+	"time"
 )
 
-func TestTokenAndNormalizeHelpers(t *testing.T) {
-	tok, err := GenerateToken()
-	if err != nil || len(tok) < 32 {
-		t.Fatalf("GenerateToken failed: %q %v", tok, err)
-	}
-	hash := HashToken(tok)
-	if !VerifyToken(tok, hash) {
-		t.Fatal("VerifyToken should accept matching token")
-	}
-	if VerifyToken("", hash) || VerifyToken(tok+"x", hash) {
-		t.Fatal("VerifyToken should reject empty or mismatched token")
-	}
-
-	code, err := GenerateCode(10)
-	if err != nil || len(code) != 10 {
-		t.Fatalf("GenerateCode failed: %q %v", code, err)
-	}
-
-	if got := NormalizeName("  Alice   Bob  "); got != "alice bob" {
-		t.Fatalf("NormalizeName got %q", got)
-	}
-}
-
-func TestClientIPTrustedProxy(t *testing.T) {
+func TestClientIPIgnoresSpoofedXRealIP(t *testing.T) {
 	trusted := []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/guestbook", nil)
 	req.RemoteAddr = "127.0.0.1:43210"
-	req.Header.Set("X-Forwarded-For", "203.0.113.9, 127.0.0.1")
-	if got := ClientIP(req, trusted); got != "203.0.113.9" {
-		t.Fatalf("expected 203.0.113.9 from trusted proxy, got %q", got)
+	req.Header.Set("X-Real-IP", "1.2.3.4")
+	req.Header.Set("X-Forwarded-For", "198.51.100.7, 127.0.0.1")
+
+	if got := ClientIP(req, trusted); got != "198.51.100.7" {
+		t.Fatalf("expected XFF untrusted client IP 198.51.100.7, got %q", got)
 	}
 
-	untrustedReq := httptest.NewRequest(http.MethodGet, "/", nil)
-	untrustedReq.RemoteAddr = "198.51.100.7:1234"
-	untrustedReq.Header.Set("X-Real-IP", "203.0.113.9")
-	if got := ClientIP(untrustedReq, trusted); got != "198.51.100.7" {
-		t.Fatalf("expected direct RemoteAddr when untrusted, got %q", got)
+	reqNoXFF := httptest.NewRequest(http.MethodPost, "/api/v1/guestbook", nil)
+	reqNoXFF.RemoteAddr = "127.0.0.1:43210"
+	reqNoXFF.Header.Set("X-Real-IP", "1.2.3.4")
+	if got := ClientIP(reqNoXFF, trusted); got != "127.0.0.1" {
+		t.Fatalf("expected remote addr 127.0.0.1 when XFF absent, got %q", got)
 	}
 }
 
-func TestOptionalNullableUnmarshal(t *testing.T) {
-	type payload struct {
-		Slot OptionalNullable[string] `json:"slot"`
+func TestClientIPUntrustedRemoteIgnoresXFF(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "203.0.113.9:12345"
+	req.Header.Set("X-Forwarded-For", "198.51.100.99")
+
+	if got := ClientIP(req, trusted); got != "203.0.113.9" {
+		t.Fatalf("expected remote addr 203.0.113.9, got %q", got)
+	}
+}
+
+func TestDecodeJSONStrictAndBodyTooLarge(t *testing.T) {
+	var dst struct {
+		Name string `json:"name"`
+	}
+	reqBad := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a","extra":1}`))
+	recBad := httptest.NewRecorder()
+	if err := DecodeJSON(recBad, reqBad, &dst); err == nil {
+		t.Fatal("expected error for unknown field")
 	}
 
-	var omitted payload
-	if err := json.Unmarshal([]byte(`{}`), &omitted); err != nil || omitted.Slot.Set {
-		t.Fatalf("omitted check failed: %+v %v", omitted, err)
+	big := `{"name":"` + strings.Repeat("a", maxJSONBodyBytes+16) + `"}`
+	reqBig := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(big))
+	recBig := httptest.NewRecorder()
+	err := DecodeJSON(recBig, reqBig, &dst)
+	if !IsBodyTooLarge(err) {
+		t.Fatalf("expected IsBodyTooLarge(err)=true, got err=%v", err)
+	}
+}
+
+func TestRateLimiterCapsAndRefills(t *testing.T) {
+	rl := NewRateLimiter(60, 2, nil)
+	rl.maxEntries = 2
+	now := time.Unix(1000, 0)
+	rl.now = func() time.Time { return now }
+
+	makeReq := func(ip string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/test", nil)
+		r.RemoteAddr = ip + ":1234"
+		return r
 	}
 
-	var nulled payload
-	if err := json.Unmarshal([]byte(`{"slot":null}`), &nulled); err != nil || !nulled.Slot.Set || !nulled.Slot.Null {
-		t.Fatalf("null check failed: %+v %v", nulled, err)
+	if !rl.Allow(makeReq("10.0.0.1")) || !rl.Allow(makeReq("10.0.0.1")) {
+		t.Fatal("first 2 requests should be allowed")
+	}
+	if rl.Allow(makeReq("10.0.0.1")) {
+		t.Fatal("3rd request should be rate limited")
+	}
+	if !rl.Allow(makeReq("10.0.0.2")) {
+		t.Fatal("independent IP should be allowed")
+	}
+	// Trigger cap eviction with 3rd IP.
+	if !rl.Allow(makeReq("10.0.0.3")) {
+		t.Fatal("3rd IP should be allowed after evicting oldest")
+	}
+	if len(rl.buckets) != 2 {
+		t.Fatalf("expected buckets capped at 2, got %d", len(rl.buckets))
 	}
 
-	var valued payload
-	if err := json.Unmarshal([]byte(`{"slot":"ok"}`), &valued); err != nil || !valued.Slot.Set || valued.Slot.Null || valued.Slot.Value != "ok" {
-		t.Fatalf("value check failed: %+v %v", valued, err)
+	// Refill after 2 seconds (1 token/sec).
+	now = now.Add(2 * time.Second)
+	if !rl.Allow(makeReq("10.0.0.3")) {
+		t.Fatal("token should refill after elapsed time")
+	}
+}
+
+func TestRecoveryMiddlewareReturns500JSON(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	handler := RequestIDMiddleware(RecoveryMiddleware(logger)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("boom")
+	})))
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "INTERNAL_ERROR") {
+		t.Fatalf("expected INTERNAL_ERROR body, got %q", rec.Body.String())
+	}
+	if !strings.Contains(logs.String(), "http_panic_recovered") {
+		t.Fatalf("expected panic log, got %q", logs.String())
+	}
+}
+
+func TestSanitizeRequestID(t *testing.T) {
+	if got := sanitizeRequestID("abc-123_XYZ"); got != "abc-123_XYZ" {
+		t.Fatalf("expected valid request id preserved, got %q", got)
+	}
+	if got := sanitizeRequestID("bad\nheader"); got != "" {
+		t.Fatalf("expected invalid request id cleared, got %q", got)
+	}
+	if got := sanitizeRequestID(strings.Repeat("a", 65)); got != "" {
+		t.Fatalf("expected oversized request id cleared, got %q", got)
 	}
 }

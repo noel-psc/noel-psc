@@ -70,7 +70,7 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	// unpaired surrogates and invalid UTF-8 before accepting any credentials.
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.UnmarshalRead(r.Body, dst, json.RejectUnknownMembers(true), listLimits); err != nil {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", "请求体 JSON 格式错误")
+		httpx.WriteDecodeError(w, r, err)
 		return false
 	}
 	return true
@@ -85,7 +85,7 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, de.Status, de.Code, de.Message)
 		return
 	}
-	httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误")
+	httpx.WriteInternalError(w, r, err)
 }
 
 func (h *Handler) listWorkspace(w http.ResponseWriter, r *http.Request) {

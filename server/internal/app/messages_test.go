@@ -362,7 +362,7 @@ func TestMessagesValidateTextAndContact(t *testing.T) {
 			t.Errorf("invalid email %d was accepted or leaked: status %d", i, resp.StatusCode)
 		}
 	}
-	for _, raw := range []string{
+	for i, raw := range []string{
 		`{"body":"读者","private":true,"private":false}`, `{"body":"读者","Private":true}`, `{"body":"读者"} {}`,
 		`{"body":"\ud800"}`, "{\"body\":\"\xff\"}", strings.Repeat(" ", 17<<10) + `{"body":"读者"}`,
 	} {
@@ -370,8 +370,12 @@ func TestMessagesValidateTextAndContact(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		w.app.Handler().ServeHTTP(rec, req)
-		if rec.Code != 400 {
-			t.Errorf("ambiguous or oversized JSON accepted: %d", rec.Code)
+		want := 400
+		if i == 5 {
+			want = 413
+		}
+		if rec.Code != want {
+			t.Errorf("ambiguous or oversized JSON %d returned %d (want %d)", i, rec.Code, want)
 		}
 	}
 	w.request("POST", guestbookPath, map[string]string{"body": text, "nickname": name, "email": " "}, nil, 202)

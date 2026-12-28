@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/app"
@@ -21,21 +22,25 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	if len(os.Args) > 1 && os.Args[1] == "hash-workspace-passphrase" {
 		if err := hashPassphrase(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return 1
 		}
-		return
+		return 0
 	}
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		os.Exit(runHealthcheck())
+		return runHealthcheck()
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("load_config_failed", "error", err.Error())
-		os.Exit(1)
+		return 1
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
@@ -46,14 +51,23 @@ func main() {
 	sqlDB, err := db.Open(ctx, cfg.DataDir)
 	if err != nil {
 		logger.Error("open_database_failed", "error", err.Error())
-		os.Exit(1)
+		return 1
 	}
-	defer func() { _ = sqlDB.Close() }()
+	defer func() {
+		if cfg.DataDir != ":memory:" {
+			ckptCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if _, err := sqlDB.ExecContext(ckptCtx, "PRAGMA wal_checkpoint(TRUNCATE);"); err != nil {
+				logger.Warn("wal_checkpoint_failed", "error", err.Error())
+			}
+			cancel()
+		}
+		_ = sqlDB.Close()
+	}()
 
 	application, err := app.New(sqlDB, cfg, logger)
 	if err != nil {
 		logger.Error("init_app_failed", "error", err.Error())
-		os.Exit(1)
+		return 1
 	}
 
 	if err := application.RunCleanupOnce(ctx); err != nil {
@@ -64,6 +78,8 @@ func main() {
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           application.Handler(),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -83,7 +99,7 @@ func main() {
 	case err := <-errCh:
 		if err != nil {
 			logger.Error("server_error", "error", err.Error())
-			os.Exit(1)
+			return 1
 		}
 	case <-ctx.Done():
 		logger.Info("server_shutting_down")
@@ -91,9 +107,10 @@ func main() {
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			logger.Error("server_shutdown_error", "error", err.Error())
-			os.Exit(1)
+			return 1
 		}
 	}
+	return 0
 }
 
 // Read only from stdin: the passphrase must never appear in command history or argv.

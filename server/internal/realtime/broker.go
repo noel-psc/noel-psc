@@ -14,31 +14,54 @@ type Event struct {
 	Data []byte
 }
 
+const (
+	maxSSEPerIP    = 10
+	maxSSEPerTopic = 100
+	maxSSEGlobal   = 500
+)
+
 // Broker manages per-topic SSE subscribers and broadcasts non-blocking updates.
 type Broker struct {
 	mu     sync.RWMutex
 	topics map[string]map[chan Event]struct{}
+	byIP   map[string]int
+	total  int
 }
 
 // NewBroker constructs an in-process pub/sub broker for room synchronization.
 func NewBroker() *Broker {
 	return &Broker{
 		topics: make(map[string]map[chan Event]struct{}),
+		byIP:   make(map[string]int),
 	}
 }
 
-// Subscribe registers a buffered event channel for topic and emits the updated online count.
+// Subscribe registers a buffered event channel for topic without per-IP caps (used internally for workspace watchers).
 func (b *Broker) Subscribe(topic string) (ch chan Event, onlineCount int, unsubscribe func()) {
+	ch, onlineCount, unsubscribe, _ = b.SubscribeLimited(topic, "")
+	return ch, onlineCount, unsubscribe
+}
+
+// SubscribeLimited registers a subscriber while enforcing global, topic, and per-IP caps.
+func (b *Broker) SubscribeLimited(topic, clientIP string) (ch chan Event, onlineCount int, unsubscribe func(), ok bool) {
 	ch = make(chan Event, 16)
 
 	b.mu.Lock()
-	subs, ok := b.topics[topic]
-	if !ok {
+	subs, exists := b.topics[topic]
+	if clientIP != "" && (b.total >= maxSSEGlobal || len(subs) >= maxSSEPerTopic || b.byIP[clientIP] >= maxSSEPerIP) {
+		b.mu.Unlock()
+		return nil, 0, func() {}, false
+	}
+	if !exists {
 		subs = make(map[chan Event]struct{})
 		b.topics[topic] = subs
 	}
 	subs[ch] = struct{}{}
 	onlineCount = len(subs)
+	if clientIP != "" {
+		b.byIP[clientIP]++
+		b.total++
+	}
 	b.mu.Unlock()
 
 	b.publishPresence(topic, onlineCount)
@@ -48,11 +71,21 @@ func (b *Broker) Subscribe(topic string) (ch chan Event, onlineCount int, unsubs
 		once.Do(func() {
 			b.mu.Lock()
 			var remaining int
-			if current, exists := b.topics[topic]; exists {
+			if current, hasTopic := b.topics[topic]; hasTopic {
 				delete(current, ch)
 				remaining = len(current)
 				if remaining == 0 {
 					delete(b.topics, topic)
+				}
+			}
+			if clientIP != "" {
+				if n := b.byIP[clientIP] - 1; n <= 0 {
+					delete(b.byIP, clientIP)
+				} else {
+					b.byIP[clientIP] = n
+				}
+				if b.total > 0 {
+					b.total--
 				}
 			}
 			b.mu.Unlock()
@@ -62,7 +95,7 @@ func (b *Broker) Subscribe(topic string) (ch chan Event, onlineCount int, unsubs
 			}
 		})
 	}
-	return ch, onlineCount, unsubscribe
+	return ch, onlineCount, unsubscribe, true
 }
 
 // OnlineCount returns the current number of active subscribers for topic.

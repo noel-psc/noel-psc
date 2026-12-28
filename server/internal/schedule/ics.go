@@ -72,8 +72,9 @@ func (s *Service) ExportICS(ctx context.Context, code, manageToken string) (stri
 		rruleLine = "RRULE:FREQ=WEEKLY;BYDAY=" + spec.byDay
 	}
 
-	startLocal := baseDate.Add(time.Duration(fs.StartMinute) * time.Minute)
-	endLocal := baseDate.Add(time.Duration(fs.EndMinute) * time.Minute)
+	y, m, d := baseDate.Date()
+	startLocal := time.Date(y, m, d, fs.StartMinute/60, fs.StartMinute%60, 0, 0, loc)
+	endLocal := time.Date(y, m, d, fs.EndMinute/60, fs.EndMinute%60, 0, 0, loc)
 
 	descParts := []string{}
 	if poll.Description != "" {
@@ -112,6 +113,7 @@ func escapeICSText(raw string) string {
 		`;`, `\;`,
 		`,`, `\,`,
 		"\r\n", `\n`,
+		"\r", `\n`,
 		"\n", `\n`,
 	)
 	return r.Replace(raw)
