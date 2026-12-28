@@ -1,19 +1,27 @@
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus, Upload } from "lucide-react";
 import { Link } from "react-router";
 import { WorkspaceData } from "../../access/WorkspaceData";
 import { surveyApi } from "./api";
+import "./survey-import.css";
+import { useState } from "react";
+import { SurveyImport } from "./SurveyImport";
 
 const edited = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
 
 export default function SurveyListPage() {
+  const [importing, setImporting] = useState(false);
   return (
     <section className="space-y-7 pt-3">
       <title>问卷 · Noel</title>
-      <div className="flex flex-wrap items-center gap-3">
+      <header className="survey-library-head">
         <h1 className="site-title">问卷</h1>
-        <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--ink-muted)] hover:underline" to="/tools/survey/example">示例问卷</Link>
+        <Link aria-label="示例问卷" to="/tools/survey/example"><span>示例<span className="full-label">问卷</span></span></Link>
+        <button type="button" className="site-control" aria-label="导入文件" aria-haspopup="dialog" onClick={() => setImporting(true)}>
+          <Upload size={16} aria-hidden/><span>导入<span className="full-label">文件</span></span>
+        </button>
         <Link className="workspace-primary" to="/tools/survey/new"><Plus size={17} aria-hidden />新建问卷</Link>
-      </div>
+      </header>
+      {importing && <SurveyImport close={() => setImporting(false)}/>}
       <WorkspaceData subject="问卷" read={surveyApi.list}>
         {(items) => items.length ? <div>
           <div className="workspace-columns workspace-heading" aria-hidden="true">
@@ -32,7 +40,7 @@ export default function SurveyListPage() {
               </Link>
             </li>)}
           </ul>
-        </div> : <p className="text-[var(--ink-muted)]">还没有问卷。点「新建问卷」开始写第一题。</p>}
+        </div> : <p className="text-[var(--ink-muted)]">还没有问卷。可以从空白稿开始，也可以导入已有文稿。</p>}
       </WorkspaceData>
     </section>
   );

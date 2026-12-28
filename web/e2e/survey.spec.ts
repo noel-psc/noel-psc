@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectPageToFit } from "./layout";
+import { readFile } from "node:fs/promises";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const reason = (page: Page) => page.getByRole("textbox", { name: "哪里没达到你的预期？" });
@@ -239,6 +240,151 @@ test("the private workshop example can be tried without writes and saved as inde
   await expect(title).toHaveValue("周末街拍工作坊");
 });
 
+async function downloadText(page: Page, action: string) {
+  const pending = page.waitForEvent("download");
+  await button(page, action).click();
+  const file = await pending;
+  return { name: file.suggestedFilename(), text: await readFile(await file.path(), "utf8") };
+}
+
+test("file review is private, shows conditional questions and creates one draft after a lost acknowledgement", async ({ page }) => {
+  await unlock(page);
+  await page.goto("/tools/survey");
+  const writes: string[] = [];
+  const external: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "PUT") writes.push(req.url());
+    if (new URL(req.url()).host === "example.invalid") external.push(req.url());
+  });
+  await button(page, "导入文件").click();
+  const source = page.getByLabel("文稿内容");
+  const text = ["# 读书会", "> survey:1", "", "## 活动回访", "", "### [single title required] 参加方式？",
+    "- onsite: 到场", "- remote: 线上", "", "### [short page] 最想去哪个场地？", "> when title = onsite",
+    "", "### [long notes] 插图 ![封面](https://example.invalid/cover.jpg)"].join("\n");
+  const choose = async () => {
+    const chooser = page.waitForEvent("filechooser");
+    await button(page, "选择文件").click();
+    await (await chooser).setFiles({ name: "读书会.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+    await expect(source).toHaveValue(text);
+  };
+  await choose();
+  await button(page, "预览导入").click();
+  const review = page.getByRole("region", { name: "整卷预览" });
+  await expect(review).toContainText("最想去哪个场地？");
+  await expect(review).toContainText("第 1 题选「到场」时显示");
+  await expect(review).toContainText("![封面](https://example.invalid/cover.jpg)");
+  await expect(review.locator("a, img")).toHaveCount(0);
+  await button(page, "返回修改").click();
+  await expect(source).toHaveValue(text);
+  await source.fill(text.replace("title = onsite", "title = missing") + "\n".repeat(50));
+  await button(page, "预览导入").click();
+  await button(page, "第 11 行").click();
+  expect(await source.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe("> when title = missing");
+  const located = await source.evaluate((el: HTMLTextAreaElement) => {
+    const style = getComputedStyle(el);
+    // The first eleven lines of this desktop sample fit without wrapping.
+    const height = parseFloat(style.lineHeight);
+    const top = parseFloat(style.paddingTop) + 10 * height - el.scrollTop;
+    return top >= 0 && top + height <= el.clientHeight;
+  });
+  expect(located).toBe(true);
+  await expect(button(page, "导入为新问卷")).toHaveCount(0);
+  await choose();
+  await button(page, "预览导入").click();
+  expect(writes).toEqual([]);
+  await page.route("**/workspace/surveys/*", async route => {
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  }, { times: 1 });
+  await button(page, "导入为新问卷").click();
+  await expect(review).toContainText("读书会");
+  await button(page, "重试导入").click();
+  await expect(page.getByLabel("问卷标题", { exact: true })).toHaveValue("读书会");
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toBe(writes[0]);
+  expect(external).toEqual([]);
+  await page.getByRole("button", { name: /^大纲/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /最想去哪个场地/ }).click();
+  await expect(page.getByLabel("第 2 题题干", { exact: true })).toBeFocused();
+  await page.getByRole("button", { name: /^大纲/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /参加方式/ }).click();
+  await expect(page.getByLabel("第 1 题题干", { exact: true })).toBeFocused();
+  await page.getByRole("radio", { name: "到场" }).check();
+  await expect(page.getByRole("textbox", { name: "最想去哪个场地？" })).toBeVisible();
+});
+
+test("mobile JSON and Markdown downloads round trip the edited definition without a response or publication", async ({ page }) => {
+  await unlock(page);
+  await page.goto("/tools/survey/example");
+  await page.getByRole("radio", { name: "沿河街拍" }).check();
+  await page.getByRole("textbox", { name: "哪一段路线最值得再走一次？" }).fill("仅属于试填的回答");
+  await page.setViewportSize({ width: 320, height: 720 });
+  const title = page.getByLabel("问卷标题", { exact: true });
+  await title.fill("街拍/试稿");
+  await button(page, "问卷操作").click();
+  const json = await downloadText(page, "导出 JSON");
+  expect(json.name).toBe("街拍_试稿.json");
+  expect(Object.keys(JSON.parse(json.text)).sort()).toEqual(["format", "pages", "title"]);
+  expect(json.text).not.toContain("仅属于试填的回答");
+  await saveDraft(page);
+  const original = page.url();
+  await button(page, "问卷操作").click();
+  const md = await downloadText(page, "导出 Markdown");
+  expect(md.name).toBe("街拍_试稿.md");
+  expect(md.text).toContain("> when session = walk");
+  expect(md.text).not.toContain("仅属于试填的回答");
+  const copies = new Set([original]);
+  for (const data of [json, md]) {
+    await page.getByRole("link", { name: "全部问卷" }).click();
+    await button(page, "导入文件").click();
+    await page.getByLabel("文稿内容").fill(data.text);
+    await button(page, "预览导入").click();
+    await expect(page.getByRole("region", { name: "整卷预览" })).toContainText("第 4 题选 1–2 分时显示");
+    await expectPageToFit(page);
+    await button(page, "导入为新问卷").click();
+    await expect(title).toHaveValue("街拍/试稿");
+    expect(copies.has(page.url())).toBe(false);
+    copies.add(page.url());
+    await button(page, "问卷操作").click();
+    const roundTrip = await downloadText(page, "导出 JSON");
+    expect(JSON.parse(roundTrip.text)).toEqual(JSON.parse(json.text));
+    await button(page, "查看结果").click();
+    await expect(page.getByText(/还没有发放批次/)).toBeVisible();
+  }
+  await button(page, "设计问卷").click();
+  await title.fill("只改副本");
+  await saveDraft(page);
+  await page.goto(original);
+  await expect(title).toHaveValue("街拍/试稿");
+});
+
+test("an invalid import, cancel or workspace lock cannot expose the source or create a draft", async ({ page, context }) => {
+  await unlock(page);
+  const peer = await context.newPage();
+  await peer.goto("/tools/survey");
+  await page.goto("/tools/survey");
+  const writes: string[] = [];
+  page.on("request", r => { if (r.method() === "PUT") writes.push(r.url()); });
+  await button(page, "导入文件").click();
+  await page.getByText("模板与格式说明").click();
+  const template = await downloadText(page, "JSON 模板");
+  const source = page.getByLabel("文稿内容");
+  await source.fill(template.text.replace('"required": true', '"required": true, "required": false'));
+  await button(page, "预览导入").click();
+  await expect(page.getByRole("alert")).toContainText("pages[0].questions[0].required");
+  await button(page, "取消").click();
+  await button(page, "导入文件").click();
+  await expect(source).toHaveValue("");
+  await source.fill(template.text);
+  await button(page, "预览导入").click();
+  await expect(page.getByRole("dialog")).toContainText("周末街拍工作坊");
+  await button(peer, "锁定工作台").click();
+  await expect(page.getByLabel("站长口令")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("周末街拍工作坊")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
 test("concurrent drafting preserves a copy, lock hides unopened and previewed surveys", async ({ page, context }) => {
   await compose(page);
   const peer = await context.newPage();
@@ -317,7 +463,7 @@ test("single-choice follow-ups keep their option identity through editing, filli
   await b.fill("讨论");
   await saveDraft(page);
   await button(page, "发放管理").click();
-  await expect(page.getByRole("alert")).toContainText("重复选项");
+  await expect(page.getByRole("alert")).toContainText(/第 3 题.*选项.*重复/);
   await expect(button(page, "确认发布")).toHaveCount(0);
   await button(page,"设计问卷").click();
   await b.fill("讲评");

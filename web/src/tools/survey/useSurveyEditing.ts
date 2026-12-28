@@ -55,7 +55,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
     group.current = undefined;
     (redo ? setRedoStack : setUndoStack)(src.slice(0, -1));
     (redo ? setUndoStack : setRedoStack)(stack => [...stack, { definition, field: selection }]);
-    apply(previous.definition, { field: previous.field || "title" });
+    apply(previous.definition, { field: previous.field });
   }
 
   return {

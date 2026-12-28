@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Ellipsis, Eye, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Ellipsis, Eye, FileJson, FileText, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2 } from "lucide-react";
 import { Link, useOutletContext, useParams } from "react-router";
 import { WorkspaceData } from "../../access/WorkspaceData";
 import { useWorkspace } from "../../access/WorkspaceSession";
@@ -16,6 +16,8 @@ import "./survey-theme.css";
 import "./survey.css";
 import { ThemeMode } from "../../lib/storage";
 import { workshopExample } from "./example";
+import { SurveyFileError } from "./fileSource";
+import { downloadSurvey } from "./surveyFiles";
 
 const tabs = [
   ["design", "设计问卷"], ["publish", "发放管理"], ["results", "查看结果"],
@@ -27,6 +29,24 @@ interface ManagerProps {
   template?: SurveyDraft["definition"];
   checkAccess: (cause: unknown) => boolean;
   onUnauthorized: () => void;
+}
+
+function ExportActions({ definition, close }: { definition: SurveyDraft["definition"]; close: () => void }) {
+  const [error, setError] = useState("");
+  function download(format: "md" | "json") {
+    try {
+      downloadSurvey(definition, format);
+      close();
+    } catch (cause) {
+      if (!(cause instanceof SurveyFileError)) throw cause;
+      setError(cause.message);
+    }
+  }
+  return <>
+    <button className="sq-item" type="button" onClick={() => download("md")}><FileText size={17}/>导出 Markdown</button>
+    <button className="sq-item" type="button" onClick={() => download("json")}><FileJson size={17}/>导出 JSON</button>
+    {error && <p className="workspace-error p-2" role="alert">{error}</p>}
+  </>;
 }
 
 function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProps) {
@@ -180,6 +200,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     {visible && panel?.kind === "actions" && <QuestionPanel title="问卷操作" anchor={panel.anchor} onClose={closePanel}>
       <button className="sq-item" disabled={!canSave} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
       {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
+      {editing && <ExportActions definition={definition} close={closePanel}/>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
     </QuestionPanel>}
     {visible && (blocker.state === "blocked" ? <ConfirmDialog title="离开编辑页？" confirmLabel="放弃并离开" cancelLabel="继续编辑" danger

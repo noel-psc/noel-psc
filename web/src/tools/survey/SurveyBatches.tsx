@@ -6,6 +6,7 @@ import { ApiError } from "../../lib/api";
 import { surveyApi, surveyUrl, type PublishSurvey, type SurveyBatch, type SurveyDraft } from "./api";
 import { SurveyBatchResults } from "./SurveyBatchResults";
 import "./survey-batches.css";
+import { publishIssue } from "./definition";
 
 interface Props {
   draft: SurveyDraft;
@@ -15,27 +16,6 @@ interface Props {
 }
 
 const DATE = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
-
-function publishIssue({ definition }: SurveyDraft) {
-  const [page] = definition.pages;
-  if (!definition.title.trim()) return "填写问卷标题";
-  if (!page.title.trim()) return "填写页标题";
-  if (!page.questions.length) return "添加至少一道题";
-  for (const [index, question] of page.questions.entries()) {
-    const number = index + 1;
-    if (!question.title.trim()) return `填写第 ${number} 题的题干`;
-    if (question.type !== "single" && question.type !== "multiple") continue;
-    if (!question.options || question.options.length < 2) return `为第 ${number} 题补足两个选项`;
-    const titles = new Map<string, number>();
-    for (const [position, option] of question.options.entries()) {
-      const title = option.title.trim();
-      if (!title) return `填写第 ${number} 题的第 ${position + 1} 个选项`;
-      const first = titles.get(title);
-      if (first !== undefined) return `修改第 ${number} 题的重复选项（第 ${first}、${position + 1} 项）`;
-      titles.set(title, position + 1);
-    }
-  }
-}
 
 function Invitation({ id }: { id: string }) {
   const { notify } = useToast();
@@ -72,7 +52,7 @@ export function SurveyBatches(props: Props) {
 function BatchManager(props: Props) {
   const { draft, view } = props;
   const { code, revision, batches, definition } = draft;
-  const [issue] = useState(() => publishIssue(draft));
+  const [issue] = useState(() => publishIssue(definition));
   const [selected, select] = useState("");
   const [again, setAgain] = useState(false);
   const [notice, setNotice] = useState("");
@@ -166,7 +146,7 @@ function BatchManager(props: Props) {
         </div>
         {!showForm && <button type="button" className="site-btn-secondary" onClick={() => setAgain(true)}>再发一批</button>}
       </div>
-      {showForm && (issue ? <p className="workspace-error" role="alert">请先回到「设计问卷」{issue}。</p> :
+      {showForm && (issue ? <p className="workspace-error" role="alert">{issue}</p> :
         <form onSubmit={(event) => { event.preventDefault(); void publish(); }}>
           <div className="survey-release-fields">
             <div>

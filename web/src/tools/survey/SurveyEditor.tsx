@@ -83,7 +83,9 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
   useLayoutEffect(() => {
     if (!target || !scroll.current) return;
     const parent = scroll.current;
-    const field = parent.querySelector<HTMLElement>(`[data-${target.grip ? "grip" : "field"}="${target.field}"]`);
+    // Imported question IDs can themselves be "title" or "page".
+    const selector = target.field ? `.sq-questions [data-${target.grip ? "grip" : "field"}="${target.field}"]` : '.sq-titles [data-field="title"]';
+    const field = parent.querySelector<HTMLElement>(selector);
     if (!field) return;
     field.focus({ preventScroll: true });
     if (target.append) parent.scrollTop = parent.scrollHeight;
@@ -136,7 +138,7 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
       confirmLabel={next.affected.length ? "删除并解除条件" : `删除${label}`} onClose={() => setRemove(undefined)}
       onConfirm={() => {
         setRemove(undefined);
-        const field = next.questions[Math.min(index, next.questions.length-1)]?.id ?? "title";
+        const field = next.questions[Math.min(index, next.questions.length-1)]?.id ?? "";
         edit.changeQuestions(next.questions, {target: { field }});
       }}>
       <p><bdi>{(option ?? questions[index]).title.trim() || `未填写的${label}`}</bdi></p>
