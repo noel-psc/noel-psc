@@ -134,6 +134,15 @@
   caret-color: var(--primary);
 }
 
+[data-theme="dark"] .respondent-title { color: var(--survey-heading); font-weight: 615; }
+[data-theme="dark"] .respondent-question legend { color: var(--survey-heading); font-weight: 540; }
+[data-theme="dark"] .respondent-choices label:has(:checked) { color: var(--survey-heading); }
+[data-theme="dark"] .respondent-rating input:checked + span {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
 .respondent-question textarea { resize: vertical; }
 .respondent-question ::placeholder { color: var(--ink-muted); }
 .respondent-question :is(textarea, input[type="text"])[aria-invalid="true"] { border-color: var(--danger); }

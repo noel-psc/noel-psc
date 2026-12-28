@@ -340,6 +340,74 @@ test("live preview follows effective answers without replacing fields across bre
   await expect(button(page,"第 3 题显示条件")).toContainText("第 1 题");
 });
 
+test("night editing distinguishes the active question, field and reader without moving the next question", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await compose(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const first = page.getByLabel("第 1 题题干", { exact: true });
+  const second = page.getByLabel("第 2 题题干", { exact: true });
+  const rowPaint = () => page.locator(".sq-question").evaluateAll(rows =>
+    rows.map(row => getComputedStyle(row, "::before").backgroundColor));
+  // Closing the condition picker returns focus to the second question.
+  await page.getByLabel("问卷标题", { exact: true }).focus();
+  const idle = await rowPaint();
+  const position = await second.boundingBox();
+  await first.focus();
+  const active = await rowPaint();
+  expect(active[0]).not.toBe(idle[0]);
+  expect(active[1]).toBe(idle[1]);
+  await second.focus();
+  expect(await rowPaint()).toEqual([idle[0], active[0]]);
+  expect(await second.boundingBox()).toEqual(position);
+  const editor = await second.evaluate(field => {
+    const paint = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
+    return [paint(".survey-host"), paint(".sq-reader"), paint(".sq-preview"),
+      getComputedStyle(field).backgroundColor, getComputedStyle(field.closest(".sq-question")!, "::before").backgroundColor];
+  });
+  expect(new Set(editor).size).toBe(editor.length);
+  await rate(page, 2);
+  await expect(reason(page)).toBeVisible();
+  expect(await rowPaint()).toEqual(idle);
+
+  const checkReadability = async () => {
+    const contrast = await reason(page).evaluate(field => {
+      function luminance(rgb: string) {
+        const [r, g, b] = rgb.match(/[\d.]+/g)!.map(value => Number(value) / 255)
+          .map(s => s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b;
+      }
+      function ratio(a: string, b: string) {
+        const l = luminance(a), r = luminance(b);
+        return (Math.max(l, r) + .05) / (Math.min(l, r) + .05);
+      }
+      const input = getComputedStyle(field);
+      const paper = getComputedStyle(field.closest(".sq-reader, .respondent-page")!).backgroundColor;
+      const submit = getComputedStyle(field.closest("form")!.querySelector("[type=submit]")!);
+      const selected = getComputedStyle(field.closest("form")!.querySelector("input:checked + span")!);
+      return {
+        text: ratio(input.color, input.backgroundColor),
+        edge: Math.min(ratio(input.borderTopColor, paper), ratio(input.borderTopColor, input.backgroundColor)),
+        inset: luminance(input.backgroundColor) < luminance(paper),
+        action: ratio(submit.color, submit.backgroundColor),
+        answer: ratio(selected.color, selected.backgroundColor),
+      };
+    });
+    expect(contrast.inset).toBe(true);
+    expect(contrast.edge).toBeGreaterThanOrEqual(3);
+    expect(Math.min(contrast.text, contrast.action, contrast.answer)).toBeGreaterThanOrEqual(4.5);
+  };
+  await checkReadability();
+  await button(page, "发放管理").click();
+  await page.getByLabel("用途与联系方式").fill("只用于工作坊复盘，活动群联系组织者。");
+  await button(page, "确认发布").click();
+  const url = await page.getByLabel("填写链接", { exact: true }).inputValue();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await rate(page, 2);
+  await checkReadability();
+  await expectPageToFit(page);
+});
+
 test("survey actions stay put while switching tasks, and the save state fits on a phone", async ({ page }) => {
   await compose(page);
   const position = () => button(page, "发放管理").evaluate(el => el.getBoundingClientRect().x);

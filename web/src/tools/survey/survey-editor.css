@@ -26,7 +26,7 @@
   position: absolute; right: calc(100% + 7px); top: -9px; gap: 4px;
   display: flex; align-items: center; justify-content: center; width: calc(var(--gutter) - 7px);
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-  cursor: grab; font-size: .9375rem; font-weight: 510; color: var(--ink-muted); border-radius: 4px;
+  cursor: grab; font-size: .9375rem; font-weight: 510; color: var(--survey-handle, var(--ink-muted)); border-radius: 4px;
 }
 .sq-grip:disabled svg { visibility: hidden; }
 .sq-grip:hover:enabled, .sq-grip:focus-visible, .sq-questions li[data-active=true] .sq-grip { color: var(--primary); }
@@ -65,7 +65,7 @@
 .sq-gap:has(.sq-rule) { padding-block: 6px 10px; }
 .sq-insert {
   position: absolute; left: calc(-1 * var(--gutter)); top: calc(50% - 32px); width: calc(var(--gutter) - 7px);
-  display: grid; place-items: center; color: var(--ink-muted); height: 44px; border-radius: 4px;
+  display: grid; place-items: center; color: var(--survey-handle, var(--ink-muted)); height: 44px; border-radius: 4px;
 }
 .sq-gap:has(.sq-rule) .sq-insert { top: min(50% - 24px,100% - 54px); }
 .sq-insert:is(:hover,:focus-visible) { color: var(--primary); }
@@ -91,6 +91,38 @@
 [data-split=true] .sq-gap .sq-insert::after { opacity: 1; }
 .sq-gap:not(:has(.sq-rule)) .sq-insert:is(:hover,:focus-visible)::after { opacity: 1; background: var(--primary); }
 
+/* The question surface is paint only: focus never moves a grip or insertion gap. */
+[data-theme="dark"] .sq-titles .sq-line[data-field=title] { color: var(--survey-heading); font-weight: 615; }
+[data-theme="dark"] .sq-prompt > .sq-line { color: var(--survey-heading); font-weight: 600; }
+[data-theme="dark"] .sq-question { position: relative; isolation: isolate; }
+[data-theme="dark"] .sq-sheet[data-dragging=false] .sq-question:focus-within::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -10px -10px -10px calc(4px - var(--gutter));
+  border-radius: 10px;
+  background: var(--survey-current);
+}
+[data-theme="dark"] .sq-question:focus-within .sq-kind { color: var(--primary); }
+[data-theme="dark"] .sq-line:focus {
+  background: var(--input-bg);
+  box-shadow: 0 0 0 4px var(--input-bg);
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+[data-theme="dark"] .sq-sheet :is(.sq-required, .sq-rule, .sq-add-option, .sq-append):not(:hover, :focus-visible) {
+  color: var(--ink-muted);
+}
+[data-theme="dark"] :is(.sq-required[aria-pressed=true], .sq-rule) svg:first-child { color: var(--primary); }
+[data-theme="dark"] .sq-question > .sq-scale > span { background: var(--input-bg); border-color: var(--survey-divider); }
+[data-theme="dark"] .sq-answer { background: var(--input-bg); }
+[data-theme="dark"] .sq-condition select { background: var(--input-bg); }
+[data-theme="dark"] .sq-panel::backdrop { background: rgb(6 9 13 / 44%); }
+@media (hover: hover) {
+  [data-theme="dark"] .sq-line:not(:focus):hover { box-shadow: 0 1px var(--survey-edge); }
+}
 /* Reordering paints a marker without changing layout. */
 .sq-sheet[data-dragging=true] { user-select: none; }
 .sq-sheet[data-dragging=true] :is(button,textarea) { cursor: grabbing; }

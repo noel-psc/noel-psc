@@ -99,8 +99,9 @@
 }
 
 .survey-distribution[data-rating="true"] bdi { grid-column: auto; font-size: inherit; }
-.survey-distribution-track { height: 0.5rem; background: var(--surface-high); }
-.survey-distribution-track span { display: block; height: 100%; background: var(--primary); }
+.survey-distribution-track { height: 0.5rem; background: var(--survey-track, var(--surface-high)); }
+.survey-distribution-track span { display: block; height: 100%; background: var(--survey-mark, var(--primary)); }
+[data-theme="dark"] .survey-batches :is(.survey-batch-heading, .survey-result h3) { color: var(--survey-heading); }
 
 .survey-feedback-list {
   max-height: min(48dvh, 32rem);
