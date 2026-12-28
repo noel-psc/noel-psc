@@ -99,7 +99,7 @@
 .note-tools .note-tool-form textarea { font-family: var(--font-mono); resize: vertical; }
 
 @media (max-width: 47.999rem) {
-  .note-tools { position: relative; top: auto; }
+  .note-tools { position: relative; top: auto; min-height: 45px; }
   :is(.note-tool-bar, .note-tool-menu) :is(button, select) { min-width: 44px; min-height: 44px; }
   .note-tool-bar kbd,
   .note-tool-bar button[aria-haspopup] > svg:last-child,
@@ -121,7 +121,9 @@
     scrollbar-width: none;
     mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
   }
-  .note-writing.note-reading:has(.note-tool-bar[data-focused]) {
+  /* Blurring the prose happens between pointerdown and pointerup. Shrinking
+     the page then can move the intended action out from under the finger. */
+  .note-writing.note-reading:has(.note-tool-bar) {
     padding-block-end: calc(4rem + var(--note-keyboard, 0px));
   }
 }

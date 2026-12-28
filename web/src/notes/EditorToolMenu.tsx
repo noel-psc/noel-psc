@@ -5,9 +5,8 @@ import type { LucideIcon } from "lucide-react";
 const narrow = "(max-width: 47.999rem)";
 
 // The keyboard can resize or pan the visual viewport without moving fixed elements.
-export function useMobileBar(editor: Editor, bar: RefObject<HTMLDivElement | null>, focused: boolean) {
+export function useMobileBar(editor: Editor, bar: RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
-    if (!focused) return;
     const element = bar.current!;
     const fields = element.closest<HTMLElement>(".note-writing");
     const screen = window.matchMedia(narrow);
@@ -17,7 +16,7 @@ export function useMobileBar(editor: Editor, bar: RefObject<HTMLDivElement | nul
       if (!screen.matches || frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!editor.isFocused || editor.isDestroyed || !element.getClientRects().length) return;
+        if (!editor.isFocused || editor.isDestroyed || !element.hasAttribute("data-focused") || !element.getClientRects().length) return;
         const caret = editor.view.coordsAtPos(editor.state.selection.head);
         const bottom = element.getBoundingClientRect().top - 8;
         const top = Math.max(viewport?.offsetTop ?? 0, Math.max(0, document.querySelector(".journal-header")?.getBoundingClientRect().bottom ?? 0)) + 8;
@@ -25,34 +24,35 @@ export function useMobileBar(editor: Editor, bar: RefObject<HTMLDivElement | nul
         else if (caret.top < top) window.scrollBy(0, caret.top - top);
       });
     }
+    let inset = 0;
     function place() {
-      const keyboard = screen.matches && viewport && window.innerHeight - viewport.height > 100;
-      element.toggleAttribute("data-keyboard", !!keyboard);
-      element.style.bottom = keyboard ? `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px` : "";
+      element.style.bottom = inset && viewport ? `${Math.max(0, inset - viewport.offsetTop)}px` : "";
     }
     function resize() {
+      const hidden = viewport ? window.innerHeight - viewport.height : 0;
+      inset = screen.matches && hidden > 100 ? hidden : 0;
+      if (inset) fields?.style.setProperty("--note-keyboard", `${inset}px`);
+      else fields?.style.removeProperty("--note-keyboard");
       place();
-      if (element.hasAttribute("data-keyboard") && viewport) {
-        fields?.style.setProperty("--note-keyboard", `${window.innerHeight - viewport.height}px`);
-      } else fields?.style.removeProperty("--note-keyboard");
       reveal();
     }
     resize();
     window.addEventListener("resize", resize);
     viewport?.addEventListener("resize", resize);
     viewport?.addEventListener("scroll", place);
+    editor.on("focus", reveal);
     editor.on("selectionUpdate", reveal);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", place);
+      editor.off("focus", reveal);
       editor.off("selectionUpdate", reveal);
-      element.removeAttribute("data-keyboard");
       element.style.bottom = "";
       fields?.style.removeProperty("--note-keyboard");
     };
-  }, [editor, bar, focused]);
+  }, [editor, bar]);
 }
 
 interface Anchor {

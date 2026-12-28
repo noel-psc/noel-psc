@@ -95,7 +95,7 @@ export function EditorTools({ editor, onImage, onImport, onExport, onCommandMenu
   const bar = useRef<HTMLDivElement>(null);
   const id = useId();
   const focused = (state.focused || choosingLanguage) && state.editable && !dialog;
-  useMobileBar(editor, bar, focused);
+  useMobileBar(editor, bar);
 
   useLayoutEffect(() => {
     const dom = editor.view.dom;
