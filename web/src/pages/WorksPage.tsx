@@ -1,4 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
+import { DeskSketch } from "../components/DeskSketch";
 import { SHOWCASE_PROJECTS } from "../data/projects";
 
 export function WorksPage() {
@@ -6,7 +7,7 @@ export function WorksPage() {
     <section className="works-page" aria-labelledby="works-title">
       <title>作品 · Noel</title>
       <header className="works-header">
-        <h1 id="works-title" className="site-title">作品</h1>
+        <h1 id="works-title" className="site-title">作品<DeskSketch kind="board" /></h1>
         <a href="https://github.com/noel-psc" target="_blank" rel="noreferrer" className="works-github">
           GitHub <ArrowUpRight size={16} aria-hidden="true" />
         </a>

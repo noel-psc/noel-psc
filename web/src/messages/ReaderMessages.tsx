@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 import { flushSync } from "react-dom";
 import { MessageSquare } from "lucide-react";
+import { DeskSketch } from "../components/DeskSketch";
 import { ApiError, messagesApi, type MessageThread, type PublicMessage } from "../lib/api";
 import { NoteDate } from "../notes/NoteArticle";
 import "./reader-messages.css";
@@ -105,7 +106,7 @@ function MessageWriter({ code, firstComment, state, onState }: WriterProps) {
             {invite ? <><MessageSquare size={18} aria-hidden />写下第一条留言</> : expanded ? "收起" : "写留言"}
           </button>
         </header>
-      ) : <h1 className="site-title">留言板</h1>}
+      ) : <h1 className="site-title">留言板<DeskSketch kind="letter" /></h1>}
       <form id={id} hidden={!expanded} autoComplete="off" noValidate onSubmit={submit} aria-busy={sending}
         onChange={() => { setError(""); setReceipt(""); }}>
         <fieldset disabled={sending}>

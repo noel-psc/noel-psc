@@ -4,22 +4,7 @@
   overflow-wrap: anywhere;
 }
 
-.reader-guestbook h1 {
-  display: flex;
-  align-items: center;
-  gap: 0.42em;
-  margin-bottom: clamp(1.5rem, 4vw, 2.25rem);
-}
-
-.reader-guestbook h1::after {
-  content: "";
-  width: 0.87em;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle closest-side,
-    var(--surface) 8%, var(--primary) 10% 34%, var(--ink) 36% 57%,
-    var(--ink-muted) 59% 62%, var(--ink) 64% 75%, var(--ink-muted) 77% 80%, var(--ink) 82%);
-}
+.reader-guestbook h1 { margin-bottom: clamp(1.5rem, 4vw, 2.25rem); }
 
 .reader-comments { margin-top: 1.25rem; }
 

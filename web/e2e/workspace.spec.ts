@@ -54,7 +54,7 @@ test("workspace on a second device manages a private draw, locking one browser r
   try {
     await page.goto("/");
     await page.getByRole("link", { name: "工具箱", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "团队协作" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "工具箱", level: 1 })).toBeVisible();
     await page.getByRole("link", { name: /团队抽签/ }).click();
     await expect(page.getByRole("link", { name: "工具箱" })).toHaveAttribute("aria-current", "page");
     await openWorkspace(page);

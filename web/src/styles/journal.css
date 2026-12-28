@@ -76,12 +76,13 @@
 .journal-main > [aria-labelledby="works-title"] { max-width: 51rem; margin-inline: auto; }
 @media (min-width: 961px) {
   .journal[data-reading] { --spread-width: min(89%, 60.5rem); }
-  .journal[data-reading] .journal-header {
+  .journal:has(.tools-page) { --spread-width: min(89%, 51rem); }
+  .journal:is([data-reading], :has(.tools-page)) .journal-header {
     display: flex;
     justify-content: space-between;
     margin-bottom: clamp(40px, 6svh, 68px);
   }
-  .journal[data-reading] .journal-bar {
+  .journal:is([data-reading], :has(.tools-page)) .journal-bar {
     justify-content: flex-end;
     gap: clamp(1rem, 3.25vw, 2.75rem);
   }

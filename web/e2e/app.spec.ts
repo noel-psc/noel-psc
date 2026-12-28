@@ -119,19 +119,46 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page.locator("html")).toHaveAttribute("data-palette", "cobalt");
     await expect(page.getByRole("status").filter({ hasText: "清泉钴蓝" })).toBeVisible();
 
-    // Open via header button and jump to /tools Bento grid.
+    // Jump to the tool directory, then choose a tool without leaving the keyboard.
     await page.getByRole("button", { name: "快捷命令", exact: true }).click();
     await expect(cmdDialog).toBeVisible();
     await input.fill("工具箱");
     await input.press("Enter");
     await expect(page).toHaveURL(/\/tools$/);
-    await expect(page.locator(".tools-index .tool-entry")).toHaveCount(3);
+    const links = page.getByRole("main").getByRole("link");
+    await expect(links).toHaveCount(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "团队抽签", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "约时间", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/tools\/schedule$/);
+    await expect(page.getByLabel("活动标题")).toBeVisible();
 
     // Check Works editorial catalogue.
     await page.goto("/works");
     await expect(page.locator(".works-list .work-row")).toHaveCount(4);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+  });
+
+  test("tool descriptions open each tool on the first tap, including after back navigation", async ({ browser }) => {
+    const phone = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await phone.newPage();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/tools");
+      for (const [name, path] of [["团队抽签", "draw"], ["约时间", "schedule"], ["项目进度", "gantt"]]) {
+        const entry = page.getByRole("link", { name, exact: true });
+        await expect(entry).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        await entry.locator("p").tap();
+        await expect(page).toHaveURL(`/tools/${path}`);
+        await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "工具箱" })).toHaveAttribute("aria-current", "page");
+        await page.goBack();
+        await expect(page).toHaveURL("/tools");
+      }
+    } finally { await phone.close(); }
   });
 
   test("team draw live multiplayer sync between creator and teammate without refresh", async ({
