@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 import { flushSync } from "react-dom";
+import { MessageSquare } from "lucide-react";
 import { ApiError, messagesApi, type MessageThread, type PublicMessage } from "../lib/api";
 import { NoteDate } from "../notes/NoteArticle";
 import "./reader-messages.css";
@@ -28,16 +29,18 @@ type WriterState = "idle" | "sending" | "rejected";
 
 interface WriterProps {
   code?: string;
+  firstComment: boolean;
   state: WriterState;
   onState: (state: WriterState) => void;
 }
 
-function MessageWriter({ code, state, onState }: WriterProps) {
+function MessageWriter({ code, firstComment, state, onState }: WriterProps) {
   const id = useId();
   const article = code !== undefined;
   const sending = state === "sending";
   const rejected = state === "rejected";
   const [expanded, setExpanded] = useState(!article);
+  const invite = firstComment && !expanded;
   const [body, setBody] = useState("");
   const [nickname, setNickname] = useState("");
   const [email, setEmail] = useState("");
@@ -96,9 +99,11 @@ function MessageWriter({ code, state, onState }: WriterProps) {
         <p role="alert">这篇小记已停止接收留言。留言没有发出，你可以复制下面的文字。</p>
       ) : article ? (
         <header className="reader-messages-heading">
-          <h2>留言</h2>
-          <button type="button" className="site-control" aria-controls={id} aria-expanded={expanded}
-            disabled={sending} onClick={toggle}>{expanded ? "收起" : "写留言"}</button>
+          {!invite && <h2>留言</h2>}
+          <button type="button" className={invite ? "note-link" : "site-control"} aria-controls={id}
+            aria-expanded={expanded} disabled={sending} onClick={toggle}>
+            {invite ? <><MessageSquare size={18} aria-hidden />写下第一条留言</> : expanded ? "收起" : "写留言"}
+          </button>
         </header>
       ) : <h1 className="site-title">留言板</h1>}
       <form id={id} hidden={!expanded} autoComplete="off" noValidate onSubmit={submit} aria-busy={sending}
@@ -227,14 +232,15 @@ function Conversation({ code }: { code?: string }) {
   if (status === "closed" && writer === "idle") return null;
   const article = code !== undefined;
   const showWriter = !article || thread !== null || rejected;
+  const firstComment = article && thread?.items.length === 0;
   const loading = status === "loading";
   return (
     <section className={`reader-messages ${article ? "reader-comments" : "reader-guestbook"}`}
       hidden={!showWriter && status !== "failed"}>
       <div hidden={!showWriter}>
-        <MessageWriter code={code} state={writer} onState={changeWriter} />
+        <MessageWriter code={code} firstComment={firstComment} state={writer} onState={changeWriter} />
       </div>
-      {thread && <PublicMessages items={thread.items} />}
+      {thread && !firstComment && <PublicMessages items={thread.items} />}
       {status === "failed" ? (
         <div className="reader-messages-status">
           <p role="alert">留言加载失败，请检查网络后重试。</p>

@@ -45,11 +45,13 @@ function neighbours({ latest, earlier }: NoteFeed, code: string): Neighbours | n
 function NotePager({ older, newer }: Neighbours) {
   return (
     <nav className="note-pager" aria-label="相邻小记">
-      {older && <Link to={`/notes/${older.code}`}>
-        <span><ArrowLeft size={14} aria-hidden />更早一篇</span>{older.label}
+      {older && <Link to={`/notes/${older.code}`} rel="prev">
+        <small>上一篇</small>
+        <span><ArrowLeft size={18} aria-hidden /><bdi>{older.label}</bdi></span>
       </Link>}
-      {newer && <Link to={`/notes/${newer.code}`} data-newer>
-        <span>更新一篇<ArrowRight size={14} aria-hidden /></span>{newer.label}
+      {newer && <Link to={`/notes/${newer.code}`} rel="next">
+        <small>下一篇</small>
+        <span><bdi>{newer.label}</bdi><ArrowRight size={18} aria-hidden /></span>
       </Link>}
     </nav>
   );
@@ -139,20 +141,17 @@ function ReadingPage({ code }: { code?: string }) {
         <>
           <NoteArticle code={note.code} title={note.title} author={note.author} body={note.body} document={note.document}
             publishedAt={note.publishedAt} permalink={code ? undefined : `/notes/${note.code}`} truncated={content.truncated} />
-          {code && adjacent && <NotePager {...adjacent} />}
           {code ? (
-            <div className="after-article">
-              <div className="after-article-links">
-                <Link to="/" className="note-link note-back"><ArrowLeft size={16} aria-hidden />返回小记列表</Link>
-                <div className="flex flex-wrap items-center gap-4">
-                  <button type="button" className="note-link" onClick={() => void copyPermalink()}>
-                    <Link2 size={16} aria-hidden />复制链接
-                  </button>
-                  <Link to="/submit" className="note-link">向小记投稿</Link>
-                </div>
+            <footer className="after-article">
+              <div className="after-article-links article-utilities">
+                <Link to="/" className="note-link"><ArrowLeft size={16} aria-hidden />返回小记</Link>
+                <button type="button" className="note-link" onClick={() => void copyPermalink()}>
+                  <Link2 size={16} aria-hidden />复制链接
+                </button>
               </div>
+              {adjacent && <NotePager {...adjacent} />}
               {commentsSlot}
-            </div>
+            </footer>
           ) : content.earlier.length === 0 && (
             <div className="after-article">
               <div className="after-article-links">
