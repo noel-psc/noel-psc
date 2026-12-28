@@ -30,6 +30,7 @@ type draftResponse struct {
 	Title       string          `json:"title"`
 	Author      string          `json:"author"`
 	Body        string          `json:"body"`
+	Font        string          `json:"font"`
 	Revision    int64           `json:"revision"`
 	State       string          `json:"state"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
@@ -42,6 +43,7 @@ type publicResponse struct {
 	Title       string          `json:"title"`
 	Author      string          `json:"author"`
 	Body        string          `json:"body"`
+	Font        string          `json:"font"`
 	PublishedAt time.Time       `json:"publishedAt"`
 	Document    *jsontext.Value `json:"document"`
 	Older       *publicNoteLink `json:"older"`
@@ -81,7 +83,7 @@ func noteRequest[T any](w *workspaceTest, method, path string, body any, headers
 func createDraft(w *workspaceTest, owner map[string]string, title, body string) draftResponse {
 	w.t.Helper()
 	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]string{"title": title, "body": body}, owner, 201)
-	if len(d.Code) != 12 || strings.Trim(d.Code, "abcdefghijklmnopqrstuvwxyz0123456789") != "" || d.Revision != 1 || d.UpdatedAt.IsZero() || d.State != "draft" || !d.PublishedAt.IsZero() || d.Title != title || d.Body != body {
+	if len(d.Code) != 12 || strings.Trim(d.Code, "abcdefghijklmnopqrstuvwxyz0123456789") != "" || d.Revision != 1 || d.UpdatedAt.IsZero() || d.State != "draft" || !d.PublishedAt.IsZero() || d.Title != title || d.Body != body || d.Font != "default" {
 		w.t.Fatal("invalid initial draft")
 	}
 	return d
@@ -176,7 +178,7 @@ func updateDraft(w *workspaceTest, owner map[string]string, d draftResponse, tit
 func changePublication(w *workspaceTest, owner map[string]string, d draftResponse, action string) draftResponse {
 	w.t.Helper()
 	got := noteRequest[draftResponse](w, "POST", draftsPath+"/"+d.Code+"/"+action, map[string]int64{"revision": d.Revision}, owner, 200)
-	if got.Code != d.Code || got.Title != d.Title || got.Body != d.Body || got.Revision != d.Revision+1 || got.UpdatedAt.Before(d.UpdatedAt) {
+	if got.Code != d.Code || got.Title != d.Title || got.Body != d.Body || got.Font != d.Font || got.Revision != d.Revision+1 || got.UpdatedAt.Before(d.UpdatedAt) {
 		w.t.Fatalf("%s unexpectedly changed the draft or lost its revision", action)
 	}
 	return got
@@ -205,7 +207,7 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 		w.request("POST", path+"/"+op, map[string]int{"revision": 2}, desktop, 409)
 	}
 	w.request("DELETE", path, map[string]int{"revision": 3}, desktop, 409)
-	original := publicResponse{Code: d.Code, Title: d.Title, Body: d.Body, PublishedAt: published.PublishedAt}
+	original := publicResponse{Code: d.Code, Title: d.Title, Body: d.Body, Font: d.Font, PublishedAt: published.PublishedAt}
 	for _, headers := range []map[string]string{nil, phone} {
 		got := noteRequest[publicResponse](w, "GET", public, nil, headers, 200)
 		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, headers, 200)
@@ -215,7 +217,7 @@ func TestNotesPublicationLifecycle(t *testing.T) {
 	}
 	updated := changePublication(w, desktop, revised, "publish")
 	got := noteRequest[publicResponse](w, "GET", public, nil, nil, 200)
-	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{Code: d.Code, Title: "三片树叶", Body: "仅限草稿的第二版", PublishedAt: published.PublishedAt}) {
+	if updated.State != "published" || updated.PublishedAt != published.PublishedAt || got != (publicResponse{Code: d.Code, Title: "三片树叶", Body: "仅限草稿的第二版", Font: d.Font, PublishedAt: published.PublishedAt}) {
 		t.Fatal("updating a publication lost its URL, date or text")
 	}
 	pending := updateDraft(w, phone, updated, "四片树叶", "在撤回时仍要保留的第三版")
@@ -314,6 +316,12 @@ func TestNotesValidateTextAndRevisions(t *testing.T) {
 	}
 	d := createDraft(w, owner, title, body)
 	path := draftsPath + "/" + d.Code
+	for _, font := range []any{nil, "", "WenKai", "serif", 1} {
+		text := map[string]any{"title": "", "body": "正文", "font": font}
+		w.request("POST", draftsPath, text, owner, 400)
+		text["revision"] = d.Revision
+		w.request("PUT", path, text, owner, 400)
+	}
 	for _, text := range []map[string]any{
 		{"revision": 1, "title": "漏传正文"},
 		{"revision": 1, "body": "漏传标题"},
@@ -452,7 +460,10 @@ func TestNotesDocumentPublication(t *testing.T) {
 		{"type":"codeBlock","attrs":{"language":null},"content":[{"type":"text","text":"a\nb"}]},
 		{"type":"blockMath","attrs":{"latex":"y=2"}}
 	]}`)
-	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]any{"title": "", "document": doc}, owner, 201)
+	d := noteRequest[draftResponse](w, "POST", draftsPath, map[string]any{"title": "", "document": doc, "font": "huiwen"}, owner, 201)
+	if d.Font != "huiwen" {
+		t.Fatalf("new document font = %q, want huiwen", d.Font)
+	}
 	expectDocument(t, d.Document, doc)
 	if d.Body != "纸船\n\n\n\n沿着小河\n漂流x^2\n\n晚风\n\n起航\n\n靠岸\n\n港口\n\n码头\n\na\nb\n\ny=2" {
 		t.Fatalf("lost block boundaries or inline content: %q", d.Body)
@@ -465,12 +476,16 @@ func TestNotesDocumentPublication(t *testing.T) {
 	second := jsontext.Value(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"` + long + `"}]}]}`)
 	d = noteRequest[draftResponse](w, "PUT", draftsPath+"/"+d.Code, map[string]any{"revision": d.Revision, "title": "", "document": second}, owner, 200)
 	short := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
-	if short.Latest == nil || short.Truncated {
-		t.Fatal("short publication unexpectedly missing or truncated")
+	if short.Latest == nil || short.Truncated || short.Latest.Font != "huiwen" {
+		t.Fatal("short publication unexpectedly missing, truncated or missing its font")
 	}
 	expectDocument(t, short.Latest.Document, doc)
 	expectDocument(t, noteRequest[publicResponse](w, "GET", notesPath+"/"+d.Code, nil, owner, 200).Document, doc)
-	expectDocument(t, noteRequest[draftResponse](w, "GET", draftsPath+"/"+d.Code, nil, owner, 200).Document, second)
+	saved := noteRequest[draftResponse](w, "GET", draftsPath+"/"+d.Code, nil, owner, 200)
+	if d.Font != "huiwen" || saved.Font != "huiwen" {
+		t.Fatal("saving a document without font lost the selected font")
+	}
+	expectDocument(t, saved.Document, second)
 	changePublication(w, owner, d, "publish")
 	feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
 	if feed.Latest == nil || !feed.Truncated || feed.Latest.Body != strings.Repeat("潮", 360) || feed.Latest.Document != nil {
@@ -576,7 +591,7 @@ func TestNotesMigrateVersionFive(t *testing.T) {
 	owner := w.unlock()
 	path, public := draftsPath+"/"+code, notesPath+"/"+code
 	d := noteRequest[draftResponse](w, "GET", path, nil, owner, 200)
-	if d.Body != privateText || d.Document != nil || d.Title != "旧草稿" || d.State != "revised" || d.Revision != 9 || d.PublishedAt.UnixMilli() != 1000 {
+	if d.Body != privateText || d.Document != nil || d.Font != "default" || d.Title != "旧草稿" || d.State != "revised" || d.Revision != 9 || d.PublishedAt.UnixMilli() != 1000 {
 		t.Fatal("migration changed the legacy draft or revision")
 	}
 	for _, url := range []string{path, public, notesPath} {
@@ -590,7 +605,7 @@ func TestNotesMigrateVersionFive(t *testing.T) {
 	if d.Revision != 10 || d.Body != "第一行\n第二行\n\n另起一段" {
 		t.Fatalf("lost revision or paragraph boundaries after the first edit: %q", d.Body)
 	}
-	if p := noteRequest[publicResponse](w, "GET", public, nil, nil, 200); p.Body != publicText || p.Title != "旧公开稿" || p.Document != nil {
+	if p := noteRequest[publicResponse](w, "GET", public, nil, nil, 200); p.Body != publicText || p.Title != "旧公开稿" || p.Font != "default" || p.Document != nil {
 		t.Fatal("editing a migrated draft changed its original publication")
 	}
 	changePublication(w, owner, d, "publish")

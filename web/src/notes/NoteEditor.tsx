@@ -5,8 +5,8 @@ import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastContext";
-import { notesApi, type NoteDocument, type NoteDraft } from "../lib/api";
-import { NoteArticle } from "./NoteArticle";
+import { notesApi, type NoteDocument, type NoteDraft, type NoteFont } from "../lib/api";
+import { NoteArticle, NoteFontStyle } from "./NoteArticle";
 import { NoteData, NOTE_STATES } from "./NoteData";
 import { EditorTools } from "./EditorTools";
 import { CommentSwitch } from "../messages/CommentSwitch";
@@ -24,6 +24,13 @@ const CONFIRMATIONS = {
   reload: { title: "重新读取？", action: "确认重新读取", detail: "将用最近保存的草稿替换当前内容，未保存的修改会丢失。" },
 } satisfies Record<Confirmation, { title: string; action: string; detail: string }>;
 
+const FONTS = [
+  ["default", "默认", "站点默认排版"],
+  ["wenkai", "文楷", "霞鹜文楷屏幕阅读版"],
+  ["huiwen", "汇文明朝", "汇文明朝体"],
+  ["marker", "漫黑", "霞鹜漫黑"],
+] as const satisfies readonly [NoteFont, string, string][];
+
 interface EditorProps {
   initial: NoteDraft | null;
   checkAccess: (cause: unknown) => boolean;
@@ -33,6 +40,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
   const { notify } = useToast();
   const [title, setTitle] = useState(initial?.title ?? "");
   const [author, setAuthor] = useState(initial?.author ?? "");
+  const [font, setFont] = useState<NoteFont>(initial?.font ?? "default");
   const showAuthor = Boolean(initial?.author || author);
   const [composing, setComposing] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -67,6 +75,7 @@ function Editor({ initial, checkAccess }: EditorProps) {
     checkAccess,
     title,
     author,
+    font,
     uploading: !!files.progress,
     paused: files.pending || composing || searching,
   });
@@ -130,6 +139,15 @@ function Editor({ initial, checkAccess }: EditorProps) {
           )}
         </div>
       </div>
+      <div className="note-fonts" role="radiogroup" aria-label="整篇字体">
+        <span aria-hidden>字体</span>
+        {FONTS.map(([value, label, name]) => (
+          <label key={value} title={name}>
+            <input type="radio" name="note-font" value={value} checked={font === value} onChange={() => setFont(value)} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
       <div className="note-page">
         {conflict && (
           <div role="alert" className="mb-4 text-sm">
@@ -141,9 +159,10 @@ function Editor({ initial, checkAccess }: EditorProps) {
         )}
         {!dialog && (validation || error) && <p className="workspace-error mb-4" role="alert">{validation || error}</p>}
         {!dirty && draft && !hasBody && !conflict && <p className="mb-4 text-sm text-[var(--ink-muted)]">写下正文后才能发布。</p>}
-        {preview && <NoteArticle title={title.trim()} author={author.trim() || undefined} body="" document={doc.toJSON() as NoteDocument}
+        {preview && <NoteArticle title={title.trim()} author={author.trim() || undefined} font={font} body="" document={doc.toJSON() as NoteDocument}
           publishedAt={draft?.publishedAt ?? previewDate} />}
-        <div hidden={preview} className="note-fields" onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
+        <div hidden={preview} className="note-fields" data-font={font} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
+          {!preview && <NoteFontStyle font={font} />}
           <h1 className="sr-only">{draft ? "编辑小记" : "写小记"}</h1>
           <input type="text" className="note-title" aria-label="标题" placeholder="标题（选填）" autoComplete="off" spellCheck={false}
             enterKeyHint="next" value={title} onChange={(event) => setTitle(event.target.value)} />

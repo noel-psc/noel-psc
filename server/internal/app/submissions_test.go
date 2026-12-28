@@ -95,7 +95,7 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 	w.request("POST", sub1.path()+"/accept", map[string]any{"revision": 99, "publish": true}, owner, 409)
 	// One-click publish succeeds and attributes anonymous submission as "匿名".
 	published := noteRequest[draftResponse](w, "POST", sub1.path()+"/accept", map[string]any{"revision": sub1.Revision, "publish": true}, owner, 200)
-	if published.State != "published" || published.Author != "匿名" {
+	if published.State != "published" || published.Author != "匿名" || published.Font != "default" {
 		t.Fatalf("expected published anonymous note, got %#v", published)
 	}
 	// Double accept fails with 409.
@@ -107,7 +107,7 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 		t.Fatalf("email leaked in public feed: %s", string(feedRaw))
 	}
 	pub := noteRequest[publicResponse](w, "GET", notesPath+"/"+published.Code, nil, nil, 200)
-	if pub.Author != "匿名" || !strings.Contains(pub.Body, "慢慢来") {
+	if pub.Author != "匿名" || pub.Font != "default" || !strings.Contains(pub.Body, "慢慢来") {
 		t.Fatalf("unexpected published quote: %#v", pub)
 	}
 
@@ -124,7 +124,7 @@ func TestNoteSubmissionsLifecycleAndSecurity(t *testing.T) {
 
 	// Import to draft: must NOT appear publicly yet.
 	draft := noteRequest[draftResponse](w, "POST", sub2.path()+"/accept", map[string]any{"revision": sub2.Revision, "publish": false}, owner, 200)
-	if draft.State != "draft" || draft.Author != "青岚" {
+	if draft.State != "draft" || draft.Author != "青岚" || draft.Font != "default" {
 		t.Fatalf("expected draft attributed to 青岚, got %#v", draft)
 	}
 	w.request("GET", notesPath+"/"+draft.Code, nil, nil, 404)

@@ -986,10 +986,17 @@ export interface components {
         };
         /** @enum {string} */
         NoteState: "draft" | "published" | "revised";
+        /**
+         * @description Whole-note typeface. The default keeps the site's original typography.
+         * @enum {string}
+         */
+        NoteFont: "default" | "wenkai" | "huiwen" | "marker";
         /** @description Supply either a literal body or a document. At least the title or the content must be nonempty. */
         CreateNoteRequest: {
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
+            /** @description Omit for the site default. */
+            font?: components["schemas"]["NoteFont"];
             body?: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
         } & ({
@@ -1003,6 +1010,8 @@ export interface components {
             revision: number;
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
+            /** @description Omit to keep the saved font. */
+            font?: components["schemas"]["NoteFont"];
             body?: components["schemas"]["NoteBody"];
             document?: components["schemas"]["NoteDocument"];
         } & ({
@@ -1014,6 +1023,7 @@ export interface components {
         });
         NoteDraft: {
             code: components["schemas"]["NoteCode"];
+            font: components["schemas"]["NoteFont"];
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];
@@ -1041,6 +1051,7 @@ export interface components {
         };
         NoteExcerpt: {
             code: components["schemas"]["NoteCode"];
+            font: components["schemas"]["NoteFont"];
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];
@@ -1051,6 +1062,7 @@ export interface components {
         };
         PublishedNote: {
             code: components["schemas"]["NoteCode"];
+            font: components["schemas"]["NoteFont"];
             title: components["schemas"]["NoteTitle"];
             author?: components["schemas"]["NoteAuthor"];
             body: components["schemas"]["NoteBody"];

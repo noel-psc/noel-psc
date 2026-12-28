@@ -1,6 +1,6 @@
 /// <reference lib="es2024.promise" />
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectPageToFit } from "./layout";
 
 async function unlockNotes(page: Page) {
@@ -171,6 +171,93 @@ test("journal: only confirmed text reaches the feed, permalink and archive", asy
   } finally { await guest.close(); }
 });
 
+function fontOption(page: Page, name: string) {
+  return page.getByRole("radio", { name, exact: true });
+}
+
+async function expectNoteFont(field: Locator, family: string) {
+  await expect(field).toBeVisible();
+  await expect(field).toHaveCSS("font-family", new RegExp(`^["']?${family}["']?(,|$)`));
+  await expect.poll(() => field.evaluate(async (el, family) => {
+    const text = el instanceof HTMLInputElement ? el.value : el.textContent!;
+    const font = `${getComputedStyle(el).fontWeight} 16px "${family}"`;
+    // check() alone also succeeds when no face matches. Only query already loaded glyphs.
+    if (!text || !document.fonts.check(font, text)) return false;
+    for (const glyph of text) {
+      if (!(await document.fonts.load(font, glyph)).length) return false;
+    }
+    return true;
+  }, family)).toBe(true);
+}
+
+test("journal: a font-only preview edit survives reopening and reaches readers only on confirmation", async ({ page, browser }) => {
+  await unlockNotes(page);
+  const title = "春日来信";
+  const body = "山下的桃花开了";
+  const path = await writeDraft(page, title, body);
+  const guest = await browser.newContext();
+  try {
+    await expect(fontOption(page, "默认")).toBeChecked();
+    await confirm(page, "发布", "确认发布");
+    const reader = await guest.newPage();
+    const requests: string[] = [];
+    reader.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/fonts/")) requests.push(pathname);
+    });
+    const published = reader.locator("article");
+    async function expectOriginal() {
+      await reader.goto(path);
+      await expect(published).toHaveAttribute("data-font", "default");
+      await expect(published.locator("h1")).toHaveText(title);
+      await expect(published.locator(".note-text p")).toHaveText(body);
+      await reader.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(requests).toEqual([]);
+    }
+    await expectOriginal();
+
+    const heading = page.getByLabel("标题", { exact: true });
+    const paragraph = page.getByLabel("正文", { exact: true }).locator("p");
+    await fontOption(page, "文楷").click();
+    await expectNoteFont(heading, "LXGW WenKai Screen");
+    await expectNoteFont(paragraph, "LXGW WenKai Screen");
+    await button(page, "预览").click();
+    const preview = page.locator("article");
+    await expect(preview).toHaveAttribute("data-font", "wenkai");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fontOption(page, "汇文明朝").click();
+    await expect(preview.locator("h1")).toHaveText(title);
+    await expect(preview.locator(".note-text p")).toHaveText(body);
+    await expectNoteFont(preview.locator("h1"), "Huiwen-mincho");
+    await expectNoteFont(preview.locator(".note-text p"), "Huiwen-mincho");
+    await expectPageToFit(page);
+    await expect(button(page, "更新公开稿")).toBeEnabled();
+    await page.reload();
+    await expect(fontOption(page, "汇文明朝")).toBeChecked();
+    await expect(heading).toHaveValue(title);
+    await expect(paragraph).toHaveText(body);
+    await expectNoteFont(paragraph, "Huiwen-mincho");
+    await expectOriginal();
+    await confirm(page, "更新公开稿", "确认更新");
+    await reader.reload();
+    await expect(published).toHaveAttribute("data-font", "huiwen");
+    await expectNoteFont(published.locator("h1"), "Huiwen-mincho");
+    await expectNoteFont(published.locator(".note-text p"), "Huiwen-mincho");
+    expect(requests).toContain("/fonts/huiwen.css");
+  } finally {
+    await guest.close();
+    const resource = `/api/v1/workspace${path}`;
+    let current = await (await page.request.get(resource)).json();
+    if (current.state !== "draft") {
+      const withdrawn = await page.request.post(`${resource}/withdraw`, { data: { revision: current.revision } });
+      expect(withdrawn.ok()).toBe(true);
+      current = await withdrawn.json();
+    }
+    const removed = await page.request.delete(resource, { data: { revision: current.revision } });
+    expect(removed.status()).toBe(204);
+  }
+});
+
 test("journal: protect edits across devices, navigation and session lock", async ({ page, browser }) => {
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const phone = await mobile.newPage();
@@ -278,6 +365,43 @@ test("journal: typing during the first autosave survives the new permalink and t
   await page.reload();
   await expect(body).toHaveText("翻过一页，灯还亮着。");
   await expect(button(page, "发布")).toBeEnabled();
+});
+
+test("journal: a phone font change during the first save survives the new permalink", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await unlockNotes(page);
+  await beginNote(page);
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+  await page.route("**/api/v1/workspace/notes", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response });
+  });
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  try {
+    // 〇 lives in a small subset that must still be available under font-src 'self'.
+    await body.fill("二〇二六年，夜色正好");
+    await button(page, "保存草稿").click();
+    await expect(page.locator(".note-state")).toContainText("保存中…");
+    await fontOption(page, "漫黑").click();
+    await expect(fontOption(page, "漫黑")).toBeChecked();
+  } finally { release(); }
+  await expect(page).toHaveURL(/\/workspace\/notes\/[a-z0-9]{12}$/);
+  await expect(page.locator(".note-state")).toContainText("已保存");
+  await page.reload();
+  await expect(fontOption(page, "漫黑")).toBeChecked();
+  await expect(body).toHaveText("二〇二六年，夜色正好");
+  await expectNoteFont(body.locator("p"), "LXGW Marker Gothic");
+  await expectPageToFit(page);
+  await fontOption(page, "漫黑").press("ArrowRight");
+  await expect(fontOption(page, "默认")).toBeChecked();
+  await button(page, "保存草稿").click();
+  await expect(page.locator(".note-state")).toContainText("已保存");
+  await page.reload();
+  await expect(fontOption(page, "默认")).toBeChecked();
+  await expect(body.locator("p")).not.toHaveCSS("font-family", /LXGW Marker Gothic/);
+  await confirm(page, "删除草稿", "确认删除");
 });
 
 test("journal: selection tools, keyboard commands, Markdown paste and revision history", async ({ page, context }) => {

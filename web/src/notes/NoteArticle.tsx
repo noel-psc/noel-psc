@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { Link } from "react-router";
-import type { NoteDocument, NoteMark, NoteNode } from "../lib/api";
+import type { NoteDocument, NoteFont, NoteMark, NoteNode } from "../lib/api";
 import { useToast } from "../components/ToastContext";
 import { isNoteImage, safeNoteLink } from "./document";
 import { ReadingGuide, type NoteHeading } from "./ReadingGuide";
@@ -178,8 +178,18 @@ function renderChild(node: NoteNode, index: number) {
   return renderNode(node, index);
 }
 
+// Isolate stylesheet loading so a slow font never suspends the article or editor.
+export function NoteFontStyle({ font }: { font: NoteFont }) {
+  return font === "default" ? null : (
+    <Suspense fallback={null}>
+      <link key={font} rel="stylesheet" href={`/fonts/${font}.css`} precedence="note-font" />
+    </Suspense>
+  );
+}
+
 interface ArticleProps {
   code?: string;
+  font?: NoteFont;
   title: string;
   author?: string;
   body: string;
@@ -189,7 +199,7 @@ interface ArticleProps {
   truncated?: boolean;
 }
 
-export function NoteArticle({ code, title, author, body, document, publishedAt, permalink, truncated }: ArticleProps) {
+export function NoteArticle({ code, font = "default", title, author, body, document, publishedAt, permalink, truncated }: ArticleProps) {
   const date = <NoteDate value={publishedAt} />;
   const heading = title || date;
   const fullText = !truncated ? document : undefined;
@@ -209,7 +219,8 @@ export function NoteArticle({ code, title, author, body, document, publishedAt, 
     </div>
   );
   return (
-    <article className={code ? "note-article reading-spread" : "note-article"}>
+    <article className={code ? "note-article reading-spread" : "note-article"} data-font={font}>
+      <NoteFontStyle font={font} />
       <header>
         <h1 className={title ? undefined : "untitled"}>
           {permalink ? <Link to={permalink}>{heading}</Link> : heading}

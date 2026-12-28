@@ -17,6 +17,7 @@ import (
 type Publication struct {
 	Code        string         `json:"code"`
 	Title       string         `json:"title"`
+	Font        string         `json:"font"`
 	Author      string         `json:"author,omitempty"`
 	Body        string         `json:"body"`
 	Document    jsontext.Value `json:"document,omitempty"`
@@ -48,7 +49,7 @@ func (h *Handler) ReadPublication(ctx context.Context, code string) (*Publicatio
 		return nil, err
 	}
 	p := &Publication{
-		Code: row.Code, Title: row.PublishedTitle, Author: row.PublishedAuthor, Body: row.PublishedBody,
+		Code: row.Code, Title: row.PublishedTitle, Author: row.PublishedAuthor, Font: row.PublishedFont, Body: row.PublishedBody,
 		Document: jsontext.Value(row.PublishedDocument), PublishedAt: time.UnixMilli(row.PublishedAt).UTC(),
 	}
 	if row.OlderCode.Valid {
@@ -85,7 +86,7 @@ func (h *Handler) ReadFeed(ctx context.Context) (Feed, error) {
 	body, truncated := excerpt(latest.Excerpt)
 	items := Feed{
 		Latest: &Publication{
-			Code: latest.Code, Title: latest.PublishedTitle, Author: latest.PublishedAuthor, Body: body,
+			Code: latest.Code, Title: latest.PublishedTitle, Author: latest.PublishedAuthor, Font: latest.PublishedFont, Body: body,
 			Document: jsontext.Value(latest.PublishedDocument), PublishedAt: time.UnixMilli(latest.PublishedAt).UTC(),
 		},
 		Truncated: truncated, Earlier: make([]earlierNote, len(rows)),

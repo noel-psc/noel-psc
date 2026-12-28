@@ -322,7 +322,8 @@ func (h *Handler) acceptSubmission(w http.ResponseWriter, r *http.Request) {
 			created = store.GetNoteDraftRow(row)
 		} else {
 			row, err := q.CreateNote(ctx, store.CreateNoteParams{
-				Code: code, Title: sub.Title, Author: noteAuthor, Body: plainBody, Document: string(docRaw), UpdatedAt: now,
+				Code: code, Title: sub.Title, Author: noteAuthor, Font: defaultFont,
+				Body: plainBody, Document: string(docRaw), UpdatedAt: now,
 			})
 			if err != nil {
 				return nil, err

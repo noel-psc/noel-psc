@@ -2,6 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+// Go and React address the same optional stylesheets in development and production.
+const fontSheets = ["wenkai.css", "huiwen.css", "marker.css"];
+
 export default defineConfig({
   plugins: [
     react({
@@ -15,9 +18,14 @@ export default defineConfig({
     outDir: "../server/web/dist",
     emptyOutDir: true,
     sourcemap: false,
-    // Keep the immutable editor engine cached independently of the writing UI.
+    // The site's font-src 'self' policy excludes data URLs, including tiny subsets.
+    assetsInlineLimit: file => file.endsWith(".woff2") ? false : undefined,
     rollupOptions: {
+      input: ["index.html", ...fontSheets.map(name => `fonts/${name}`)],
       output: {
+        assetFileNames: ({ names }) => fontSheets.includes(names[0])
+          ? "fonts/[name].[ext]" : "assets/[name]-[hash].[ext]",
+        // Keep the immutable editor engine cached independently of the writing UI.
         manualChunks(id) {
           if (id.includes("/node_modules/prosemirror-")) return "prosemirror";
         },

@@ -1,5 +1,5 @@
 -- name: GetLatestNote :one
-SELECT code, published_title, published_author, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
+SELECT code, published_title, published_author, published_font, CAST(substr(published_body, 1, 361) AS TEXT) AS excerpt, published_at,
        CAST(CASE WHEN length(published_body) <= 360 THEN published_document ELSE '' END AS TEXT) AS published_document
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT 1;
 
@@ -9,7 +9,7 @@ SELECT code, published_title, published_author, published_at,
 FROM notes WHERE published_at > 0 ORDER BY published_at DESC, code DESC LIMIT -1 OFFSET 1;
 
 -- name: GetPublishedNote :one
-SELECT n.code, n.published_title, n.published_author, n.published_body, n.published_document, n.published_at,
+SELECT n.code, n.published_title, n.published_author, n.published_font, n.published_body, n.published_document, n.published_at,
        older.code AS older_code, older.published_title AS older_title,
        CAST(CASE WHEN older.published_title = '' THEN substr(older.published_body, 1, 60) ELSE '' END AS TEXT) AS older_opening,
        newer.code AS newer_code, newer.published_title AS newer_title,
@@ -33,11 +33,11 @@ SELECT code, title, author, revision, updated_at, published_revision,
 FROM notes ORDER BY updated_at DESC, code DESC;
 
 -- name: GetNoteDraft :one
-SELECT code, title, author, body, document, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?;
+SELECT code, title, author, font, body, document, revision, updated_at, published_at, published_revision FROM notes WHERE code = ?;
 
 -- name: CreateNote :one
-INSERT INTO notes(code, title, author, body, document, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
+INSERT INTO notes(code, title, author, font, body, document, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: CreatePublishedNote :one
 INSERT INTO notes(
@@ -47,32 +47,33 @@ INSERT INTO notes(
     sqlc.arg(code), sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1,
     sqlc.arg(title), sqlc.arg(author), sqlc.arg(body), sqlc.arg(document), sqlc.arg(now_ms), 1, sqlc.arg(now_ms)
 )
-RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: SaveNote :one
 UPDATE notes SET
     title = sqlc.arg(title),
     author = CASE WHEN sqlc.arg(set_author) = 1 THEN sqlc.arg(author) ELSE author END,
+    font = coalesce(sqlc.narg(font), font),
     body = sqlc.arg(body),
     document = sqlc.arg(document),
     updated_at = sqlc.arg(updated_at),
     revision = revision + 1
 WHERE code = sqlc.arg(code) AND revision = sqlc.arg(revision)
-RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: PublishNote :one
-UPDATE notes SET published_title = title, published_author = author, published_body = body, published_document = document,
+UPDATE notes SET published_title = title, published_author = author, published_font = font, published_body = body, published_document = document,
     published_at = CASE WHEN published_at = 0 THEN sqlc.arg(now_ms) ELSE published_at END,
     updated_at = sqlc.arg(now_ms), published_updated_at = sqlc.arg(now_ms),
     published_revision = revision + 1, revision = revision + 1
 WHERE code = sqlc.arg(code) AND revision = sqlc.arg(revision) AND published_revision < revision AND body <> ''
-RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: WithdrawNote :one
-UPDATE notes SET published_title = '', published_author = '', published_body = '', published_document = '', published_at = 0,
+UPDATE notes SET published_title = '', published_author = '', published_font = 'default', published_body = '', published_document = '', published_at = 0,
     published_revision = 0, published_updated_at = NULL, updated_at = ?, revision = revision + 1
 WHERE code = ? AND revision = ? AND published_at > 0
-RETURNING code, title, author, body, document, revision, updated_at, published_at, published_revision;
+RETURNING code, title, author, font, body, document, revision, updated_at, published_at, published_revision;
 
 -- name: DeleteNoteDraft :execrows
 DELETE FROM notes WHERE code = ? AND revision = ? AND published_at = 0;

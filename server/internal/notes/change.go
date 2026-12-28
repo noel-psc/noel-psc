@@ -35,8 +35,11 @@ var (
 	errConflict    = errors.New("小记的版本或发布状态已变化，请重新读取")
 )
 
+const defaultFont = "default"
+
 type noteText struct {
 	Title    *string                        `json:"title"`
+	Font     httpx.OptionalNullable[string] `json:"font"`
 	Author   httpx.OptionalNullable[string] `json:"author"`
 	Body     httpx.OptionalNullable[string] `json:"body"`
 	Document jsontext.Value                 `json:"document"`
@@ -73,6 +76,15 @@ func (c *change) decode(w http.ResponseWriter, r *http.Request, op operation) er
 	}
 	if c.Title == nil || c.Author.Null || c.Body.Null || c.Body.Set == (c.Document != nil) {
 		return invalidNote("请提交标题，并选择纯文本或排版正文中的一种")
+	}
+	if c.Font.Set {
+		switch c.Font.Value {
+		case defaultFont, "wenkai", "huiwen", "marker":
+		default:
+			return invalidNote("请选择支持的小记字体")
+		}
+	} else if op == create {
+		c.Font.Value = defaultFont
 	}
 	if c.Author.Set {
 		if strings.IndexFunc(c.Author.Value, lineControl) >= 0 || utf8.RuneCountInString(c.Author.Value) > 32 {
@@ -209,7 +221,8 @@ func (c change) apply(ctx context.Context, q *store.Queries, code string, op ope
 	switch op {
 	case create:
 		row, err := q.CreateNote(ctx, store.CreateNoteParams{
-			Code: code, Title: *c.Title, Author: c.Author.Value, Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
+			Code: code, Title: *c.Title, Author: c.Author.Value, Font: c.Font.Value,
+			Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
 		})
 		return store.GetNoteDraftRow(row), err
 	case save:
@@ -219,6 +232,7 @@ func (c change) apply(ctx context.Context, q *store.Queries, code string, op ope
 		}
 		row, err := q.SaveNote(ctx, store.SaveNoteParams{
 			Code: code, Revision: c.Revision, Title: *c.Title, SetAuthor: setAuthor, Author: c.Author.Value,
+			Font: sql.NullString{String: c.Font.Value, Valid: c.Font.Set},
 			Body: c.Body.Value, Document: string(c.Document), UpdatedAt: now,
 		})
 		return store.GetNoteDraftRow(row), err

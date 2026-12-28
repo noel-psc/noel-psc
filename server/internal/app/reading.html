@@ -1,5 +1,6 @@
 {{define "head" -}}
 <title>{{.Title}} · Noel</title>
+{{if and .Note (ne .Note.Font "default")}}<link rel="stylesheet" href="/fonts/{{.Note.Font}}.css" data-precedence="note-font" />{{end}}
 {{if .Canonical}}<link data-reading-head rel="canonical" href="{{.Canonical}}" />{{end}}
 {{if and .Note (not .Feed)}}
 <meta data-reading-head name="description" content="{{.Description}}" />
@@ -28,7 +29,7 @@
     <div class="journal-reading">
       {{with .Note}}
       {{$body := .RenderBody}}{{$truncated := and $.Feed $.Feed.Truncated}}
-      <article class="note-article reading-spread">
+      <article class="note-article reading-spread" data-font="{{.Font}}">
         <header><h1{{if not .Title}} class="untitled"{{end}}>{{if $.Feed}}<a href="/notes/{{.Code}}">{{template "heading" .}}</a>{{else}}{{template "heading" .}}{{end}}</h1></header>
         <aside class="reading-guide" aria-label="文章导览">
           <div class="reading-imprint">

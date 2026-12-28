@@ -3,7 +3,7 @@ import { useBlocker, useLocation, useNavigate, useOutletContext } from "react-ro
 import { useEditorState, type Editor } from "@tiptap/react";
 import type { Node } from "@tiptap/pm/model";
 import { useWorkspace } from "../access/WorkspaceSession";
-import { ApiError, notesApi, type NoteDocument, type NoteDraft } from "../lib/api";
+import { ApiError, notesApi, type NoteDocument, type NoteDraft, type NoteFont } from "../lib/api";
 
 function useDraftNavigation(unsaved: boolean) {
   const { setDirty, lockPending } = useOutletContext<{ setDirty: (dirty: boolean) => void; lockPending: boolean }>();
@@ -70,11 +70,12 @@ interface DraftOptions {
   checkAccess: (cause: unknown) => boolean;
   title: string;
   author: string;
+  font: NoteFont;
   uploading: boolean;
   paused: boolean;
 }
 
-export function useNoteDraft(editor: Editor, { initial, title, author, checkAccess, uploading, paused }: DraftOptions) {
+export function useNoteDraft(editor: Editor, { initial, title, author, font, checkAccess, uploading, paused }: DraftOptions) {
   const doc = useEditorState({ editor, selector: ({ editor }) => editor.state.doc, equalityFn: Object.is });
   const [saved, setSaved] = useState<Snapshot>(() => ({ draft: initial, title, author, doc }));
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -89,7 +90,9 @@ export function useNoteDraft(editor: Editor, { initial, title, author, checkAcce
   }, []);
 
   const { draft } = saved;
-  const dirty = title !== saved.title || author !== saved.author || !doc.eq(saved.doc);
+  const bodyChanged = !doc.eq(saved.doc);
+  // A new blank page with just a typeface selected is not a draft yet.
+  const dirty = title !== saved.title || author !== saved.author || bodyChanged || (draft !== null && font !== draft.font);
   const { blocker, lockPending, replace } = useDraftNavigation(dirty || busy || uploading || !!conflict);
   const hasBody = hasContent(doc);
   const empty = !hasBody && !title.trim();
@@ -113,10 +116,12 @@ export function useNoteDraft(editor: Editor, { initial, title, author, checkAcce
     setBusy(true);
     try {
       if (action === "save") {
+        // A font-only edit must not reserialize a rich document or convert legacy prose.
+        const content = !draft || bodyChanged ? { document: doc.toJSON() as NoteDocument }
+          : draft.document ? { document: draft.document } : { body: draft.body };
         const input = {
-          title,
+          title, font, ...content,
           ...(author !== saved.author || (draft?.author ?? "") !== "" ? { author: author.trim() } : {}),
-          document: doc.toJSON() as NoteDocument,
         };
         const result = draft && !conflict
           ? await notesApi.save(draft.code, { ...input, revision: draft.revision })
@@ -163,7 +168,7 @@ export function useNoteDraft(editor: Editor, { initial, title, author, checkAcce
     if (!automatic) return;
     const timer = window.setTimeout(autoSave, 1600);
     return () => window.clearTimeout(timer);
-  }, [automatic, title, author, doc]);
+  }, [automatic, title, author, font, doc]);
 
   return {
     draft, doc, dirty, state, empty, hasBody, validation, busy, canSave, error, conflict,

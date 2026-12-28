@@ -97,6 +97,8 @@ type Note struct {
 	Author             string
 	PublishedAuthor    string
 	PublishedUpdatedAt sql.NullInt64
+	Font               string
+	PublishedFont      string
 }
 
 type NoteImage struct {

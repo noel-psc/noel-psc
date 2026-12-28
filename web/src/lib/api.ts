@@ -111,6 +111,7 @@ export const workspaceApi = {
 };
 
 export type NoteState = components["schemas"]["NoteState"];
+export type NoteFont = components["schemas"]["NoteFont"];
 export type NoteDocument = components["schemas"]["NoteDocument"];
 export type NoteNode = components["schemas"]["NoteNode"];
 export type NoteMark = components["schemas"]["NoteMark"];

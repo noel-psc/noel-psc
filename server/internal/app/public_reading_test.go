@@ -73,6 +73,73 @@ func TestPublicReadingMigrateVersionNine(t *testing.T) {
 	}
 }
 
+func TestPublicReadingFont(t *testing.T) {
+	w := workspaceServer(t)
+	owner := w.unlock()
+	excerpt := strings.Repeat("潮", 360)
+	d := changePublication(w, owner, createDraft(w, owner, "海边", excerpt+"又起"), "publish")
+	path, api, page := draftsPath+"/"+d.Code, notesPath+"/"+d.Code, "/notes/"+d.Code
+	tags := make(map[string]string)
+	checkText := func(font string) {
+		t.Helper()
+		feed := noteRequest[feedResponse](w, "GET", notesPath, nil, nil, 200)
+		note := noteRequest[publicResponse](w, "GET", api, nil, nil, 200)
+		if feed.Latest == nil || !feed.Truncated || feed.Latest.Body != excerpt || feed.Latest.Font != font || note.Body != excerpt+"又起" || note.Font != font {
+			t.Fatalf("expected %s on both the excerpt and the unchanged full text", font)
+		}
+	}
+	checkPublication := func(font string) {
+		t.Helper()
+		for _, url := range []string{notesPath, api, "/", page} {
+			resp, raw := doJSON(t, w.server.Client(), "GET", w.server.URL+url, nil, nil)
+			tag := resp.Header.Get("ETag")
+			if resp.StatusCode != 200 || tag == "" || tag == tags[url] {
+				t.Fatalf("%s: expected a new ETag after publishing %s", url, font)
+			}
+			tags[url] = tag
+			if url != "/" && url != page {
+				continue
+			}
+			_, rest, _ := bytes.Cut(raw, []byte("<article "))
+			article, _, _ := bytes.Cut(rest, []byte(">"))
+			if !bytes.Contains(article, []byte(`data-font="`+font+`"`)) {
+				t.Fatalf("%s: wrong article font: %s", url, article)
+			}
+			for _, face := range []string{"wenkai", "huiwen", "marker"} {
+				if bytes.Contains(raw, []byte(`href="/fonts/`+face+`.css"`)) != (face == font) {
+					t.Fatalf("%s: unexpected stylesheet selection for %s", url, font)
+				}
+			}
+		}
+	}
+	checkPublication("default")
+	for _, font := range []string{"wenkai", "marker"} {
+		revised := noteRequest[draftResponse](w, "PUT", path, map[string]any{"revision": d.Revision, "title": d.Title, "body": d.Body, "font": font}, owner, 200)
+		if revised.Font != font || revised.State != "revised" || revised.Revision != d.Revision+1 || noteRequest[draftResponse](w, "GET", path, nil, owner, 200) != revised {
+			t.Fatalf("font-only edit to %s was not saved as a private revision", font)
+		}
+		checkText(d.Font)
+		for url, tag := range tags {
+			resp, _ := doJSON(t, w.server.Client(), "GET", w.server.URL+url, nil, map[string]string{"If-None-Match": tag})
+			if resp.StatusCode != 304 || resp.Header.Get("ETag") != tag {
+				t.Fatalf("%s: draft font changed the public ETag", url)
+			}
+		}
+		if font == "marker" {
+			revised = changePublication(w, owner, revised, "withdraw")
+			expectEmptyFeed(w, nil)
+			w.request("GET", api, nil, nil, 404)
+		}
+		d = changePublication(w, owner, revised, "publish")
+		checkPublication(font)
+		resp, rss := doJSON(t, w.server.Client(), "GET", w.server.URL+"/rss.xml", nil, nil)
+		if resp.StatusCode != 200 || !bytes.Contains(rss, []byte(d.Code)) || bytes.Contains(rss, []byte(font)) {
+			t.Fatal("expected the published note without its font in RSS")
+		}
+	}
+	checkText("marker")
+}
+
 func TestPublicReadingRevalidation(t *testing.T) {
 	w := workspaceServer(t)
 	owner := w.unlock()

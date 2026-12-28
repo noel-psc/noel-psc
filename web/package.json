@@ -13,6 +13,8 @@
     "build": "vite build && node -e \"require('node:fs').writeFileSync('../server/web/dist/.gitkeep','')\""
   },
   "dependencies": {
+    "@chinese-fonts/hwmct": "3.0.0",
+    "@fontsource/lxgw-marker-gothic": "6.0.0",
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-code-block": "3.35.3",
     "@tiptap/extension-code-block-lowlight": "3.35.3",
@@ -29,6 +31,7 @@
     "katex": "^0.16.47",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.0.1",
+    "lxgw-wenkai-screen-webfont": "1.7.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router": "^7.5.0"

@@ -1496,6 +1496,10 @@ components:
           minItems: 1
           items: { $ref: '#/components/schemas/NoteNode' }
     NoteState: { type: string, enum: [draft, published, revised] }
+    NoteFont:
+      type: string
+      description: Whole-note typeface. The default keeps the site's original typography.
+      enum: [default, wenkai, huiwen, marker]
     CreateNoteRequest:
       type: object
       description: Supply either a literal body or a document. At least the title or the content must be nonempty.
@@ -1515,6 +1519,7 @@ components:
       properties:
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
+        font: { $ref: '#/components/schemas/NoteFont', description: Omit for the site default. }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
     SaveNoteRequest:
@@ -1526,14 +1531,16 @@ components:
         revision: { type: integer, minimum: 1 }
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
+        font: { $ref: '#/components/schemas/NoteFont', description: Omit to keep the saved font. }
         body: { $ref: '#/components/schemas/NoteBody' }
         document: { $ref: '#/components/schemas/NoteDocument' }
     NoteDraft:
       type: object
       additionalProperties: false
-      required: [code, title, body, revision, state, updatedAt]
+      required: [code, title, font, body, revision, state, updatedAt]
       properties:
         code: { $ref: '#/components/schemas/NoteCode' }
+        font: { $ref: '#/components/schemas/NoteFont' }
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
@@ -1562,9 +1569,10 @@ components:
     NoteExcerpt:
       type: object
       additionalProperties: false
-      required: [code, title, body, publishedAt]
+      required: [code, title, font, body, publishedAt]
       properties: &publicationFields
         code: { $ref: '#/components/schemas/NoteCode' }
+        font: { $ref: '#/components/schemas/NoteFont' }
         title: { $ref: '#/components/schemas/NoteTitle' }
         author: { $ref: '#/components/schemas/NoteAuthor' }
         body: { $ref: '#/components/schemas/NoteBody' }
@@ -1573,7 +1581,7 @@ components:
     PublishedNote:
       type: object
       additionalProperties: false
-      required: [code, title, body, publishedAt]
+      required: [code, title, font, body, publishedAt]
       properties:
         <<: *publicationFields
         older: { $ref: '#/components/schemas/NoteLink', description: Previous older publication }

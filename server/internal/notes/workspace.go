@@ -12,6 +12,7 @@ import (
 type draft struct {
 	Code        string         `json:"code"`
 	Title       string         `json:"title"`
+	Font        string         `json:"font"`
 	Author      string         `json:"author,omitempty"`
 	Body        string         `json:"body"`
 	Document    jsontext.Value `json:"document,omitempty"`
@@ -42,7 +43,8 @@ func state(revision, publishedRevision int64) string {
 
 func asDraft(row store.GetNoteDraftRow) draft {
 	d := draft{
-		Code: row.Code, Title: row.Title, Author: row.Author, Body: row.Body, Document: jsontext.Value(row.Document), Revision: row.Revision,
+		Code: row.Code, Title: row.Title, Author: row.Author, Font: row.Font,
+		Body: row.Body, Document: jsontext.Value(row.Document), Revision: row.Revision,
 		State: state(row.Revision, row.PublishedRevision), UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
 	if row.PublishedAt != 0 {

@@ -41,6 +41,17 @@
 .note-article h1 a { color: inherit; }
 .note-article h1 time { font-size: 0.8em; font-weight: 550; }
 
+[data-font="wenkai"] { --note-face: "LXGW WenKai Screen", var(--reader-serif); }
+[data-font="huiwen"] { --note-face: "Huiwen-mincho", var(--reader-serif); }
+[data-font="marker"] { --note-face: "LXGW Marker Gothic", var(--font-sans); }
+
+/* Each display family has one real weight. Keep bold emphasis in the prose. */
+.journal [data-font]:not([data-font="default"]) :is(.note-title, h1:not(.untitled), .note-text h2, .note-text h3) {
+  font-family: var(--note-face);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
 .note-text {
   min-width: 0;
   font-size: clamp(1.04rem, 0.95rem + 0.3vw, 1.125rem);

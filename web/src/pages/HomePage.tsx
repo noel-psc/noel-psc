@@ -156,7 +156,7 @@ function ReadingPage({ code }: { code?: string }) {
         </section>
       ) : (
         <>
-          <NoteArticle code={note.code} title={note.title} author={note.author} body={note.body} document={note.document}
+          <NoteArticle code={note.code} title={note.title} font={note.font} author={note.author} body={note.body} document={note.document}
             publishedAt={note.publishedAt} permalink={code ? undefined : `/notes/${note.code}`} truncated={feed?.truncated} />
           {article ? (
             <footer className="after-article">

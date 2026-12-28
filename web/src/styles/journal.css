@@ -66,7 +66,7 @@
 .journal-main > [aria-labelledby="works-title"] { max-width: 51rem; margin-inline: auto; }
 .journal .note-text,
 .note-writing .note-article .note-text {
-  font-family: var(--reader-serif, "Noto Serif CJK SC", "Songti SC", "STSong", serif);
+  font-family: var(--note-face, var(--reader-serif));
   color: var(--reader-body, var(--ink));
   font-size: clamp(17px, 1.3vw, 19.5px);
   line-height: 1.97;

@@ -229,7 +229,7 @@ func newSPAHandler(distFS fs.FS, journal *notes.Handler) (http.Handler, error) {
 			return
 		}
 
-		if strings.HasPrefix(cleanPath, "assets/") {
+		if strings.HasPrefix(cleanPath, "assets/") || strings.HasPrefix(cleanPath, "fonts/") {
 			http.NotFound(w, r)
 			return
 		}
