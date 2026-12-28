@@ -36,6 +36,60 @@ async function confirm(page: Page, action: string, confirmation: string) {
   await expect(modal).toHaveCount(0);
 }
 
+test("journal: chapter links show only the current subsections and survive a shared fragment", async ({ page }) => {
+  await unlockNotes(page);
+  const paragraphs = Array.from({ length: 6 }, () => ({
+    type: "paragraph", content: [{ type: "text", text: "沿着堤岸走下去。".repeat(14) }],
+  }));
+  const sections = ["北岸", "栈桥", "南岸", "栈桥", "归途"];
+  const saved = await page.request.post("/api/v1/workspace/notes", { data: {
+    title: "一条河的两边",
+    document: { type: "doc", content: sections.flatMap((text, index) => [
+      { type: "heading", attrs: { level: index % 2 === 0 ? 2 : 3 }, content: [{ type: "text", text }] },
+      ...paragraphs,
+    ]) },
+  } });
+  expect(saved.status()).toBe(201);
+  const { code, revision } = await saved.json();
+  const resource = `/api/v1/workspace/notes/${code}`;
+  const published = await page.request.post(`${resource}/publish`, { data: { revision } });
+  expect(published.ok()).toBe(true);
+  try {
+    await page.setViewportSize({ width: 1366, height: 800 });
+    await page.goto(`/notes/${code}`);
+    const toc = page.getByRole("navigation", { name: "本文目录" });
+    const current = toc.locator('[aria-current="location"]');
+    await expect(toc.getByRole("link")).toHaveText(["北岸", "南岸", "归途"]);
+    await page.getByRole("heading", { name: "栈桥" }).first().evaluate((heading) => heading.scrollIntoView());
+    await expect(current).toHaveText("栈桥");
+    await expect(toc.getByRole("link")).toHaveText(["北岸", "栈桥", "南岸", "归途"]);
+    await toc.getByText("南岸").click();
+    await expect(current).toHaveText("南岸");
+    await expect(toc.getByRole("link")).toHaveText(["北岸", "南岸", "栈桥", "归途"]);
+    await toc.getByText("栈桥").click();
+    await expect(page.getByRole("heading", { name: "栈桥" }).nth(1)).toBeInViewport();
+    await expect(current).toHaveText("栈桥");
+    await page.reload();
+    await expect(current).toHaveText("栈桥");
+    await expect(page.getByRole("heading", { name: "栈桥" }).nth(1)).toBeInViewport();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const toggle = button(page, "本文目录");
+    await toggle.click();
+    await toc.getByText("北岸").click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("heading", { name: "北岸" })).toBeInViewport();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await toc.getByText("归途").click();
+    await expect(current).toHaveText("归途");
+    await expect(toc.getByRole("link", { name: "栈桥" })).toHaveCount(0);
+  } finally {
+    const currentDraft = await published.json();
+    const withdrawn = await page.request.post(`${resource}/withdraw`, { data: { revision: currentDraft.revision } });
+    expect(withdrawn.ok()).toBe(true);
+  }
+});
+
 test("journal: only confirmed text reaches the feed, permalink and archive", async ({ page, browser }) => {
   const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const reader = await guest.newPage();
@@ -89,6 +143,11 @@ test("journal: only confirmed text reaches the feed, permalink and archive", asy
     await reader.getByRole("link", { name: "继续阅读" }).click();
     await expect(reader).toHaveURL(longPath);
     await expect(reader.locator("article")).toContainText("最后一班车");
+    const neighbours = reader.getByRole("navigation", { name: "相邻小记" });
+    await neighbours.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(reader).toHaveURL(path);
+    await neighbours.getByRole("link", { name: /一段回程/ }).click();
+    await expect(reader).toHaveURL(longPath);
     await reader.getByRole("link", { name: "返回小记列表" }).click();
     await reader.getByRole("link", { name: new RegExp(title) }).click();
     await expect(reader).toHaveURL(path);

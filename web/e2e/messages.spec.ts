@@ -128,10 +128,11 @@ test("article messages: per-note switch, separate thread, concurrent moderation,
           await guest.keyboard.press("Escape");
         }
         await expect(guest.locator("html")).toHaveAttribute("data-theme", theme);
-        const cover = await guest.getByRole("img", { name: /黑胶唱片/ }).boundingBox();
+        const imprint = await guest.locator("article time").boundingBox();
         const paragraph = await guest.getByText("一行大，一行小。", { exact: true }).boundingBox();
-        if (width >= 1280) expect(cover!.x + cover!.width).toBeLessThan(paragraph!.x);
-        else expect(cover!.y + cover!.height).toBeLessThan(paragraph!.y);
+        if (width >= 1280) expect(imprint!.x + imprint!.width).toBeLessThan(paragraph!.x);
+        else expect(imprint!.y + imprint!.height).toBeLessThan(paragraph!.y);
+        await expect(guest.getByRole("navigation", { name: "本文目录" })).toHaveCount(0);
         expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
         await expect(guest.getByRole("link", { name: "工作台", exact: true })).toBeVisible();
       }

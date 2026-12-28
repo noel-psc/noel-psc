@@ -359,8 +359,6 @@
     padding-bottom: 0 !important;
   }
   .journal-header,
-  .reading-progress,
-  .record,
   .after-article,
   .reader-comments,
   .note-archive,
@@ -368,10 +366,6 @@
   .skip-link,
   .global-toast {
     display: none !important;
-  }
-  .journal-reading,
-  .journal-reading > .record-layout {
-    display: block !important;
   }
   .note-article {
     max-width: none !important;

@@ -68,7 +68,7 @@ function ShellContent() {
   );
 
   return (
-    <div className="journal">
+    <div className="journal" data-reading={!section || section === "notes" ? true : undefined}>
       <a href="#main-content" className="skip-link">跳至正文</a>
       <JournalHeader active={active}>
         <button

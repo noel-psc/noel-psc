@@ -188,7 +188,7 @@ export function ThemePopover({
                 onChange={(event) => setPalette(customPaletteFromHex(event.target.value))}
               />
             </div>
-            <p className="theme-hint">自动适配明暗对比度，唱片封面保持不变。</p>
+            <p className="theme-hint">主色会随白昼、夜幕调整明暗。</p>
           </section>
 
           <div className="theme-footer">
