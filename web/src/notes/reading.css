@@ -240,6 +240,8 @@
 .note-reading-time {
   color: var(--ink-muted);
   font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .note-archive-year {
   margin-top: 1.25rem;
