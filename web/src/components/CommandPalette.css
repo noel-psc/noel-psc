@@ -210,9 +210,6 @@
   .journal-utils > .cmd-trigger,
   .cmd-trigger {
     width: auto;
-    height: 36px;
-    min-width: 0;
-    min-height: 36px;
     margin-inline-end: 0.25rem;
     padding: 0 0.7rem;
     border: 1px solid var(--border-subtle);

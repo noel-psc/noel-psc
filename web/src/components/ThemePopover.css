@@ -28,7 +28,10 @@
   z-index: 60;
   top: 4.5rem;
   right: max(1rem, env(safe-area-inset-right));
-  width: min(19.5rem, calc(100vw - 1.5rem));
+  width: min(19.5rem, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-4);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);

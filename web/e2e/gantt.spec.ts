@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { expectPageToFit } from "./layout";
 
 const library = "/tools/gantt";
 const title = "读书会排期";
@@ -104,7 +105,7 @@ test("legacy local draft survives same-name imports, cancel, independent archive
     await backToList(page);
     await expect(legacy).toHaveCount(2);
     await expect(page.locator(`a[href="${imported}"]`)).toContainText("1/2");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await expectPageToFit(page);
     const other = await createEmpty(page, "独立空白排期");
     expect([oldPath, imported]).not.toContain(other);
     await menu(page, "重命名与备注");

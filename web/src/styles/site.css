@@ -1,4 +1,7 @@
-html { scroll-padding-block: 1.5rem max(4rem, env(safe-area-inset-bottom)); }
+html {
+  scrollbar-gutter: stable;
+  scroll-padding-block: 1.5rem max(4rem, env(safe-area-inset-bottom));
+}
 @media (min-width: 48rem) {
   html { scroll-padding-block-end: 1.5rem; }
 }

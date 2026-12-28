@@ -1,6 +1,7 @@
 /// <reference lib="es2024.promise" />
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { expectPageToFit } from "./layout";
 
 async function unlockNotes(page: Page) {
   await page.goto("/workspace");
@@ -93,7 +94,7 @@ test("journal: chapter links show only the current subsections and survive a sha
 test("journal: only confirmed text reaches the feed, permalink and archive", async ({ page, browser }) => {
   const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const reader = await guest.newPage();
-  const title = "门口的梧桐树";
+  const title = "门口的梧桐树 " + "AutumnInTheNeighbourhood".repeat(4);
   const first = "雨停了。\n\n树叶上还留着水。\n一辆自行车经过。";
   const revision = "这段修改还没有公开。";
   try {
@@ -139,6 +140,7 @@ test("journal: only confirmed text reaches the feed, permalink and archive", asy
     await confirm(page, "发布", "确认发布");
     await reader.goto("/");
     await expect(reader.getByRole("heading", { name: "更早的小记" })).toBeVisible();
+    await expectPageToFit(reader);
     await expect(reader.getByRole("link", { name: "向小记投稿" })).toHaveAttribute("href", "/submit");
     await expect(reader.locator("article")).not.toContainText("最后一班车");
     await reader.getByRole("link", { name: "继续阅读" }).click();
@@ -204,7 +206,7 @@ test("journal: protect edits across devices, navigation and session lock", async
     await expect(page.getByLabel("正文", { exact: true })).toHaveText("电脑上先保存的文字");
     await button(phone, "预览").click();
     await expect(phone.locator("article")).toContainText("手机上想起的一段话");
-    expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await expectPageToFit(phone);
     const tab = await mobile.newPage();
     await tab.goto("/workspace");
     await button(tab, "锁定工作台").click();
@@ -382,7 +384,7 @@ test("journal: import, export and publish formatted text without executing paste
     await expect(article.locator(".katex")).toHaveCount(2);
     await expect(article).toContainText("<script>禁止执行</script>");
     await expect(article.locator("script")).toHaveCount(0);
-    expect(await reading.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await expectPageToFit(reading);
   } finally { await visitor.close(); }
   await confirm(page, "撤回", "确认撤回");
 });
@@ -493,7 +495,7 @@ test("journal: phone edits a formula and adds a table column without moving the 
   await page.reload();
   await expect(body.locator("td").first()).toHaveText("阴天");
   await expect(row.locator("th,td")).toHaveCount(before + 1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await expectPageToFit(page);
   await body.locator("td").first().click();
   await page.keyboard.press("Control+End");
   await page.mouse.wheel(0, 2000);

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectPageToFit } from "./layout";
 
 const button = (parent: Page | Locator, name: string) => parent.getByRole("button", { name, exact: true });
 const inbox = (page: Page, text: string) => page.getByRole("listitem").filter({ has: page.getByText(text, { exact: true }) });
@@ -133,7 +134,7 @@ test("article messages: per-note switch, separate thread, concurrent moderation,
         if (width >= 1280) expect(imprint!.x + imprint!.width).toBeLessThan(paragraph!.x);
         else expect(imprint!.y + imprint!.height).toBeLessThan(paragraph!.y);
         await expect(guest.getByRole("navigation", { name: "本文目录" })).toHaveCount(0);
-        expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await expectPageToFit(guest);
         await expect(guest.getByRole("link", { name: "工作台", exact: true })).toBeVisible();
       }
     }

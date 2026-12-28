@@ -326,7 +326,7 @@
   font-weight: 550;
   transition: color var(--motion-effects), transform 180ms var(--ease-standard);
 }
-.note-archive-label { min-width: 0; }
+.note-archive-label { min-width: 0; overflow-wrap: anywhere; }
 .note-archive-leader {
   flex: 1;
   min-width: 1.5rem;
@@ -345,7 +345,7 @@
 }
 @media (max-width: 36rem) {
   .note-reading { padding-inline: 0.25rem; }
-  .note-archive-entry { flex-direction: column; }
+  .note-archive-entry { flex-direction: column; align-items: stretch; }
   .note-archive-leader { display: none; }
   .note-archive-meta { justify-content: flex-start; }
   .note-text figure { width: 100% !important; }

@@ -68,19 +68,9 @@ function ShellContent() {
   );
 
   return (
-    <div className="journal" data-reading={!section || section === "notes" ? true : undefined}>
+    <div className="journal">
       <a href="#main-content" className="skip-link">跳至正文</a>
       <JournalHeader active={active}>
-        <button
-          type="button"
-          className="cmd-trigger"
-          aria-label="快捷命令"
-          title={`快捷命令 (${shortcutHint})`}
-          onClick={() => setCmdOpen(true)}
-        >
-          <Search size={17} aria-hidden />
-          <span className="cmd-trigger-kbd" aria-hidden>{shortcutHint}</span>
-        </button>
         {(status?.unlocked || locking || lockError) && (
           <button
             type="button"
@@ -93,6 +83,16 @@ function ShellContent() {
             <LockKeyhole size={18} aria-hidden />
           </button>
         )}
+        <button
+          type="button"
+          className="cmd-trigger"
+          aria-label="快捷命令"
+          title={`快捷命令 (${shortcutHint})`}
+          onClick={() => setCmdOpen(true)}
+        >
+          <Search size={17} aria-hidden />
+          <span className="cmd-trigger-kbd" aria-hidden>{shortcutHint}</span>
+        </button>
         <ThemePopover
           theme={theme}
           setTheme={setTheme}

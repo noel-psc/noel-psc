@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectPageToFit } from "./layout";
 
 test.describe("noel-psc end-to-end", () => {
   test("journal and works have separate routes with verified projects and a persistent theme", async ({ page }) => {
@@ -52,6 +53,86 @@ test.describe("noel-psc end-to-end", () => {
     expect(persistedTheme).toBe(toggledTheme);
   });
 
+  for (const width of [1440, 1024]) {
+    test(`desktop header stays put through route changes and session checks at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 768 });
+      await page.goto("/");
+      const header = page.getByRole("banner");
+      const nav = header.getByRole("navigation", { name: "主导航" });
+      const link = (name: string) => header.getByRole("link", { name, exact: true });
+      await expect(nav).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+      // Record the first misplaced frame, including a lazy route's loading state.
+      const stop = await header.evaluateHandle((banner) => {
+        const controls = [...banner.querySelectorAll("a, button")];
+        const baseline = controls.map(el => el.getBoundingClientRect());
+        let movement: string | null = null;
+        let frame: number;
+        function measure() {
+          for (const [index, el] of controls.entries()) {
+            const a = baseline[index];
+            const b = el.getBoundingClientRect();
+            if (Math.abs(b.x - a.x) > 0.5 || Math.abs(b.y - a.y) > 0.5) {
+              movement = `${location.pathname} ${el.getAttribute("aria-label") ?? el.textContent}: (${a.x},${a.y}) → (${b.x},${b.y})`;
+              return;
+            }
+          }
+          frame = requestAnimationFrame(measure);
+        }
+        measure();
+        return () => { cancelAnimationFrame(frame); return movement; };
+      });
+
+      await link("作品").click();
+      await expect(link("作品")).toHaveAttribute("aria-current", "page");
+      await link("工具箱").click();
+      await page.getByRole("link", { name: "项目进度", exact: true }).click();
+      await expect(page.getByRole("button", { name: "新建甘特图", exact: true })).toBeVisible();
+      await expect(link("工具箱")).toHaveAttribute("aria-current", "page");
+      await link("留言板").click();
+      await expect(page.getByRole("textbox", { name: "留言内容" })).toBeVisible();
+      await link("工作台").click();
+      await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
+      await page.getByRole("button", { name: "解锁工作台" }).click();
+      const lock = header.getByRole("button", { name: "锁定工作台", exact: true });
+      await expect(lock).toBeVisible();
+      await link("工具箱").press("Enter");
+      await expect(page.getByRole("main")).toBeFocused();
+      await expect(page.getByRole("heading", { name: "工具箱", exact: true })).toBeVisible();
+      await lock.click();
+      await expect(lock).toHaveCount(0);
+      await link("小记").click();
+      await expect(link("小记")).toHaveAttribute("aria-current", "page");
+      await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+      expect(await stop.evaluate(end => end())).toBeNull();
+      await stop.dispose();
+    });
+  }
+
+  test("navigation remains reachable when a compact header gains its lock button", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
+    await page.getByRole("button", { name: "解锁工作台" }).click();
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("button", { name: "锁定工作台" })).toBeVisible();
+    for (const width of [1280, 961, 960, 651, 561, 560, 390, 320]) {
+      await page.setViewportSize({ width, height: 780 });
+      const obstructed = await header.evaluate((banner) => {
+        const controls = [...banner.querySelectorAll("a, button")];
+        return controls.filter((el, i) => {
+          const box = el.getBoundingClientRect();
+          if (box.width < 44 || box.height < 44 || box.left < 0 || box.right > document.documentElement.clientWidth) return true;
+          return controls.slice(0, i).some(other => {
+            const rect = other.getBoundingClientRect();
+            return box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+          });
+        }).map(el => el.getAttribute("aria-label") ?? el.textContent);
+      });
+      expect(obstructed, `overlapping or undersized header controls at ${width}px`).toEqual([]);
+    }
+  });
+
   test("visitor appearance popover supports presets, custom OKLCH accent, persistence, reset, and inclusive modes", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
@@ -60,11 +141,15 @@ test.describe("noel-psc end-to-end", () => {
     const dialog = page.getByRole("dialog", { name: "外观设置" });
     await expect(dialog).toBeVisible();
 
-    // Popover must fit cleanly inside 390px mobile viewport without horizontal overflow.
-    const box = await dialog.boundingBox();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // The open popover follows the trigger and stays inside the usable area on resize.
+    for (const [width, height] of [[390, 844], [320, 640], [1280, 390], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => dialog.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return box.left >= 0 && box.right <= document.body.clientWidth && box.top >= 0 && box.bottom <= innerHeight;
+      })).toBe(true);
+      await expectPageToFit(page);
+    }
 
     // Switch light/dark mode to dark and verify preset cobalt persists across routes.
     await dialog.getByRole("button", { name: "夜幕", exact: true }).click();
@@ -100,7 +185,7 @@ test.describe("noel-psc end-to-end", () => {
     // Emulate prefers-contrast: more and prefers-reduced-motion: reduce.
     await page.emulateMedia({ contrast: "more", reducedMotion: "reduce" });
     await page.goto("/");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await expectPageToFit(page);
     await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
   });
 
@@ -127,7 +212,7 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page).toHaveURL(/\/tools$/);
     const links = page.getByRole("main").getByRole("link");
     await expect(links).toHaveCount(3);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+    await expectPageToFit(page);
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "团队抽签", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -139,7 +224,7 @@ test.describe("noel-psc end-to-end", () => {
     // Check Works editorial catalogue.
     await page.goto("/works");
     await expect(page.locator(".works-list .work-row")).toHaveCount(4);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+    await expectPageToFit(page);
   });
 
   test("tool descriptions open each tool on the first tap, including after back navigation", async ({ browser }) => {
@@ -151,7 +236,7 @@ test.describe("noel-psc end-to-end", () => {
       for (const [name, path] of [["团队抽签", "draw"], ["约时间", "schedule"], ["项目进度", "gantt"]]) {
         const entry = page.getByRole("link", { name, exact: true });
         await expect(entry).toBeVisible();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        await expectPageToFit(page);
         await entry.locator("p").tap();
         await expect(page).toHaveURL(`/tools/${path}`);
         await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "工具箱" })).toHaveAttribute("aria-current", "page");
@@ -429,10 +514,7 @@ test.describe("noel-psc end-to-end", () => {
       else expect(bg, `background color mismatch on ${path}`).toBe(expectedBg);
       if (path === "/workspace") await expect(page.getByLabel("站长口令")).toBeVisible();
       if (path === "/tools/draw" || path === "/tools/schedule") await expect(page.getByLabel("访问范围")).toBeVisible();
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      );
-      expect(overflow, `horizontal overflow on ${path}`).toBe(false);
+      await expectPageToFit(page);
     }
   });
 
@@ -444,7 +526,7 @@ test.describe("noel-psc end-to-end", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(page.locator("table")).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await expectPageToFit(page);
     expect(await dialog.evaluate((node) => {
       const box = node.getBoundingClientRect();
       return box.left >= 0 && box.right <= document.documentElement.clientWidth;

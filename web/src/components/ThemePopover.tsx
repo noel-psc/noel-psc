@@ -47,8 +47,9 @@ export function ThemePopover({
     const trigger = triggerRef.current;
     const place = () => {
       const rect = trigger.getBoundingClientRect();
-      const top = Math.min(window.innerHeight - panel.offsetHeight - 12, Math.max(12, rect.bottom + 8));
-      const right = Math.max(12, window.innerWidth - rect.right);
+      const width = document.body.clientWidth;
+      const top = Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - panel.offsetHeight - 12));
+      const right = Math.max(12, Math.min(width - rect.right, width - panel.offsetWidth - 12));
       panel.style.top = `${top}px`;
       panel.style.right = `${right}px`;
     };
