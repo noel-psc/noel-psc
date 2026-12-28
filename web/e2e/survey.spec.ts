@@ -416,6 +416,37 @@ test("night focus follows the field and question number without repainting the r
   await expectPageToFit(page);
 });
 
+test("a dark-system author can keep daylight across editing, trial and reload", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await compose(page);
+  const daylight = button(page, "切换到白昼");
+  const night = button(page, "切换到夜幕");
+  const canvas = page.locator(".survey-host");
+  const dark = await canvas.evaluate(el => getComputedStyle(el).backgroundColor);
+  await rate(page, 2);
+  await reason(page).fill("保留这条试填回答");
+  const title = page.getByLabel("问卷标题", { exact: true });
+  await title.fill("工作坊回访");
+  await daylight.click();
+  await expect(canvas).not.toHaveCSS("background-color", dark);
+  await expect(title).toHaveValue("工作坊回访");
+  await expect(reason(page)).toHaveValue("保留这条试填回答");
+  await saveDraft(page);
+  await page.setViewportSize({ width: 320, height: 750 });
+  await night.click();
+  await expect(canvas).toHaveCSS("background-color", dark);
+  await button(page, "预览与试填").click();
+  await daylight.click();
+  await expect(reason(page)).toHaveValue("保留这条试填回答");
+  await expectPageToFit(page);
+  await button(page, "返回编辑").click();
+  await expect(night).toBeVisible();
+  await page.reload();
+  await expect(night).toBeVisible();
+  await expect(canvas).not.toHaveCSS("background-color", dark);
+  await expect(title).toHaveValue("工作坊回访");
+});
+
 test("survey actions stay put while switching tasks, and the save state fits on a phone", async ({ page }) => {
   await compose(page);
   const position = () => button(page, "发放管理").evaluate(el => el.getBoundingClientRect().x);

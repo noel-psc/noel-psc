@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Ellipsis, Eye, List, LockKeyhole, Monitor, PanelRight, Redo2, RotateCcw, Smartphone, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Ellipsis, Eye, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2 } from "lucide-react";
 import { Link, useOutletContext, useParams } from "react-router";
 import { WorkspaceData } from "../../access/WorkspaceData";
 import { useWorkspace } from "../../access/WorkspaceSession";
@@ -14,6 +14,7 @@ import { useSurveyDraft } from "./useSurveyDraft";
 import { useSurveyEditing, useWidePreview } from "./useSurveyEditing";
 import "./survey-theme.css";
 import "./survey.css";
+import { ThemeMode } from "../../lib/storage";
 
 const tabs = [
   ["design", "设计问卷"], ["publish", "发放管理"], ["results", "查看结果"],
@@ -28,7 +29,9 @@ interface ManagerProps {
 
 function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
   const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, save, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess);
-  const { requestLock } = useOutletContext<{ requestLock: () => void }>();
+  const { requestLock, theme, toggleTheme } = useOutletContext<{
+    requestLock: () => void; theme: ThemeMode; toggleTheme: () => void;
+  }>();
   const { concealed, error } = useWorkspace();
   const author = useSurveyEditing(definition, edit);
   const { wide, split, toggle } = useWidePreview();
@@ -86,6 +89,11 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
     }
   }
 
+  const ThemeIcon = theme === "dark" ? Sun : Moon;
+  const themeLabel = theme === "dark" ? "切换到白昼" : "切换到夜幕";
+  const themeButton = <button type="button" className="sq-tool sq-theme" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
+    <ThemeIcon size={18} aria-hidden/>
+  </button>;
   const trial = canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}/>;
   const closePanel = () => setPanel(undefined);
   return <div className="sq-app" data-split={split}>
@@ -120,6 +128,7 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
           }} onClick={() => { returnTo.current ??= previewButton.current; setPreview(true); }}>
           <Eye size={17} aria-hidden/>试填
         </button>
+        {!preview && themeButton}
         <button type="button" className="sq-tool" title="锁定工作台" aria-label="锁定工作台" onClick={requestLock}><LockKeyhole size={17}/></button>
         <button type="button" className="sq-tool" aria-haspopup="dialog" aria-label="问卷操作" title="问卷操作"
           onClick={e => setPanel({kind:"actions",anchor:e.currentTarget})}><Ellipsis size={19}/></button>
@@ -158,6 +167,7 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
           <button aria-pressed={!phone} onClick={() => setPhone(false)}><Monitor size={16}/>电脑</button>
         </div>
         <button className="sq-action" onClick={() => { author.setPreview(emptyPreview); previewTitle.current?.focus(); }}><RotateCcw size={15}/>重新试填</button>
+        {themeButton}
       </div>
       <div className="sq-trial-scroll">
         <p>试填不计入回收。正式填写时会先显示用途和同意选项。</p>

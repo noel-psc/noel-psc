@@ -15,7 +15,7 @@ const isApplePlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPo
 const shortcutHint = isApplePlatform ? "⌘K" : "Ctrl K";
 
 function ShellContent() {
-  const { theme, setTheme, palette, setPalette, resetPalette } = useTheme();
+  const { theme, setTheme, toggleTheme, palette, setPalette, resetPalette } = useTheme();
   const { pathname, state, key } = useLocation();
   const draftRoute = pathname.startsWith("/workspace/notes/") || pathname.startsWith("/tools/survey/");
   const pageKey = draftRoute ? state?.draftKey ?? key : pathname;
@@ -68,7 +68,7 @@ function ShellContent() {
   const content = (
     <Suspense key={pageKey} fallback={<p role="status" className="text-[var(--ink-muted)]">正在加载…</p>}>
       <div className="route-stage">
-        <Outlet context={{ setDirty, lockPending: confirmLock || locking, requestLock }} />
+        <Outlet context={{ setDirty, lockPending: confirmLock || locking, requestLock, theme, toggleTheme }} />
       </div>
     </Suspense>
   );
