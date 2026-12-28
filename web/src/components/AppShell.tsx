@@ -17,7 +17,8 @@ const shortcutHint = isApplePlatform ? "⌘K" : "Ctrl K";
 function ShellContent() {
   const { theme, setTheme, palette, setPalette, resetPalette } = useTheme();
   const { pathname, state, key } = useLocation();
-  const pageKey = pathname.startsWith("/workspace/notes/") ? state?.draftKey ?? key : pathname;
+  const draftRoute = pathname.startsWith("/workspace/notes/") || pathname.startsWith("/tools/survey/");
+  const pageKey = draftRoute ? state?.draftKey ?? key : pathname;
   const navigation = useNavigationType();
   const previousPath = useRef(pathname);
   useLayoutEffect(() => {
@@ -39,7 +40,7 @@ function ShellContent() {
   const reading = !section || section === "notes" || section === "submit";
   const active = reading ? "/" : `/${section}`;
   const standaloneJournal = reading || section === "guestbook" || section === "works";
-  const wideTool = section === "tools" && !["/tools", "/tools/gantt"].includes(pathname);
+  const wideTool = section === "tools" && !["/tools", "/tools/gantt", "/tools/survey"].includes(pathname);
 
   async function lockWorkspace() {
     setConfirmLock(false);

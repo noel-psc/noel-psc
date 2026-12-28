@@ -254,7 +254,7 @@ func TestMessagesOwnerIsolation(t *testing.T) {
 	body := io.MultiReader(onUploadRead(func() {
 		w.request("DELETE", ownerPath, nil, owner, 204)
 	}), strings.NewReader(`{"status":"published","reply":"过期回复","revision":1}`))
-	req := httptest.NewRequestWithContext(t.Context(), "PUT", entry.path(), body)
+	req := httptest.NewRequestWithContext(t.Context(), "PUT", siteOrigin+entry.path(), body)
 	req.Header.Set("Cookie", owner["Cookie"])
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -291,7 +291,7 @@ func TestMessagesConcurrentModeration(t *testing.T) {
 	start := make(chan struct{})
 	results := make(chan result, len(owners))
 	for i, reply := range []string{"甲的回复", "乙的回复"} {
-		req := httptest.NewRequestWithContext(t.Context(), "PUT", entry.path(), strings.NewReader(`{"status":"published","reply":"`+reply+`","revision":1}`))
+		req := httptest.NewRequestWithContext(t.Context(), "PUT", siteOrigin+entry.path(), strings.NewReader(`{"status":"published","reply":"`+reply+`","revision":1}`))
 		req.Header.Set("Cookie", owners[i]["Cookie"])
 		req.Header.Set("Content-Type", "application/json")
 		go func() {
@@ -322,7 +322,7 @@ func TestMessagesCloseDuringSubmission(t *testing.T) {
 	body := io.MultiReader(onUploadRead(func() {
 		w.request("PUT", settings, commentSettings{false, 2}, owner, 200)
 	}), strings.NewReader(`{"body":"迟来的留言"}`))
-	req := httptest.NewRequestWithContext(t.Context(), "POST", notesPath+"/"+d.Code+"/comments", body)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", siteOrigin+notesPath+"/"+d.Code+"/comments", body)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	w.app.Handler().ServeHTTP(rec, req)
@@ -366,7 +366,7 @@ func TestMessagesValidateTextAndContact(t *testing.T) {
 		`{"body":"读者","private":true,"private":false}`, `{"body":"读者","Private":true}`, `{"body":"读者"} {}`,
 		`{"body":"\ud800"}`, "{\"body\":\"\xff\"}", strings.Repeat(" ", 17<<10) + `{"body":"读者"}`,
 	} {
-		req := httptest.NewRequestWithContext(t.Context(), "POST", guestbookPath, strings.NewReader(raw))
+		req := httptest.NewRequestWithContext(t.Context(), "POST", siteOrigin+guestbookPath, strings.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		w.app.Handler().ServeHTTP(rec, req)
@@ -455,7 +455,7 @@ func TestMessagesSubmissionLimitsAndPrivacy(t *testing.T) {
 	const message = `{"email":"private@example.org","body":"仅供回信","private":true}`
 	request := func(a *App, method, path, source, forwarded, body string, want int) {
 		t.Helper()
-		req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+		req := httptest.NewRequestWithContext(t.Context(), method, siteOrigin+path, strings.NewReader(body))
 		req.RemoteAddr = source + ":1234"
 		req.Header.Set("X-Forwarded-For", forwarded)
 		req.Header.Set("Content-Type", "application/json")

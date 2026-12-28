@@ -16,7 +16,7 @@ test("workspace shortcuts, keyboard navigation and history retain the active pro
   const create = page.getByRole("button", { name: "新建", exact: true });
   const choices = page.getByRole("menuitem");
   await create.press("Enter");
-  await expect(choices).toHaveText(["写小记", "新建甘特图", "发起抽签", "发起约时间"]);
+  await expect(choices).toHaveText(["写小记", "新建问卷", "新建甘特图", "发起抽签", "发起约时间"]);
   await expect(choices.first()).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(choices.last()).toBeFocused();

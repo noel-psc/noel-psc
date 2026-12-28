@@ -122,7 +122,7 @@ func TestNotesImageUploadLock(t *testing.T) {
 		uploadNoteImage(w, owner, "image/png", data, 429)
 		w.request("DELETE", ownerPath, nil, owner, 204)
 	}), bytes.NewReader(data))
-	req := httptest.NewRequestWithContext(t.Context(), "POST", imageUpload, body)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", siteOrigin+imageUpload, body)
 	req.Header.Set("Cookie", owner["Cookie"])
 	req.Header.Set("Content-Type", "image/png")
 	rec := httptest.NewRecorder()
@@ -158,7 +158,7 @@ func TestNotesImagesFollowPublications(t *testing.T) {
 	if pubETag := pubResp.Header.Get("ETag"); pubETag == "" {
 		t.Fatal("published image should expose ETag")
 	} else {
-		req304 := httptest.NewRequest(http.MethodGet, first, nil)
+		req304 := httptest.NewRequest(http.MethodGet, siteOrigin+first, nil)
 		req304.Header.Set("If-None-Match", pubETag)
 		rec304 := httptest.NewRecorder()
 		w.app.Handler().ServeHTTP(rec304, req304)

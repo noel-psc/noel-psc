@@ -4,8 +4,9 @@ info:
   version: 0.1.0
   description: >
     Single source of truth for the noel-psc modular monolith backend, covering
-    public notes, health checks, the private workspace, Team Draw, Schedule and Gantt.
-    Private notes require the owner session. Every collaboration item, event stream,
+    public notes, health checks, the private workspace, surveys, Team Draw, Schedule and Gantt.
+    Survey drafts, batches and results require the owner session. Only the separate
+    respondent origin serves public forms. For draw, schedule and gantt, each item, event stream,
     calendar and participation request uses the same
     project policy: private requires its owner, link permits anonymous access,
     password requires the project's viewer cookie. Owner and valid management
@@ -34,6 +35,208 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/workspace/surveys:
+    get:
+      operationId: listSurveys
+      tags: [surveys]
+      summary: Private catalogue in last-edited order, excluding expired batches from counts
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: All of the owner's surveys
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SurveySummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/workspace/surveys/{code}:
+    parameters: &surveyPath
+      - name: code
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/SurveyKey' }
+    get:
+      operationId: getSurvey
+      tags: [surveys]
+      summary: Owner's current draft and retained batches, newest first
+      security: [{ Workspace: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/SurveyDraft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: saveSurvey
+      tags: [surveys]
+      summary: Create at revision zero, otherwise save only against the current revision
+      description: Use a fresh UUID for a new draft. Replaying the same save after a lost acknowledgement returns the saved revision.
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveSurvey' }
+      responses:
+        '200': { $ref: '#/components/responses/SurveyDraft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: deleteSurvey
+      tags: [surveys]
+      summary: Permanently remove the survey, links and responses at the confirmed revision
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/surveys/{code}/batches:
+    parameters: *surveyPath
+    post:
+      operationId: publishSurvey
+      tags: [surveys]
+      summary: Freeze the reviewed revision and open one independent batch for a bounded period
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublishSurvey' }
+      responses:
+        '200':
+          description: New batch or the original batch for an identical retry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyBatch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/surveys/{code}/batches/{batch}/close:
+    parameters: &ownedBatch
+      - name: code
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/SurveyKey' }
+      - $ref: '#/components/parameters/SurveyBatch'
+    post:
+      operationId: closeSurveyBatch
+      tags: [surveys]
+      summary: Stop new submissions immediately without deleting retained results
+      security: [{ Workspace: [] }]
+      responses:
+        '204': { description: Batch closed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/surveys/{code}/batches/{batch}/results:
+    parameters: *ownedBatch
+    get:
+      operationId: getSurveyResults
+      tags: [surveys]
+      summary: Counts by question using the frozen definition and final eligible paths
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: One batch, no free text
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyResults' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/workspace/surveys/{code}/batches/{batch}/comments:
+    parameters: *ownedBatch
+    get:
+      operationId: getSurveyComments
+      tags: [surveys]
+      summary: Nonempty responses to one text question, 20 per page, newest first
+      security: [{ Workspace: [] }]
+      parameters:
+        - name: question
+          in: query
+          required: true
+          schema: { type: string }
+        - name: before
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: No credentials or respondent identifiers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyComments' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/forms/{batch}:
+    servers: &surveyServers
+      - url: https://q.noel-psc.cn
+    parameters: &batchPath
+      - $ref: '#/components/parameters/SurveyBatch'
+    get:
+      operationId: getPublicSurvey
+      tags: [surveys]
+      summary: Invitation read never creates a response
+      responses:
+        '200':
+          description: Active published form, never a draft or owner metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicSurvey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/SurveyClosed' }
+
+  /api/v1/forms/{batch}/responses:
+    servers: *surveyServers
+    parameters: *batchPath
+    post:
+      operationId: submitSurvey
+      tags: [surveys]
+      summary: Anonymous final submission. Reuse submissionId and identical answers to recover a lost receipt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SurveySubmission' }
+      responses:
+        '200':
+          description: One receipt per submission. The same submission can be confirmed after manual closure until expiry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/SurveyClosed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 
   /api/v1/notes:
     get:
@@ -1243,6 +1446,11 @@ components:
     ScheduleSession: { type: apiKey, in: cookie, name: schedule_view }
     GanttSession: { type: apiKey, in: cookie, name: gantt_view }
   parameters:
+    SurveyBatch:
+      name: batch
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z2-9]{16}$' }
     BeforeMessage:
       name: before
       in: query
@@ -1306,6 +1514,16 @@ components:
         type: string
 
   responses:
+    SurveyDraft:
+      description: Saved draft and its collection history
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SurveyDraft' }
+    SurveyClosed:
+      description: Batch is no longer collecting
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     NoteDraft:
       description: Owner's current draft, including publication state
       content:
@@ -1672,6 +1890,151 @@ components:
               label: { type: string, description: Public title or opening of an untitled note }
               author: { $ref: '#/components/schemas/NoteAuthor' }
               publishedAt: { type: string, format: date-time }
+    SurveyKey:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    SurveyCondition:
+      type: object
+      additionalProperties: false
+      required: [question, op, value]
+      properties:
+        question: { type: string, description: ID of an earlier rating on this page }
+        op: { type: string, enum: [lte] }
+        value: { type: integer, minimum: 1, maximum: 5 }
+    SurveyQuestion:
+      type: object
+      additionalProperties: false
+      required: [id, type, title, required]
+      properties:
+        id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+        type: { type: string, enum: [rating, long] }
+        title: { type: string, maxLength: 300 }
+        required: { type: boolean }
+        when: { $ref: '#/components/schemas/SurveyCondition' }
+    SurveyDefinition:
+      type: object
+      additionalProperties: false
+      required: [format, title, pages]
+      description: Single-page feedback. Empty titles and an empty page are valid only during drafting.
+      properties:
+        format: { type: string, enum: [noel-survey/1] }
+        title: { type: string, maxLength: 100 }
+        pages:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, questions]
+            properties:
+              title: { type: string, maxLength: 100 }
+              questions:
+                type: array
+                maxItems: 40
+                items: { $ref: '#/components/schemas/SurveyQuestion' }
+    SurveySummary:
+      type: object
+      required: [code, title, updatedAt, collecting, total]
+      properties:
+        code: { $ref: '#/components/schemas/SurveyKey' }
+        title: { type: string }
+        updatedAt: { type: string, format: date-time }
+        collecting: { type: boolean }
+        total: { type: integer }
+    SurveyBatch:
+      type: object
+      required: [id, revision, title, notice, createdAt, expiresAt, closed, total]
+      properties:
+        id: { type: string }
+        revision: { type: integer }
+        title: { type: string }
+        notice: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        closed: { type: boolean }
+        total: { type: integer }
+    SurveyDraft:
+      type: object
+      required: [code, revision, updatedAt, definition, batches]
+      properties:
+        code: { $ref: '#/components/schemas/SurveyKey' }
+        revision: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        definition: { $ref: '#/components/schemas/SurveyDefinition' }
+        batches:
+          type: array
+          items: { $ref: '#/components/schemas/SurveyBatch' }
+    SaveSurvey:
+      type: object
+      additionalProperties: false
+      required: [revision, definition]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        definition: { $ref: '#/components/schemas/SurveyDefinition' }
+    PublishSurvey:
+      type: object
+      additionalProperties: false
+      required: [revision, requestId, notice, retentionDays]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        requestId: { $ref: '#/components/schemas/SurveyKey' }
+        notice: { type: string, minLength: 1, maxLength: 600, description: Purpose and contact instructions for respondents }
+        retentionDays: { type: integer, minimum: 1, maximum: 365, description: Days from publication until the batch and responses expire }
+    PublicSurvey:
+      type: object
+      required: [definition, notice, expiresAt]
+      properties:
+        definition: { $ref: '#/components/schemas/SurveyDefinition' }
+        notice: { type: string }
+        expiresAt: { type: string, format: date-time }
+    SurveySubmission:
+      type: object
+      additionalProperties: false
+      required: [submissionId, consented, answers]
+      properties:
+        submissionId: { $ref: '#/components/schemas/SurveyKey' }
+        consented: { type: boolean, enum: [true] }
+        answers:
+          type: object
+          description: Question IDs to strings. Ratings are 1 to 5. Omit unanswered and hidden questions. Only eligible answers are retained.
+          additionalProperties: { type: string, maxLength: 2000 }
+    SurveyReceipt:
+      type: object
+      required: [receipt, submittedAt]
+      properties:
+        receipt: { type: string }
+        submittedAt: { type: string, format: date-time }
+    SurveyResults:
+      type: object
+      required: [definition, total, questions]
+      properties:
+        definition: { $ref: '#/components/schemas/SurveyDefinition' }
+        total: { type: integer }
+        questions:
+          type: array
+          items:
+            type: object
+            required: [id, eligible, answered]
+            properties:
+              id: { type: string }
+              eligible: { type: integer, description: Includes unanswered questions on the final applicable path }
+              answered: { type: integer }
+              distribution:
+                type: array
+                minItems: 5
+                maxItems: 5
+                items: { type: integer }
+                description: Ratings only. Counts in order from 1 to 5.
+    SurveyComments:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { type: string }
+        nextBefore: { type: integer }
     ToolId: { type: string, enum: [draw, schedule, gantt] }
     AccessMode: { type: string, enum: [private, link, password] }
     ProjectPassphrase: { type: string, minLength: 8, maxLength: 64, writeOnly: true }
@@ -1719,14 +2082,17 @@ components:
       type: object
       required: [tool, code, title, mode, ownership, archived, openedAt]
       properties:
-        tool: { $ref: '#/components/schemas/ToolId' }
+        tool:
+          oneOf:
+            - $ref: '#/components/schemas/ToolId'
+            - { type: string, enum: [survey] }
         code: { type: string }
         title: { type: string }
         mode: { $ref: '#/components/schemas/AccessMode' }
         ownership: { type: string, enum: [created, claimed] }
         archived: { type: boolean }
         openedAt: { type: string, format: date-time }
-        expiresAt: { type: string, format: date-time, description: Omitted for permanent workspace Gantt boards }
+        expiresAt: { type: string, format: date-time, description: Omitted for permanent workspace projects }
     GanttSummary:
       type: object
       additionalProperties: false

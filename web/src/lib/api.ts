@@ -38,13 +38,14 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJSON<T>(
+export async function requestJSON<T>(
   url: string,
   options: {
     method?: string;
     body?: unknown;
     manageToken?: string;
     participantToken?: string;
+    signal?: AbortSignal;
   } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
@@ -60,6 +61,7 @@ async function requestJSON<T>(
   }
 
   const resp = await fetch(url, {
+    signal: options.signal,
     method: options.method ?? "GET",
     headers,
     body: body instanceof Blob ? body : JSON.stringify(body),

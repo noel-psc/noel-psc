@@ -131,7 +131,7 @@ func TestHomeNoteConcurrentReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequestWithContext(t.Context(), "PUT", draftsPath+"/"+d.Code+"/home", bytes.NewReader(body))
+		req := httptest.NewRequestWithContext(t.Context(), "PUT", siteOrigin+draftsPath+"/"+d.Code+"/home", bytes.NewReader(body))
 		req.Header.Set("Cookie", owners[i]["Cookie"])
 		req.Header.Set("Content-Type", "application/json")
 		go func() {

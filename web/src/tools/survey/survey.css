@@ -1,0 +1,58 @@
+.survey-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem clamp(.875rem, 2vw, 1.75rem);
+  padding-block: .75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.survey-actions h1 {
+  min-width: 0;
+  font-size: 1.125rem;
+  font-weight: 670;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.survey-management { margin-bottom: 1.25rem; }
+.survey-actions > a, .survey-save { color: var(--ink-muted); }
+.survey-management nav, .survey-save, .survey-conflict, .survey-manage-footer {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.survey-management nav { gap: clamp(1rem, 2vw, 2rem); margin-inline: auto; }
+.survey-management nav button {
+  cursor: pointer;
+  font-weight: 560;
+  padding-block: .625rem;
+  min-height: 44px;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.survey-management nav button[aria-current] { border-color: currentColor; color: var(--primary); font-weight: 680; }
+.survey-management nav button:enabled:hover { color: var(--primary); }
+.survey-actions button:disabled { cursor: not-allowed; color: var(--ink-muted); }
+.survey-save { font-size: .8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.survey-save button { color: var(--primary); }
+.survey-conflict { flex-wrap: wrap; margin-block: 1rem; font-size: .9375rem; }
+.survey-manage-footer { justify-content: flex-end; margin-top: 2rem; }
+.survey-preview .survey-actions { justify-content: center; flex-wrap: wrap; }
+.survey-viewport { width: 100%; margin-inline: auto; }
+.survey-viewport[data-device="phone"] { max-width: 390px; }
+@media (min-width: 36rem) {
+  .survey-viewport[data-device="phone"] { outline: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+}
+@media (max-width: 64rem) {
+  .survey-actions { flex-wrap: wrap; }
+  .survey-actions h1 { flex: 1; }
+  .survey-management { padding-bottom: 0; margin-bottom: 1rem; }
+  .survey-management nav { order: 1; width: 100%; justify-content: center; }
+}
+@media (max-width: 40rem) {
+  .survey-actions { padding-block: 0; gap: .375rem 1rem; }
+  .survey-actions h1 { flex: 1 0 50%; }
+  .survey-actions nav { justify-content: space-between; font-size: .9375rem; }
+  .survey-actions .survey-save { flex: 1; }
+  .survey-actions .site-btn-secondary { padding-inline: .75rem; }
+  .survey-preview .survey-actions { justify-content: space-between; padding-bottom: .625rem; }
+}

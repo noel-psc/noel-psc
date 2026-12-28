@@ -1,0 +1,101 @@
+.survey-batches,
+.survey-release,
+.survey-release form,
+.survey-release-fields,
+.survey-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.survey-batches {
+  padding-block: 1.5rem 3rem;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.survey-batches h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.survey-batches label,
+.survey-result h3 {
+  font-weight: 600;
+}
+
+.survey-batches > .site-control { justify-self: start; }
+
+.survey-release:not(:last-child) {
+  padding-bottom: 1.5rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.survey-release-fields .site-input { margin-block: 0.375rem; }
+.survey-release-fields input { max-width: 8rem; }
+
+.survey-batch-row,
+.survey-batch-picker,
+.survey-invitation,
+.survey-answer-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.survey-batch-row { justify-content: space-between; }
+.survey-batch-picker select { flex: 0 1 24rem; }
+.survey-invitation { max-width: 42rem; }
+.survey-invitation input { flex: 1 1 23rem; }
+.survey-batch-note { color: var(--ink-muted); font-size: 0.875rem; }
+
+.survey-result {
+  align-items: center;
+  padding-block: 1.5rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.survey-result h3 { font-size: 1.0625rem; margin-bottom: 0.25rem; }
+.survey-answer-rate { margin-block: 1rem 0.25rem; font-weight: 550; }
+.survey-answer-counts { row-gap: 0.25rem; }
+
+.survey-distribution {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.375rem 0.875rem;
+  text-align: end;
+  font-size: 0.875rem;
+}
+
+.survey-distribution li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.survey-rating-track { height: 0.5rem; background: var(--surface-high); }
+.survey-rating-track span { display: block; height: 100%; background: var(--primary); }
+
+.survey-feedback-list {
+  max-height: min(48dvh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.survey-feedback-list li {
+  border-top: 1px solid var(--border-subtle);
+  padding-block: 0.875rem;
+  white-space: pre-wrap;
+  line-height: 1.75;
+}
+
+@media (min-width: 48rem) {
+  .survey-release-fields,
+  .survey-result { column-gap: clamp(2rem, 6vw, 5rem); }
+  .survey-release-fields { grid-template-columns: minmax(0, 1fr) 16rem; }
+  .survey-result { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

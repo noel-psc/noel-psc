@@ -5,6 +5,7 @@ import {
   BriefcaseBusiness,
   CalendarClock,
   ChartGantt,
+  ClipboardList,
   Dices,
   FileText,
   FolderOpen,
@@ -163,6 +164,7 @@ export function CommandPalette({
     const workspaceActions: CommandItem[] = status?.unlocked
       ? [
           { id: "ws-new-note", group: "工作台", label: "写新小记", detail: "工作台", keywords: "new note draft 写 写作 新建 草稿", icon: <NotebookPen size={17} aria-hidden />, to: "/workspace/notes/new" },
+          { id: "ws-surveys", group: "工作台", label: "问卷", detail: "工作台", keywords: "survey feedback 反馈 调查 问卷", icon: <ClipboardList size={17} aria-hidden />, to: "/tools/survey" },
           { id: "ws-messages", group: "工作台", label: "审核读者留言", detail: "工作台", keywords: "messages inbox 留言 审核", icon: <MessageSquare size={17} aria-hidden />, to: "/workspace?tab=messages" },
           { id: "ws-submissions", group: "工作台", label: "审核读者投稿", detail: "工作台", keywords: "submissions inbox 投稿 审核", icon: <PenLine size={17} aria-hidden />, to: "/workspace?tab=submissions" },
           ...(onRequestLock

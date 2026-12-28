@@ -256,7 +256,7 @@ func TestGanttSecureCookieBehindProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Host = "board.example.test"
+	req.Host = "noel-psc.cn"
 	req.Header.Set("X-Manage-Token", f.ManageToken)
 	resp, err := srv.Client().Do(req)
 	if err != nil {

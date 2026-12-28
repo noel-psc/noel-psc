@@ -22,6 +22,8 @@ const SubmitNotePage = lazy(pages["./pages/SubmitNotePage.tsx"]);
 const DrawPage = lazy(pages["./tools/draw/DrawPage.tsx"]);
 const DrawCreatePage = lazy(async () => ({ default: await drawCreation["./tools/draw/DrawPage.tsx"]() }));
 const GanttPage = lazy(pages["./tools/gantt/GanttPage.tsx"]);
+const SurveyPage = lazy(pages["./tools/survey/SurveyPage.tsx"]);
+const SurveyListPage = lazy(pages["./tools/survey/SurveyListPage.tsx"]);
 const ScheduleCreatePage = lazy(pages["./tools/schedule/ScheduleCreatePage.tsx"]);
 const SchedulePollPage = lazy(pages["./tools/schedule/SchedulePollPage.tsx"]);
 
@@ -67,6 +69,10 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="schedule/new" element={<ScheduleCreatePage />} />
     </Route>
     <Route path="tools" element={<ToolsPage />} />
+    <Route path="tools/survey" element={<WorkspacePage />}>
+      <Route index element={<SurveyListPage />} />
+      <Route path=":code" element={<SurveyPage />} />
+    </Route>
     <Route path="tools/draw" element={<DrawPage />} />
     <Route path="tools/draw/:code" element={<ProjectGate tool="draw"><DrawPage /></ProjectGate>} />
     <Route path="tools/schedule" element={<ScheduleCreatePage />} />

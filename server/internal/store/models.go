@@ -185,6 +185,41 @@ type SchedulePoll struct {
 	ExpiresAt     string
 }
 
+type Survey struct {
+	Code       string
+	Definition string
+	Revision   int64
+	UpdatedAt  int64
+	OpenedAt   int64
+}
+
+type SurveyAnswer struct {
+	ResponseID int64
+	QuestionID string
+	Answer     string
+}
+
+type SurveyBatch struct {
+	ID         string
+	SurveyCode string
+	Revision   int64
+	RequestID  string
+	Definition string
+	Notice     string
+	CreatedAt  int64
+	ExpiresAt  int64
+	Closed     int64
+}
+
+type SurveyResponse struct {
+	ID             int64
+	BatchID        string
+	SubmissionHash string
+	PayloadHash    string
+	Receipt        string
+	SubmittedAt    int64
+}
+
 type WorkspaceSession struct {
 	TokenHash string
 	ExpiresAt int64

@@ -13,6 +13,21 @@ export default defineConfig({
       },
     }),
     tailwindcss(),
+    {
+      name: "local-survey-origin",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.headers.host?.split(":")[0] === "q.localhost" && req.headers.accept?.includes("text/html")) {
+            if (!/^\/[a-z2-9]{16}(?:\?|$)/.test(req.url ?? "")) {
+              res.writeHead(404).end();
+              return;
+            }
+            req.url = "/survey.html";
+          }
+          next();
+        });
+      },
+    },
   ],
   build: {
     outDir: "../server/web/dist",
@@ -21,7 +36,7 @@ export default defineConfig({
     // The site's font-src 'self' policy excludes data URLs, including tiny subsets.
     assetsInlineLimit: file => file.endsWith(".woff2") ? false : undefined,
     rollupOptions: {
-      input: ["index.html", ...fontSheets.map(name => `fonts/${name}`)],
+      input: ["index.html", "survey.html", ...fontSheets.map(name => `fonts/${name}`)],
       output: {
         assetFileNames: ({ names }) => fontSheets.includes(names[0])
           ? "fonts/[name].[ext]" : "assets/[name]-[hash].[ext]",

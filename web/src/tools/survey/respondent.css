@@ -1,0 +1,145 @@
+.respondent {
+  container-type: inline-size;
+  width: min(100%, 44rem);
+  margin-inline: auto;
+  padding: clamp(1.5rem, 6%, 3.5rem) clamp(1rem, 5%, 2rem);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  accent-color: var(--primary);
+}
+
+.respondent-title {
+  font-size: clamp(1.625rem, 6cqi, 2.25rem);
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.respondent-notice {
+  margin-top: var(--space-4);
+  color: var(--reader-body);
+  font-size: .9375rem;
+}
+
+.respondent-notice > p:first-child { white-space: pre-wrap; }
+.respondent-notice > p + p { margin-block: var(--space-2); color: var(--ink-muted); }
+.respondent-notice label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  min-height: 44px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.respondent-notice input { width: 1.125rem; height: 1.125rem; flex-shrink: 0; cursor: inherit; }
+.respondent-hint { padding-left: 1.875rem; color: var(--ink-muted); font-size: .875rem; }
+.respondent-progress {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.respondent-progress p, .respondent-required {
+  font-size: .875rem;
+  color: var(--ink-muted);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.respondent-question { margin-block: var(--space-6); min-width: 0; }
+.respondent-question legend {
+  max-width: 100%;
+  margin-bottom: var(--space-3);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.respondent-number { margin-right: var(--space-2); color: var(--ink-muted); }
+.respondent-required { margin-left: var(--space-2); }
+.respondent-rating {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-width: 24rem;
+  gap: min(2cqi, .75rem);
+}
+
+.respondent-rating label { position: relative; }
+.respondent-rating input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.respondent-rating span {
+  display: grid;
+  place-items: center;
+  min-height: 3rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ink-muted);
+  background: var(--surface-low);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.respondent-rating input:hover + span { border-color: var(--primary); color: var(--primary); }
+.respondent-rating input:checked + span, .respondent-submit {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.respondent-rating input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.respondent-question textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  background: var(--input-bg);
+  border: 1px solid var(--ink-muted);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  font-size: 1rem;
+}
+
+.respondent [role="alert"] { margin-top: var(--space-2); color: var(--danger); font-size: .9375rem; }
+.respondent button { min-height: 44px; cursor: pointer; }
+.respondent-rating button, .respondent-clear {
+  grid-column: 1 / -1;
+  justify-self: end;
+  color: var(--primary);
+  font-size: .9375rem;
+}
+
+.respondent-submit {
+  margin-top: var(--space-4);
+  padding: .75rem 2rem;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+
+.respondent-submit:enabled:hover { background: color-mix(in oklch, var(--primary) 86%, var(--ink)); }
+.respondent-submit:disabled { background: var(--surface-high); color: var(--ink-muted); cursor: not-allowed; }
+.respondent-message { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.respondent-message time { color: var(--ink-muted); }
+
+@container (max-width: 25rem) {
+  .respondent-submit { width: 100%; }
+}
+
+@media (forced-colors: active) {
+  .respondent-rating input:checked + span { border: 3px solid Highlight; text-decoration: underline; }
+}

@@ -4,7 +4,8 @@ import { Link } from "react-router";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/ToastContext";
 import { ApiError, notesApi, type NoteState, type WorkspaceNote } from "../lib/api";
-import { NoteData, NOTE_STATES } from "./NoteData";
+import { WorkspaceData } from "../access/WorkspaceData";
+import { NOTE_STATES } from "./state";
 
 const UPDATED_AT = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
@@ -175,8 +176,8 @@ function Notes({ initialNotes, checkAccess }: NotesProps) {
 
 export default function NoteList() {
   return (
-    <NoteData read={notesApi.list}>
+    <WorkspaceData subject="小记" read={notesApi.list}>
       {(notes, checkAccess) => <Notes initialNotes={notes} checkAccess={checkAccess} />}
-    </NoteData>
+    </WorkspaceData>
   );
 }

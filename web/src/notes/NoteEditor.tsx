@@ -7,7 +7,8 @@ import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastContext";
 import { notesApi, type NoteDraft, type NoteFont } from "../lib/api";
 import { NoteFontStyle } from "./NoteArticle";
-import { NoteData, NOTE_STATES } from "./NoteData";
+import { WorkspaceData } from "../access/WorkspaceData";
+import { NOTE_STATES } from "./state";
 import { EditorTools } from "./EditorTools";
 import { CommentSwitch } from "../messages/CommentSwitch";
 import { editorDocument } from "./homeBreak";
@@ -222,5 +223,5 @@ export default function NoteEditor() {
   // The first autosave replaces /new in place. Other visits get a fresh route key.
   const [entry] = useState(code);
   const read = useCallback(() => entry && entry !== "new" ? notesApi.draft(entry) : Promise.resolve(null), [entry]);
-  return <NoteData read={read}>{(draft, checkAccess) => <Editor initial={draft} checkAccess={checkAccess} />}</NoteData>;
+  return <WorkspaceData subject="小记" read={read}>{(draft, checkAccess) => <Editor initial={draft} checkAccess={checkAccess} />}</WorkspaceData>;
 }

@@ -21,6 +21,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/surveys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Private catalogue in last-edited order, excluding expired batches from counts */
+        get: operations["listSurveys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        /** Owner's current draft and retained batches, newest first */
+        get: operations["getSurvey"];
+        /**
+         * Create at revision zero, otherwise save only against the current revision
+         * @description Use a fresh UUID for a new draft. Replaying the same save after a lost acknowledgement returns the saved revision.
+         */
+        put: operations["saveSurvey"];
+        post?: never;
+        /** Permanently remove the survey, links and responses at the confirmed revision */
+        delete: operations["deleteSurvey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Freeze the reviewed revision and open one independent batch for a bounded period */
+        post: operations["publishSurvey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}/batches/{batch}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop new submissions immediately without deleting retained results */
+        post: operations["closeSurveyBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}/batches/{batch}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        /** Counts by question using the frozen definition and final eligible paths */
+        get: operations["getSurveyResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}/batches/{batch}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        /** Nonempty responses to one text question, 20 per page, newest first */
+        get: operations["getSurveyComments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/{batch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        /** Invitation read never creates a response */
+        get: operations["getPublicSurvey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/{batch}/responses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Anonymous final submission. Reuse submissionId and identical answers to recover a lost receipt. */
+        post: operations["submitSurvey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notes": {
         parameters: {
             query?: never;
@@ -1145,6 +1303,109 @@ export interface components {
                 publishedAt: string;
             }[];
         };
+        /** Format: uuid */
+        SurveyKey: string;
+        SurveyCondition: {
+            /** @description ID of an earlier rating on this page */
+            question: string;
+            /** @enum {string} */
+            op: "lte";
+            value: number;
+        };
+        SurveyQuestion: {
+            id: string;
+            /** @enum {string} */
+            type: "rating" | "long";
+            title: string;
+            required: boolean;
+            when?: components["schemas"]["SurveyCondition"];
+        };
+        /** @description Single-page feedback. Empty titles and an empty page are valid only during drafting. */
+        SurveyDefinition: {
+            /** @enum {string} */
+            format: "noel-survey/1";
+            title: string;
+            pages: {
+                title: string;
+                questions: components["schemas"]["SurveyQuestion"][];
+            }[];
+        };
+        SurveySummary: {
+            code: components["schemas"]["SurveyKey"];
+            title: string;
+            /** Format: date-time */
+            updatedAt: string;
+            collecting: boolean;
+            total: number;
+        };
+        SurveyBatch: {
+            id: string;
+            revision: number;
+            title: string;
+            notice: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            closed: boolean;
+            total: number;
+        };
+        SurveyDraft: {
+            code: components["schemas"]["SurveyKey"];
+            revision: number;
+            /** Format: date-time */
+            updatedAt: string;
+            definition: components["schemas"]["SurveyDefinition"];
+            batches: components["schemas"]["SurveyBatch"][];
+        };
+        SaveSurvey: {
+            revision: number;
+            definition: components["schemas"]["SurveyDefinition"];
+        };
+        PublishSurvey: {
+            revision: number;
+            requestId: components["schemas"]["SurveyKey"];
+            /** @description Purpose and contact instructions for respondents */
+            notice: string;
+            /** @description Days from publication until the batch and responses expire */
+            retentionDays: number;
+        };
+        PublicSurvey: {
+            definition: components["schemas"]["SurveyDefinition"];
+            notice: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        SurveySubmission: {
+            submissionId: components["schemas"]["SurveyKey"];
+            /** @enum {boolean} */
+            consented: true;
+            /** @description Question IDs to strings. Ratings are 1 to 5. Omit unanswered and hidden questions. Only eligible answers are retained. */
+            answers: {
+                [key: string]: string;
+            };
+        };
+        SurveyReceipt: {
+            receipt: string;
+            /** Format: date-time */
+            submittedAt: string;
+        };
+        SurveyResults: {
+            definition: components["schemas"]["SurveyDefinition"];
+            total: number;
+            questions: {
+                id: string;
+                /** @description Includes unanswered questions on the final applicable path */
+                eligible: number;
+                answered: number;
+                /** @description Ratings only. Counts in order from 1 to 5. */
+                distribution?: number[];
+            }[];
+        };
+        SurveyComments: {
+            items: string[];
+            nextBefore?: number;
+        };
         /** @enum {string} */
         ToolId: "draw" | "schedule" | "gantt";
         /** @enum {string} */
@@ -1181,7 +1442,7 @@ export interface components {
             expiresAt?: string;
         };
         WorkspaceItem: {
-            tool: components["schemas"]["ToolId"];
+            tool: components["schemas"]["ToolId"] | "survey";
             code: string;
             title: string;
             mode: components["schemas"]["AccessMode"];
@@ -1192,7 +1453,7 @@ export interface components {
             openedAt: string;
             /**
              * Format: date-time
-             * @description Omitted for permanent workspace Gantt boards
+             * @description Omitted for permanent workspace projects
              */
             expiresAt?: string;
         };
@@ -1441,6 +1702,24 @@ export interface components {
         };
     };
     responses: {
+        /** @description Saved draft and its collection history */
+        SurveyDraft: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["SurveyDraft"];
+            };
+        };
+        /** @description Batch is no longer collecting */
+        SurveyClosed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description Owner's current draft, including publication state */
         NoteDraft: {
             headers: {
@@ -1535,6 +1814,7 @@ export interface components {
         };
     };
     parameters: {
+        SurveyBatch: string;
         /** @description Pass nextBefore from the previous page to read the next 20 entries. */
         BeforeMessage: number;
         NoteCode: components["schemas"]["NoteCode"];
@@ -1583,6 +1863,266 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    listSurveys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All of the owner's surveys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveySummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["SurveyDraft"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSurvey"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SurveyDraft"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    publishSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishSurvey"];
+            };
+        };
+        responses: {
+            /** @description New batch or the original batch for an identical retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyBatch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    closeSurveyBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch closed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getSurveyResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One batch, no free text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyResults"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSurveyComments: {
+        parameters: {
+            query: {
+                question: string;
+                before?: number;
+            };
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No credentials or respondent identifiers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyComments"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPublicSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active published form, never a draft or owner metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicSurvey"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["SurveyClosed"];
+        };
+    };
+    submitSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SurveySubmission"];
+            };
+        };
+        responses: {
+            /** @description One receipt per submission. The same submission can be confirmed after manual closure until expiry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyReceipt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["SurveyClosed"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getNoteFeed: {

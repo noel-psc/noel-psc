@@ -1,44 +1,10 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { useBlocker, useLocation, useNavigate, useOutletContext } from "react-router";
+import { useDraftNavigation } from "../access/useDraftNavigation";
 import { useEditorState, type Editor } from "@tiptap/react";
 import type { Node } from "@tiptap/pm/model";
 import { useWorkspace } from "../access/WorkspaceSession";
 import { ApiError, notesApi, type CreateNoteRequest, type NoteDraft, type NoteFont } from "../lib/api";
 import { noteContent } from "./homeBreak";
-
-function useDraftNavigation(unsaved: boolean) {
-  const { setDirty, lockPending } = useOutletContext<{ setDirty: (dirty: boolean) => void; lockPending: boolean }>();
-  const { state, key } = useLocation();
-  const navigate = useNavigate();
-  const destination = useRef<string | null>(null);
-  const blocker = useBlocker(({ historyAction, nextLocation }) =>
-    unsaved && !(historyAction === "REPLACE" && nextLocation.pathname === destination.current));
-
-  useEffect(() => {
-    if (!unsaved) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    setDirty(true);
-    window.addEventListener("beforeunload", warn);
-    return () => {
-      setDirty(false);
-      window.removeEventListener("beforeunload", warn);
-    };
-  }, [setDirty, unsaved]);
-
-  useEffect(() => {
-    if (!unsaved && blocker.state === "blocked") blocker.proceed();
-  }, [blocker, unsaved]);
-
-  function replace(path: string, keepEditor = false) {
-    destination.current = path;
-    // Giving the first save a permalink must not reset the caret or undo history.
-    void navigate(path, { replace: true, state: keepEditor ? { draftKey: state?.draftKey ?? key } : null });
-  }
-  return { blocker, lockPending, replace };
-}
 
 // ProseMirror nodes are immutable. Keep the submitted tree, not the live editor,
 // as the baseline when an in-flight save completes after the next keystroke.

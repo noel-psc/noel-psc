@@ -215,11 +215,15 @@ func (q *Queries) GetWorkspaceSessionExpiry(ctx context.Context, arg GetWorkspac
 }
 
 const listWorkspaceItems = `-- name: ListWorkspaceItems :many
-SELECT a.tool, a.code, a.mode, a.ownership, a.opened_at, CAST(p.title AS TEXT) AS title,
+SELECT a.tool AS tool, a.code AS code, a.mode, a.ownership, a.opened_at AS opened_at, CAST(p.title AS TEXT) AS title,
     p.archived, CAST(coalesce(p.expires_at, 0) AS INTEGER) AS expires_at
 FROM item_access a INNER JOIN project_catalog p ON p.tool = a.tool AND p.code = a.code
 WHERE a.ownership <> 'guest' AND (p.expires_at > ?1 OR (a.tool = 'gantt' AND p.expires_at IS NULL))
-ORDER BY a.opened_at DESC, a.tool, a.code
+UNION ALL
+SELECT 'survey', s.code, 'private', 'created', s.opened_at,
+    CAST(json_extract(s.definition, '$.title') AS TEXT), 0, 0
+FROM surveys s
+ORDER BY opened_at DESC, tool, code
 `
 
 type ListWorkspaceItemsRow struct {

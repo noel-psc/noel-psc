@@ -20,6 +20,7 @@ import (
 	"github.com/noel-psc/noel-psc/server/internal/notes"
 	"github.com/noel-psc/noel-psc/server/internal/realtime"
 	"github.com/noel-psc/noel-psc/server/internal/schedule"
+	"github.com/noel-psc/noel-psc/server/internal/survey"
 	"github.com/noel-psc/noel-psc/server/web"
 )
 
@@ -31,6 +32,7 @@ type App struct {
 	scheduleSvc *schedule.Service
 	ganttSvc    *gantt.Service
 	accessSvc   *access.Service
+	surveys     *survey.Handler
 	handler     http.Handler
 }
 
@@ -61,6 +63,7 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 		scheduleSvc: scheduleSvc,
 		ganttSvc:    ganttSvc,
 		accessSvc:   accessSvc,
+		surveys:     survey.NewHandler(sqlDB),
 	}
 
 	mux := http.NewServeMux()
@@ -74,6 +77,7 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	schedule.NewHandler(scheduleSvc, broker).RegisterRoutes(mux)
 	gantt.NewHandler(ganttSvc, broker).RegisterRoutes(mux)
 	accessSvc.RegisterRoutes(mux)
+	a.surveys.RegisterOwnerRoutes(mux)
 	noteSubmissions := httpx.NewRateLimiter(min(cfg.RateLimitRPM, 3), 3, cfg.TrustedProxies)
 	journal := notes.NewHandler(sqlDB, cfg.WorkspacePassphraseHash != "", noteSubmissions)
 	journal.RegisterRoutes(mux)
@@ -89,16 +93,19 @@ func New(sqlDB *sql.DB, cfg config.Config, logger *slog.Logger) (*App, error) {
 	}
 	mux.Handle("/", spa)
 
-	limiter := httpx.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.TrustedProxies)
-	var root http.Handler = mux
-	root = limiter.Middleware(root)
-	root = accessSvc.Middleware(root)
-	root = httpx.RecoveryMiddleware(logger)(root)
-	root = httpx.LoggingMiddleware(logger, cfg.TrustedProxies)(root)
-	root = securityHeadersMiddleware(root)
-	root = httpx.RequestIDMiddleware(root)
-
-	a.handler = root
+	forms, err := newFormsHandler(distFS, a.surveys)
+	if err != nil {
+		return nil, err
+	}
+	// A burst of respondents on one campus network must not lock the owner out.
+	wrap := func(routes http.Handler) http.Handler {
+		limiter := httpx.NewRateLimiter(cfg.RateLimitRPM, cfg.RateLimitBurst, cfg.TrustedProxies)
+		root := limiter.Middleware(routes)
+		root = httpx.RecoveryMiddleware(logger)(root)
+		root = httpx.LoggingMiddleware(logger, cfg.TrustedProxies)(root)
+		return httpx.RequestIDMiddleware(root)
+	}
+	a.handler = securityHeadersMiddleware(siteHosts(wrap(accessSvc.Middleware(mux)), wrap(forms)))
 	return a, nil
 }
 
@@ -129,13 +136,18 @@ func (a *App) RunCleanupOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if drawDeleted > 0 || scheduleDeleted > 0 || ganttDeleted > 0 || sessionsDeleted > 0 || imagesDeleted > 0 {
+	batchesDeleted, err := a.surveys.DeleteExpired(ctx)
+	if err != nil {
+		return err
+	}
+	if drawDeleted > 0 || scheduleDeleted > 0 || ganttDeleted > 0 || sessionsDeleted > 0 || imagesDeleted > 0 || batchesDeleted > 0 {
 		a.logger.Info("ttl_cleanup_completed",
 			"draw_rooms_deleted", drawDeleted,
 			"schedule_polls_deleted", scheduleDeleted,
 			"gantt_boards_deleted", ganttDeleted,
 			"access_sessions_deleted", sessionsDeleted,
 			"note_images_deleted", imagesDeleted,
+			"survey_batches_deleted", batchesDeleted,
 		)
 	}
 	return nil
@@ -216,7 +228,7 @@ func newSPAHandler(distFS fs.FS, journal *notes.Handler) (http.Handler, error) {
 			return
 		}
 
-		if strings.HasPrefix(path.Base(cleanPath), ".") {
+		if strings.HasPrefix(path.Base(cleanPath), ".") || cleanPath == "survey.html" {
 			http.NotFound(w, r)
 			return
 		}

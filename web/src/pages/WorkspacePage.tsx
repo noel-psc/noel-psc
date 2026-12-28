@@ -11,6 +11,7 @@ const ganttCreation = import.meta.glob<typeof GanttCreator>("../tools/gantt/Crea
 const CreateGanttModal = lazy(async () => ({ default: await ganttCreation["../tools/gantt/CreateGanttModal.tsx"]() }));
 const CREATIONS = [
   { label: "写小记", icon: NotebookPen, to: "/workspace/notes/new" },
+  { label: "新建问卷", icon: TOOLS.get("survey")!.icon, to: "/tools/survey/new" },
   { label: "新建甘特图", icon: TOOLS.get("gantt")!.icon, to: null },
   { label: "发起抽签", icon: TOOLS.get("draw")!.icon, to: "/workspace/draw/new" },
   { label: "发起约时间", icon: TOOLS.get("schedule")!.icon, to: "/workspace/schedule/new" },
@@ -118,7 +119,7 @@ function ProjectList({ items }: { items: WorkspaceItem[] }) {
                 className="workspace-columns workspace-project group"
               >
                 <span className="w-full text-base font-semibold text-[var(--ink)] [overflow-wrap:anywhere] group-hover:text-[var(--primary)]">
-                  {item.title}
+                  {item.tool === "survey" && !item.title.trim() ? "未命名问卷" : item.title}
                 </span>
                 <span>{tool.name}</span>
                 <span>{ACCESS_LABELS[item.mode]}</span>

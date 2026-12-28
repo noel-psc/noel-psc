@@ -28,8 +28,9 @@ const (
 type contextKey string
 
 const (
-	requestIDKey contextKey = "request_id"
-	loggerKey    contextKey = "logger"
+	requestIDKey    contextKey = "request_id"
+	loggerKey       contextKey = "logger"
+	privateRouteKey contextKey = "private_route"
 )
 
 // ErrorDetail matches the OpenAPI ErrorDetail schema.
@@ -107,19 +108,32 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	})
 }
 
+// PrivateRoute masks invitation paths and omits identifying request attributes,
+// even when routing fails before a handler has been matched.
+func PrivateRoute(r *http.Request, label string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), privateRouteKey, label))
+}
+
+func logPath(r *http.Request) string {
+	if label, ok := r.Context().Value(privateRouteKey).(string); ok {
+		return label
+	}
+	return r.URL.Path
+}
+
 // WriteInternalError logs the underlying cause server-side and returns a safe generic 500 response.
 func WriteInternalError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, context.Canceled) {
 		Logger(r.Context()).Debug("http_request_canceled",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", logPath(r),
 			"request_id", RequestID(r.Context()),
 		)
 		return
 	}
 	Logger(r.Context()).Error("http_internal_error",
 		"method", r.Method,
-		"path", r.URL.Path,
+		"path", logPath(r),
 		"request_id", RequestID(r.Context()),
 		"error", err,
 	)
@@ -151,7 +165,7 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 func RequestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqID := sanitizeRequestID(r.Header.Get("X-Request-Id"))
-		if reqID == "" {
+		if reqID == "" || r.Context().Value(privateRouteKey) != nil {
 			reqID = newRequestID()
 		}
 		w.Header().Set("X-Request-Id", reqID)
@@ -227,7 +241,7 @@ func RecoveryMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 					}
 					l.Error("http_panic_recovered",
 						"method", r.Method,
-						"path", r.URL.Path,
+						"path", logPath(r),
 						"request_id", RequestID(r.Context()),
 						"panic", fmt.Sprint(recovered),
 						"stack", string(debug.Stack()),
@@ -257,10 +271,15 @@ func LoggingMiddleware(logger *slog.Logger, trustedProxies []netip.Prefix) func(
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			ctx := context.WithValue(r.Context(), loggerKey, logger)
 			next.ServeHTTP(rec, r.WithContext(ctx))
+			if ctx.Value(privateRouteKey) != nil {
+				logger.Info("http_request", "method", r.Method, "path", logPath(r), "status", rec.status,
+					"duration_ms", time.Since(start).Milliseconds(), "request_id", RequestID(ctx))
+				return
+			}
 			if r.URL.Path == "/healthz" && r.Method == http.MethodGet && rec.status == http.StatusOK {
 				logger.Debug("http_request",
 					"method", r.Method,
-					"path", r.URL.Path,
+					"path", logPath(r),
 					"status", rec.status,
 					"duration_ms", time.Since(start).Milliseconds(),
 					"request_id", RequestID(ctx),
@@ -270,7 +289,7 @@ func LoggingMiddleware(logger *slog.Logger, trustedProxies []netip.Prefix) func(
 			}
 			logger.Info("http_request",
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", logPath(r),
 				"status", rec.status,
 				"duration_ms", time.Since(start).Milliseconds(),
 				"request_id", RequestID(ctx),
