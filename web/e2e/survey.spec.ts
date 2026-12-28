@@ -6,6 +6,14 @@ const reason = (page: Page) => page.getByRole("textbox", { name: "哪里没达�
 const rate = (page: Page, n: number) => page.getByRole("radio", { name: `${n} 分`, exact: true }).check();
 const consent = (page: Page) => page.getByLabel("我已阅读以上说明，同意参与");
 
+async function expectRespondentOnly(page: Page, invitation: string, actions: string[] = []) {
+  await expect(page).toHaveURL(invitation);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByRole("link")).toHaveCount(0);
+  await expect(page.getByRole("button")).toHaveCount(actions.length);
+  for (const action of actions) await expect(button(page, action)).toBeVisible();
+}
+
 async function unlock(page: Page) {
   await page.goto("/workspace");
   await page.getByLabel("站长口令").fill(process.env.NOEL_E2E_OWNER!);
@@ -88,10 +96,14 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await expect(page.getByText("已回收 0 份")).toBeVisible();
     await expect(page.getByText("作答率 —（无适用答卷）")).toHaveCount(2);
     const privateRequests: string[] = [];
-    phone.on("request", req => { if (req.url().includes("/workspace")) privateRequests.push(req.url()); });
+    const respondentOrigin = new URL(invitation).origin;
+    phone.on("request", req => {
+      const url = new URL(req.url());
+      if (url.origin !== respondentOrigin || url.pathname.includes("/workspace")) privateRequests.push(req.url());
+    });
     await phone.goto(invitation);
     await expect(phone.getByRole("heading", { name: "工作坊反馈" })).toBeVisible();
-    await expect(phone.getByRole("navigation")).toHaveCount(0);
+    await expectRespondentOnly(phone, invitation, ["提交问卷"]);
     await expectPageToFit(phone);
     await button(phone, "提交问卷").click();
     await expect(phone.getByText(/请先确认参与意愿/)).toBeVisible();
@@ -133,12 +145,13 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     }, { times: 1 });
     await button(phone, "提交问卷").click();
     await expect(button(phone, "重试提交")).toBeVisible();
+    await expectRespondentOnly(phone, invitation, ["重试提交", "清除本机暂存"]);
     await phone.reload();
     await button(phone, "重试提交").click();
     await expect(phone.getByRole("heading", { name: "提交成功" })).toBeVisible();
     expect(acknowledged).toBeTruthy();
     await expect(phone.getByText(acknowledged)).toBeVisible();
-    expect(privateRequests).toEqual([]);
+    await expectRespondentOnly(phone, invitation);
     await button(page, "刷新结果").click();
     await expect(page.getByText("已回收 3 份")).toBeVisible();
     await expect(page.getByText(/作答率 1\/2/)).toBeVisible();
@@ -153,6 +166,7 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await expect(button(page, "停止收集")).toHaveCount(0);
     await phone.goto(invitation);
     await expect(phone.getByRole("heading", { name: "问卷已停止收集" })).toBeVisible();
+    await expectRespondentOnly(phone, invitation);
     await page.goto("/workspace?tab=projects");
     await page.locator(`a[href="${new URL(privateUrl).pathname}"]`).click();
     await expect(page.getByLabel("问卷标题", { exact: true })).toHaveValue("工作坊反馈");
@@ -163,6 +177,10 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await button(page, "删除问卷").click();
     await button(page, "永久删除").click();
     await expect(page).toHaveURL(/\/tools\/survey$/);
+    await phone.goto(invitation);
+    await expect(phone.getByRole("heading", { name: "问卷链接已失效" })).toBeVisible();
+    await expectRespondentOnly(phone, invitation);
+    expect(privateRequests).toEqual([]);
     await page.goto(privateUrl);
     await expect(page.getByRole("alert")).toContainText("问卷不存在或已被删除");
     await page.getByRole("link", { name: "返回全部问卷" }).click();
@@ -170,6 +188,55 @@ test("private draft, independent trial, delivery retry and final-path counts acr
   } finally {
     await reader.close();
   }
+});
+
+test("the private workshop example can be tried without writes and saved as independent drafts", async ({ page }) => {
+  await page.goto("/tools/survey/example");
+  await expect(page.getByLabel("站长口令")).toBeVisible();
+  await expect(page.getByText("周末街拍工作坊")).toHaveCount(0);
+  await unlock(page);
+  await page.goto("/tools/survey");
+  const example = page.getByRole("link", { name: "示例问卷" });
+  const title = page.getByLabel("问卷标题", { exact: true });
+  const writes: string[] = [];
+  page.on("request", req => { if (req.method() !== "GET") writes.push(req.url()); });
+  await example.click();
+  await expect(title).toHaveValue("周末街拍工作坊");
+  await expect(button(page, "发放管理")).toBeDisabled();
+  await button(page, "预览与试填").click();
+  const route = page.getByRole("textbox", { name: "哪一段路线最值得再走一次？" });
+  const suggestion = page.getByRole("textbox", { name: "哪些地方还可以改进？" });
+  await expect(route).toHaveCount(0);
+  await page.getByRole("radio", { name: "沿河街拍" }).check();
+  await route.fill("乍浦路桥");
+  await page.getByRole("radio", { name: "线上讲评" }).check();
+  await expect(route).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "建筑和街道" }).check();
+  await rate(page, 2);
+  await suggestion.fill("再多讲几张照片");
+  await rate(page, 3);
+  await expect(suggestion).toHaveCount(0);
+  await button(page, "提交试填").click();
+  await expect(page.getByRole("heading", { name: "试填完成" })).toBeVisible();
+  await button(page, "返回编辑").click();
+  await page.getByRole("link", { name: "全部问卷" }).click();
+  await example.click();
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await button(page, "保存草稿").click();
+  await expect(page).toHaveURL(/\/tools\/survey\/[0-9a-f-]{36}$/);
+  const original = page.url();
+  await button(page, "查看结果").click();
+  await expect(page.getByText(/还没有发放批次/)).toBeVisible();
+  await page.getByRole("link", { name: "全部问卷" }).click();
+  await example.click();
+  await title.fill("下一期工作坊");
+  await expect(page).toHaveURL(/\/tools\/survey\/[0-9a-f-]{36}$/);
+  expect(page.url()).not.toBe(original);
+  await page.reload();
+  await expect(title).toHaveValue("下一期工作坊");
+  await page.goto(original);
+  await expect(title).toHaveValue("周末街拍工作坊");
 });
 
 test("concurrent drafting preserves a copy, lock hides unopened and previewed surveys", async ({ page, context }) => {

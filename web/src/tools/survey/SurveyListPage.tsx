@@ -9,8 +9,9 @@ export default function SurveyListPage() {
   return (
     <section className="space-y-7 pt-3">
       <title>问卷 · Noel</title>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <h1 className="site-title">问卷</h1>
+        <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--ink-muted)] hover:underline" to="/tools/survey/example">示例问卷</Link>
         <Link className="workspace-primary" to="/tools/survey/new"><Plus size={17} aria-hidden />新建问卷</Link>
       </div>
       <WorkspaceData subject="问卷" read={surveyApi.list}>

@@ -15,6 +15,7 @@ import { useSurveyEditing, useWidePreview } from "./useSurveyEditing";
 import "./survey-theme.css";
 import "./survey.css";
 import { ThemeMode } from "../../lib/storage";
+import { workshopExample } from "./example";
 
 const tabs = [
   ["design", "设计问卷"], ["publish", "发放管理"], ["results", "查看结果"],
@@ -23,12 +24,13 @@ type View = (typeof tabs)[number][0];
 
 interface ManagerProps {
   initial: SurveyDraft | null;
+  template?: SurveyDraft["definition"];
   checkAccess: (cause: unknown) => boolean;
   onUnauthorized: () => void;
 }
 
-function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
-  const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, save, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess);
+function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProps) {
+  const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, canSave, save, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess, template);
   const { requestLock, theme, toggleTheme } = useOutletContext<{
     requestLock: () => void; theme: ThemeMode; toggleTheme: () => void;
   }>();
@@ -50,7 +52,7 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
   const editing = view === "design";
   const canTry = !!author.questions.length;
   const visible = !concealed && !error;
-  const saveState = busy ? "保存中" : conflict ? "有冲突" : failure ? "待确认" : dirty ? "未保存" : draft ? "已保存" : "新建";
+  const saveState = busy ? "保存中" : conflict ? "有冲突" : failure ? "待确认" : dirty ? "未保存" : draft ? "已保存" : template ? "存草稿" : "新建";
 
   useLayoutEffect(() => {
     if (preview) previewTitle.current?.focus({ preventScroll: true });
@@ -113,7 +115,7 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
       </nav>
       <div className="sq-end">
         {editing && <>
-          <button className="sq-save" aria-label="保存草稿" title="保存草稿 (Ctrl / ⌘ S)" disabled={!dirty || busy || !!conflict} onClick={() => void save()}>
+          <button className="sq-save" aria-label="保存草稿" title="保存草稿 (Ctrl / ⌘ S)" disabled={!canSave} onClick={() => void save()}>
             <span role="status">{saveState}</span>
           </button>
           <button className="sq-tool" title="撤销" aria-label="撤销修改" disabled={!author.canUndo} onClick={() => author.restore(false)}><Undo2 size={17}/></button>
@@ -176,7 +178,7 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
     </section>}
     {visible && panel?.kind === "outline" && <SurveyOutline anchor={panel.anchor} edit={author} close={closePanel}/>}
     {visible && panel?.kind === "actions" && <QuestionPanel title="问卷操作" anchor={panel.anchor} onClose={closePanel}>
-      <button className="sq-item" disabled={!!conflict || !dirty || busy} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
+      <button className="sq-item" disabled={!canSave} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
       {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
     </QuestionPanel>}
@@ -194,9 +196,10 @@ function Manager({ initial, checkAccess, onUnauthorized }: ManagerProps) {
 export default function SurveyPage() {
   const { code } = useParams();
   const [entry] = useState(code);
-  const read = useCallback(() => entry && entry !== "new" ? surveyApi.get(entry) : Promise.resolve(null), [entry]);
+  const template = entry === "example" ? workshopExample : undefined;
+  const read = useCallback(() => entry && entry !== "new" && !template ? surveyApi.get(entry) : Promise.resolve(null), [entry, template]);
   const exit = <Link to="/tools/survey" className="site-btn-secondary"><ArrowLeft size={16} aria-hidden/>返回全部问卷</Link>;
   return <WorkspaceData subject="问卷" read={read} exit={exit}>
-    {(draft, checkAccess, deny) => <Manager initial={draft} checkAccess={checkAccess} onUnauthorized={deny}/>}
+    {(draft, checkAccess, deny) => <Manager initial={draft} template={template} checkAccess={checkAccess} onUnauthorized={deny}/>}
   </WorkspaceData>;
 }

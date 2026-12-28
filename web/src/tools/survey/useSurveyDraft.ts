@@ -8,17 +8,20 @@ const empty: SurveyDefinition = {
   format: "noel-survey/1", title: "", pages: [{ title: "问卷内容", questions: [] }],
 };
 
-export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause: unknown) => boolean) {
+export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause: unknown) => boolean, template?: SurveyDefinition) {
   const [draft, setDraft] = useState(initial);
-  const [definition, edit] = useState(initial?.definition ?? empty);
+  const baseline = draft?.definition ?? template ?? empty;
+  const [definition, edit] = useState(baseline);
   const [failure, setFailure] = useState("");
   const [conflict, setConflict] = useState<"changed" | "removed">();
   const [busy, setBusy] = useState(false);
   const [composing, setComposing] = useState(false);
   const { concealed, status, error } = useWorkspace();
-  const dirty = definition !== (draft?.definition ?? empty);
+  const dirty = definition !== baseline;
   const { blocker, lockPending, replace } = useDraftNavigation(busy || dirty || !!conflict);
   const writable = status?.unlocked && !concealed && !error && !lockPending;
+  // An untouched template can be saved explicitly, but visiting it must not create a draft.
+  const canSave = !!writable && !busy && !conflict && (dirty || (!draft && !!template));
   const newCode = useRef<string | null>(null);
   const active = useRef(true);
   useLayoutEffect(() => {
@@ -27,7 +30,7 @@ export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause:
   }, []);
 
   async function save(asCopy = false) {
-    if (!writable || busy || (!asCopy && (!dirty || conflict))) return;
+    if (asCopy ? !writable || busy : !canSave) return;
     const base = asCopy ? null : draft;
     const code = base?.code ?? (newCode.current ??= crypto.randomUUID());
     setBusy(true);
@@ -56,7 +59,7 @@ export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause:
   const persist = useEffectEvent(() => {
     if (!document.hidden && !composing) void save();
   });
-  const automatic = writable && dirty && !busy && !failure && !conflict && !composing && blocker.state === "unblocked";
+  const automatic = dirty && canSave && !failure && !composing && blocker.state === "unblocked";
   useEffect(() => {
     if (!automatic) return;
     const timer = window.setTimeout(persist, 1200);
@@ -75,5 +78,5 @@ export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause:
   function updateBatches(batches: SurveyBatch[]) {
     setDraft(current => current && { ...current, batches });
   }
-  return { definition, edit, setComposing, draft, updateBatches, dirty, busy, failure, conflict, save, blocker, replace };
+  return { definition, edit, setComposing, draft, updateBatches, dirty, busy, failure, conflict, canSave, save, blocker, replace };
 }

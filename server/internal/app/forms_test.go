@@ -30,6 +30,8 @@ func TestSurveyHostsAndPrivateLogs(t *testing.T) {
 		status int
 	}{
 		{origin + "/" + invitation, 200},
+		{origin + "/", 404},
+		{origin + "/tools/survey/example", 404},
 		{origin + "/api/v1/forms/" + invitation, 404},
 		{origin + "/workspace", 404},
 		{origin + "/api/v1/workspace/session", 404},
@@ -51,8 +53,13 @@ func TestSurveyHostsAndPrivateLogs(t *testing.T) {
 		if rec.Code != tc.status {
 			t.Fatalf("%s: got %d want %d", tc.url, rec.Code, tc.status)
 		}
-		if strings.HasPrefix(tc.url, origin+"/") && (rec.Header().Get("Referrer-Policy") != "no-referrer" || rec.Header().Get("Set-Cookie") != "") {
-			t.Fatalf("unexpected headers for %s", tc.url)
+		if strings.HasPrefix(tc.url, origin+"/") {
+			if rec.Header().Get("Referrer-Policy") != "no-referrer" || rec.Header().Get("Set-Cookie") != "" || rec.Header().Get("Location") != "" {
+				t.Fatalf("unexpected headers for %s", tc.url)
+			}
+			if rec.Code == http.StatusNotFound && strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+				t.Fatalf("respondent request reached an HTML error page: %s", tc.url)
+			}
 		}
 		if tc.status != 421 && (!strings.Contains(output.String(), "http_request") || !strings.Contains(output.String(), "request_id")) {
 			t.Fatal("missing structured request log")
