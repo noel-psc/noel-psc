@@ -287,6 +287,7 @@ export function WorkspaceHome({ notes, messages, submissions }: { notes: ReactNo
   const [counts, setCounts] = useState<{ pendingMessages: number; pendingSubmissions: number } | null>(null);
   const tablistRef = useRef<HTMLDivElement>(null);
   const tabIndicatorRef = useRef<HTMLSpanElement>(null);
+  const panelArea = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (concealed || error) return;
@@ -320,6 +321,21 @@ export function WorkspaceHome({ notes, messages, submissions }: { notes: ReactNo
     return () => observer.disconnect();
   }, [active, counts]);
 
+  function selectTab(id: (typeof TABS)[number]["id"]) {
+    if (id === active) return;
+    // During a refetch the new panel may be only one line tall. Retain just
+    // the part needed to keep the viewport from clamping back to the top.
+    const area = panelArea.current!;
+    if (window.scrollY > 0) {
+      const root = document.documentElement;
+      const below = root.scrollHeight - root.clientHeight - window.scrollY;
+      area.style.minHeight = `${Math.max(0, Math.ceil(area.getBoundingClientRect().height - below))}px`;
+    } else {
+      area.style.removeProperty("min-height");
+    }
+    setParams(id === "notes" ? {} : { tab: id }, { state });
+  }
+
   const panels = { notes, projects: <WorkspaceProjects />, messages, submissions };
   const badgeFor = (id: (typeof TABS)[number]["id"]) => {
     if (!counts) return 0;
@@ -342,9 +358,7 @@ export function WorkspaceHome({ notes, messages, submissions }: { notes: ReactNo
               aria-selected={active === id} tabIndex={active === id ? 0 : -1}
               aria-label={label}
               onKeyDown={(event) => moveFocus(event, "tablist")}
-              onClick={() => {
-                if (active !== id) setParams(id === "notes" ? {} : { tab: id }, { state });
-              }}>
+              onClick={() => selectTab(id)}>
               <span>{label}</span>
               {count > 0 && (
                 <span
@@ -359,12 +373,18 @@ export function WorkspaceHome({ notes, messages, submissions }: { notes: ReactNo
         })}
         <span ref={tabIndicatorRef} className="workspace-tab-indicator" aria-hidden="true" />
       </div>
-      {TABS.map(({ id }) => (
-        <div key={id} role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={active !== id} tabIndex={0}>
-          {/* Inbox hides private rows itself, retaining a reply in progress until re-verification. */}
-          {active === id && (id === "messages" || id === "submissions" || (!concealed && !error)) && panels[id]}
-        </div>
-      ))}
+      <div ref={panelArea}>
+        {TABS.map(({ id }) => (
+          <div key={id} role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={active !== id} tabIndex={0}>
+            {/* Inbox hides private rows itself, retaining a reply in progress until re-verification. */}
+            {active === id && (id === "messages" || id === "submissions" || (!concealed && !error)) && (
+              <Suspense fallback={<p role="status" className="text-sm text-[var(--ink-muted)]">正在加载…</p>}>
+                {panels[id]}
+              </Suspense>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

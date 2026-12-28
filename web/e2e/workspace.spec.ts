@@ -27,9 +27,26 @@ test("workspace shortcuts, keyboard navigation and history retain the active pro
   await mainHeading(page, "工作台").click();
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(create).toBeFocused();
-  await page.getByRole("tab", { name: "小记" }).press("ArrowRight");
+  // Switching a local tab from a direct visit must not run full-page navigation effects.
+  await page.setViewportSize({ width: 1280, height: 350 });
+  const notes = page.getByRole("tab", { name: "小记" });
+  await notes.focus();
+  const offset = await page.evaluate(() => {
+    window.scrollTo(0, 40);
+    return window.scrollY;
+  });
+  expect(offset).toBeGreaterThan(0);
+  await page.keyboard.press("ArrowRight");
   await expect(projects(page)).toBeFocused();
   await expect(page).toHaveURL(/\/workspace\?tab=projects$/);
+  expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+  await page.keyboard.press("ArrowLeft");
+  await expect(notes).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: "小记" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+  await page.keyboard.press("ArrowRight");
+  await expect(projects(page)).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
   const archived = page.getByRole("button", { name: "已归档" });
   await archived.click();
   await expect(archived).toHaveAttribute("aria-pressed", "true");

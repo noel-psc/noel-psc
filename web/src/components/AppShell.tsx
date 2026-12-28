@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, useState } from "react";
+import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigationType } from "react-router";
 import { LockKeyhole, Search } from "lucide-react";
 import { CommandPalette } from "./CommandPalette";
@@ -19,7 +19,11 @@ function ShellContent() {
   const { pathname, state, key } = useLocation();
   const pageKey = pathname.startsWith("/workspace/notes/") ? state?.draftKey ?? key : pathname;
   const navigation = useNavigationType();
+  const previousPath = useRef(pathname);
   useLayoutEffect(() => {
+    // A tab or filter can push a search param without leaving the page.
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
     if (navigation === "PUSH") {
       window.scrollTo({ left: 0, top: 0, behavior: "instant" });
       document.getElementById("main-content")?.focus({ preventScroll: true });
