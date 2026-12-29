@@ -55,6 +55,13 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
       return Math.round(x + width / 2);
     }));
     expect(columns).toEqual(special.slice(0, 5).map(mark => mark.center));
+    const crowded = await labels.evaluateAll(nodes => nodes.filter(node => {
+      const words = document.createRange();
+      words.selectNodeContents(node);
+      const twoLines = parseFloat(getComputedStyle(node).lineHeight) * 2;
+      return node.scrollWidth > node.clientWidth || words.getBoundingClientRect().height > twoLines + 1;
+    }).map(node => node.textContent));
+    expect(crowded).toEqual([]);
     const completion = reader.getByRole("img", { name: /量表已答/ });
     await expect(completion).toHaveAccessibleName("量表已答 0 / 8 行");
     await select(0, "s1");
