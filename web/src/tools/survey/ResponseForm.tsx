@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ScaleGuide, ScaleTrack, inlineLabels, type Level } from "./ScaleGrid";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ScaleGuide, ScaleTrack, type Level } from "./ScaleAnswers";
 import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveySubmission } from "./api";
 import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
 import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
@@ -156,7 +156,8 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
     previous.current = pageIndex;
   }, [pageIndex, previewing]);
   const { answers, visible, eligible, answered } = path;
-  const hasGrid = page.questions.some(question => isGridType(question.type));
+  const wide = page.questions.some(question => question.type === "matrix" || question.type === "matrix_multiple");
+  const hasGrid = wide || page.questions.some(question => question.type === "scale");
   const Title = preview ? "h2" : "h1";
   const PageTitle = preview ? "h3" : "h2";
   const submitLabel = !last ? page.lockAfter ? english ? "Lock answers and continue" : "确认锁答并继续"
@@ -190,7 +191,7 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
   }
 
   return (
-    <form className="respondent" lang={english ? "en" : "zh-CN"} data-grid={hasGrid || undefined} onSubmit={submit} noValidate autoComplete="off">
+    <form className="respondent" lang={english ? "en" : "zh-CN"} data-grid={wide || undefined} onSubmit={submit} noValidate autoComplete="off">
       <div className="respondent-body">
         <Title ref={heading} tabIndex={pages ? -1 : undefined} className="respondent-title">{title.trim() || (english ? "Untitled survey" : "未命名问卷")}</Title>
         {serverError && <p ref={rejection} tabIndex={-1} role="alert">{serverError}</p>}
@@ -295,8 +296,6 @@ function points(n: number, english: boolean) {
 interface ScalePresentation {
   levels: Level[];
   compact: boolean;
-  inline: boolean;
-  labelled: boolean;
 }
 
 function scalePresentation(question: SurveyQuestion, english: boolean): ScalePresentation {
@@ -306,8 +305,7 @@ function scalePresentation(question: SurveyQuestion, english: boolean): ScalePre
     const description = label === String(score) ? "" : label;
     return { id: option.id, score, description, name: description ? `${points(score, english)} ${label}` : label };
   });
-  const compact = compactScale(question);
-  return { levels, compact, inline: compact && inlineLabels(levels), labelled: compact && levels.some(level => level.description) };
+  return { levels, compact: compactScale(question) };
 }
 
 function Question({ english, block, controlId, next, answers, errors, onChange }: QuestionProps) {
@@ -329,7 +327,6 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
     : multiple ? `${selection}${required ? "，必答" : ""}` : required ? "必答" : "";
 
   return <fieldset className="respondent-question" data-question={id} data-compact={compact || undefined} data-uniform={uniform || undefined} aria-labelledby={`${control}-label`}
-    data-ruling={scale?.compact || undefined} style={scale?.compact ? { "--columns": scale.levels.length } as CSSProperties : undefined}
     aria-describedby={hint ? `${control}-hint` : undefined}>
     <legend>
       <span className="respondent-heading">
@@ -344,7 +341,7 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
           onClick={event => setReview(event.currentTarget)}>{english ? "Review passage" : "回看材料"}</button>}
       </span>
     </legend>
-    {scale?.compact && <ScaleGuide {...scale} fields={block.fields} answers={answers} english={english} />}
+    {scale?.compact && <ScaleGuide levels={scale.levels} fields={block.fields} answers={answers} english={english} />}
     {block.fields.map((field, index) => <AnswerField key={field.key} english={english} question={block.question} field={field} scale={scale}
       rowNumber={index + 1} number={number} control={controlId(field.key)} next={next} value={answers[field.key] ?? ""}
       errors={errors} onChange={value => onChange(field.key, value)} />)}
@@ -372,10 +369,9 @@ type ScaleProps = Pick<FieldProps, "english" | "field" | "control" | "value" | "
 };
 
 function ScaleChoices({ english, field, control, value, onChange, scale, errorId }: ScaleProps) {
-  const { levels, compact, labelled } = scale;
+  const { levels, compact } = scale;
   const special = field.row?.special;
-  const selected = labelled && !scale.inline && value ? levels.find(level => level.id === value) : undefined;
-  const specialLabel = special && optionLabel(special, levels.length, english);
+  const extra = special && { id: special.id, title: optionLabel(special, levels.length, english) };
 
   function radio(id: string, name: string) {
     return <input type="radio" id={id === levels[0].id ? control : undefined} name={control} value={id}
@@ -383,20 +379,18 @@ function ScaleChoices({ english, field, control, value, onChange, scale, errorId
       checked={value === id} onChange={() => onChange(id)} />;
   }
 
-  function renderChoice(level: Level) {
-    return <label key={level.id}>
+  if (compact) return <ScaleTrack levels={levels} extra={extra} radio={radio} />;
+  return <div className="respondent-levels">
+    {levels.map(level => <label key={level.id}>
       {radio(level.id, level.name)}
       <span className="respondent-mark">{level.score}</span>
       {level.description && <span className="respondent-definition">{level.description}</span>}
-    </label>;
-  }
-  return <div className="respondent-scale" data-axis={compact || undefined}>
-    {compact ? <ScaleTrack levels={levels} value={value} renderChoice={renderChoice} />
-      : <div className="respondent-levels">{levels.map(renderChoice)}</div>}
-    {labelled && !scale.inline && <div className="respondent-meaning" aria-hidden="true">{selected?.name}</div>}
-    {special && specialLabel && <div className="respondent-choices">
-      <label data-special>{radio(special.id, specialLabel)}<span>{specialLabel}</span></label>
-    </div>}
+    </label>)}
+    {extra && <label>
+      {radio(extra.id, extra.title)}
+      <span className="respondent-mark" aria-hidden="true">—</span>
+      <span className="respondent-definition">{extra.title}</span>
+    </label>}
   </div>;
 }
 
@@ -417,7 +411,9 @@ function AnswerField({ english, question, field, scale, number, rowNumber, contr
     <button type="button" className="respondent-clear" aria-label={english
       ? `Clear ${clear} for question ${question.label ?? number}${rowTitle ? `, ${rowTitle}` : ""}`
       : `清除${question.label ?? `第 ${number} 题`}${rowTitle ?? ""}${clear}`}
-      onClick={() => { onChange(""); document.getElementById(control)?.focus(); }}>{english ? `Clear ${clear}` : `清除${clear}`}</button>
+      onClick={() => { onChange(""); document.getElementById(control)?.focus(); }}>
+      {scale?.compact ? (english ? "Clear" : "清除") : (english ? `Clear ${clear}` : `清除${clear}`)}
+    </button>
   );
   const message = invalid && <p id={errorId} role="alert">{error}</p>;
 

@@ -6,11 +6,11 @@ import { button, consent, downloadText, unlock } from "./surveyFlow";
 async function marks(row: Locator) {
   return row.getByRole("radio").evaluateAll(radios => radios.map(input => {
     const { x, y, width, height } = input.closest("label")!.getBoundingClientRect();
-    return { center: Math.round(x + width / 2), y: Math.round(y), width, height };
+    return { x, y, width, height, center: x + width / 2 };
   }));
 }
 
-test("eight judgments retain scale positions, neutral choices, missing reasons and the responding client", async ({ page, browser }) => {
+test("eight judgments expose their own choices and retain missing reasons and the responding client", async ({ page, browser }) => {
   test.setTimeout(50_000);
   const source = await readFile("e2e/fixtures/night-trip.json", "utf8");
   await unlock(page);
@@ -39,29 +39,23 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
     const rows = reader.locator('[data-question="guide"] [data-row]');
     await expect(rows).toHaveCount(8);
     await expect(rows.getByRole("radio", { checked: true })).toHaveCount(0);
-    const special = await marks(rows.nth(2));
-    expect(special).toHaveLength(6);
-    expect(new Set(special.slice(0, 5).map(mark => mark.y)).size).toBe(1);
-    expect(special[5].y).toBeGreaterThan(special[0].y);
-    for (const mark of special) {
+    const select = (row: number, value: string) => rows.nth(row).locator(`input[value="${value}"]`).check();
+    const terms = ["完全不同意", "不太同意", "一般", "比较同意", "完全同意"];
+    await expect(rows.first().locator("label")).toHaveText(terms);
+    const third = rows.nth(2);
+    await expect(third.locator("label")).toHaveText([...terms, "没见过，无法判断"]);
+    const special = await marks(third);
+    for (const [i, mark] of special.entries()) {
       expect(mark.width).toBeGreaterThanOrEqual(44);
       expect(mark.height).toBeGreaterThanOrEqual(44);
+      for (const other of special.slice(i + 1)) {
+        expect(mark.x + mark.width <= other.x || other.x + other.width <= mark.x ||
+          mark.y + mark.height <= other.y || other.y + other.height <= mark.y).toBe(true);
+      }
     }
-    const select = (row: number, value: string) => rows.nth(row).locator(`input[value="${value}"]`).check();
-    const labels = reader.locator(".scale-columns span");
-    await expect(labels).toHaveText(["完全不同意", "不太同意", "一般", "比较同意", "完全同意"]);
-    const columns = await labels.evaluateAll(nodes => nodes.map(node => {
-      const { x, width } = node.getBoundingClientRect();
-      return Math.round(x + width / 2);
-    }));
-    expect(columns).toEqual(special.slice(0, 5).map(mark => mark.center));
-    const crowded = await labels.evaluateAll(nodes => nodes.filter(node => {
-      const words = document.createRange();
-      words.selectNodeContents(node);
-      const twoLines = parseFloat(getComputedStyle(node).lineHeight) * 2;
-      return node.scrollWidth > node.clientWidth || words.getBoundingClientRect().height > twoLines + 1;
-    }).map(node => node.textContent));
-    expect(crowded).toEqual([]);
+    await button(reader, "查看分值").click();
+    await expect(reader.getByRole("listitem")).toHaveText(terms.map((label, index) => `${index + 1} 分 ${label}`));
+    await button(reader, "收起分值").click();
     const completion = reader.getByRole("img", { name: /量表已答/ });
     await expect(completion).toHaveAccessibleName("量表已答 0 / 8 行");
     await select(0, "s1");
@@ -88,6 +82,12 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
     await expect(first.getByRole("radio", { name: "4 分 比较同意" })).toBeChecked();
     await expect(reader.getByRole("textbox")).toHaveCount(0);
     await select(1, "s1");
+    // A tap near the start of a longer answer must not select the neighbouring score.
+    const unknown = third.getByRole("radio", { name: "没见过，无法判断" });
+    await unknown.tap({ position: { x: 5, y: 18 } });
+    await expect(unknown).toBeChecked();
+    await unknown.press("ArrowLeft");
+    await expect(third.getByRole("radio", { name: "5 分 完全同意" })).toBeChecked();
     await select(2, "unknown");
     await select(1, "s3");
     await select(3, "s5");
@@ -108,8 +108,7 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
     await expect(rows.nth(5).getByRole("radio").first()).toBeFocused();
     await select(5, "s5");
     await expect(completion).toHaveAccessibleName("量表已答 8 / 8 行");
-    const last = await marks(rows.nth(7));
-    expect(last.map(m => m.center)).toEqual(special.slice(0, 5).map(m => m.center));
+    await expect(rows.last().locator("label")).toHaveText(terms);
     await button(reader, "下一页").click();
     await reader.getByRole("radio", { name: "白鹭岛" }).check();
     await button(reader, "提交问卷").click();

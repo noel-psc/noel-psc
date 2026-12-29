@@ -211,9 +211,9 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
     await radio(destination, "钟楼").check();
     await radio(clarity, "1 分 完全不同意").check();
     await radio(accuracy, "5 分 完全同意").check();
-    const levels = await accuracy.getByRole("radio").evaluateAll(inputs => inputs.map(input => input.getBoundingClientRect().top));
-    expect(new Set(levels.slice(0, 5)).size).toBe(1);
-    expect(levels[5]).toBeGreaterThan(levels[4]);
+    await expect(radio(accuracy, "5 分 完全同意")).toBeChecked();
+    await expect(radio(accuracy, "没去过，无法判断")).not.toBeChecked();
+    await expect(clarity.getByRole("radio", { name: "没去过，无法判断" })).toHaveCount(0);
     await button(phone, "提交问卷").click();
     await expect(phone.getByRole("heading", { name: "提交成功" })).toBeVisible();
     await button(page, "设计问卷").click();

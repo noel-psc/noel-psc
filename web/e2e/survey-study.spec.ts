@@ -106,6 +106,10 @@ async function researchPath(browser: Browser, link: string, lang: SurveyLanguage
     await radio(reader, en ? "It is free" : "免费").check();
     await radio(reader, yes ? (en ? "Inside the clock tower" : "钟楼里") : (en ? "Not sure" : "不确定")).last().check();
     if (en) {
+      const comparison = reader.getByRole("group", { name: "This matches the signs I have seen at ferry terminals", exact: true });
+      await expect(comparison.locator("label")).toHaveText([
+        "Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree", "I have not seen one and cannot judge",
+      ]);
       await action(reader, "Scale labels");
       await expect(reader.getByRole("listitem")).toHaveText([
         "1 point Strongly disagree", "2 points Disagree", "3 points Neutral", "4 points Agree", "5 points Strongly agree",
