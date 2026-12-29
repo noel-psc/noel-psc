@@ -415,7 +415,10 @@ test("single-choice follow-ups keep their option identity through editing, filli
   const rule = button(page, "第 2 题显示条件");
   await expect(rule).toContainText("到场");
   await page.setViewportSize({ width: 390, height: 844 });
+  // In one column the rule is beside the insertion point, not below the question.
+  await expect(page.locator(".sq-app")).toHaveAttribute("data-split", "false");
   await page.getByLabel("第 1 题选项 3", { exact: true }).focus();
+  await expect(rule).toBeVisible();
   const rulePosition = await rule.boundingBox();
   await rule.click();
   await expect(page.getByRole("dialog", { name: "第 2 题的显示条件" })).toBeVisible();
