@@ -104,12 +104,35 @@ it("upgrades for the first study setting even before any page break or second bo
   const grid = makeQuestion("scale");
   for (const q of [
     { ...choice, correct: "west" }, { ...plan, alternative: "" }, { ...text, quote: true as const },
+    { ...makeQuestion("rating"), reverse: true as const },
+    { ...grid, rows: [{ ...grid.rows![0], reverse: true as const }] },
     { ...choice, options: choice.options!.with(0, { ...choice.options![0], code: 96 }) },
     { ...grid, rows: [{ ...grid.rows![0], special: { id: "unknown", title: "无法判断", code: 97 as const } }] },
   ]) {
     const pages = [{ title: "入馆", questions: q.id === "route" ? [choice, q] : [q] }];
     expect(replaceEdition(v1, "zh", { title: v1.title, pages }).format).toBe("noel-survey/3");
   }
+});
+
+it("keeps references by field across splitting, reordering and undoing a change only in the translation", () => {
+  const first: SurveyQuestion = { id: "wait", type: "rating", required: false, title: "等候时间" };
+  const second = { ...first, id: "ease", title: "便利程度" };
+  const zh = replaceEdition(v1, "zh", { title: "出行", pages: [{ title: "到达", questions: [first, second] }],
+    dimensions: [{ id: "trip", title: "行程", method: "mean", items: [{ field: first.id }, { field: second.id }] }] });
+  expect(zh.format).toBe("noel-survey/3");
+  const pages = splitPage(zh.pages, 0, 1);
+  if (typeof pages === "string") throw new Error(pages);
+  const moved = replaceEdition(zh, "zh", { ...zh, pages: pages.toReversed() });
+  const both = replaceEdition(moved, "en", moved);
+  expect(both.english!.dimensions).toEqual(zh.dimensions);
+  expect(both.english!.pages[0].questions[0].id).toBe(second.id);
+  const en = replaceEdition(both, "en", { ...both.english!, title: "Travel", dimensions: undefined });
+  expect(en.english).not.toHaveProperty("dimensions");
+  expect(en.dimensions).toEqual(zh.dimensions);
+  const before = { definition: both, language: "en" as const, field: first.id };
+  const undo = restoreEdit({ past: [before], future: [] }, { ...before, definition: en }, false)!;
+  expect(undo.next.definition.english!.dimensions).toEqual(zh.dimensions);
+  expect(restoreEdit(undo.history, undo.next, true)!.next.definition).toEqual(en);
 });
 
 it("follows a newly placed item only when it is visible on the current focus page", () => {

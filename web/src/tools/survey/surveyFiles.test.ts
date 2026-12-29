@@ -733,6 +733,133 @@ const libraryStudy = [
   "### [short note] Any comments?", "> when prior <= 2", "> quote",
 ].join("\n");
 
+describe("version 3 research scoring documents", () => {
+  const mean = {
+    id: "constructor", title: "寻路体验", method: "mean", minimum: 2,
+    items: [{ field: "constructor", weight: 2 }, { field: "route.signs" }, { field: "route.turns" }],
+  };
+  const sum = { id: "signs", title: "路标指引", method: "sum", items: [{ field: "route.turns" }, { field: "route.signs", weight: 100 }] };
+  const english = { ...sum, title: "Signage", items: [{ field: "effort" }, { field: "distance" }] };
+  const directive = (d: unknown) => `> dimension ${JSON.stringify(d)}`;
+  const marks = '> marks [{"start":0,"end":1,"style":"bold"}]';
+  const text = [
+    "# 纸月岛寻路体验", "> survey:3", '> appearance {"font":"serif"}', directive(mean), directive(sum),
+    "## 上岛", "### [single trip] 去过灯塔吗？", "- yes: 去过", "- no: 没去过",
+    "### [rating constructor] 有多费力？", "> label Q2.", "> when trip = yes", "> reverse", "> shuffleGroup feedback", marks,
+    "### [short story] 沿途见闻", "> shuffleGroup feedback",
+    "## 路标", "### [scale route] 你有多同意？", "- a: 1", "- b: 2", "- c: 3", "- d: 4", "- e: 5",
+    "+ signs: 箭头清晰", "+ turns: 容易走错", "  > when constructor <= 2", "  > reverse", `  ${marks}`, "  - na: 没经过",
+    "> english", "# Paper Moon", directive(english), "## Lighthouse", "### [rating effort] Effort", "### [rating distance] Distance", "> reverse",
+  ].join("\n");
+
+  it("preserves declaration order, references and both reverse positions across languages and formats", () => {
+    const draft = parseSurveyFile(text.replaceAll("\n", "\r\n"));
+    expect(draft.dimensions).toStrictEqual([mean, sum]);
+    expect(draft.english!.dimensions).toStrictEqual([english]);
+    expect(draft.pages[0].questions[1].reverse).toBe(true);
+    expect(draft.pages[1].questions[0].rows![1]).toMatchObject({
+      reverse: true, when: { question: "constructor", op: "lte", value: 2 }, special: { id: "na" },
+    });
+    expect(draft.english!.pages[0].questions[1].reverse).toBe(true);
+    expect(publishIssue(draft)).toBeUndefined();
+    const json = parseSurveyFile(serializeSurvey(draft, "json"));
+    expect(json).toStrictEqual(draft);
+    const markdown = serializeSurvey(json, "md");
+    expect(markdown.replaceAll("\n\n", "\n").trimEnd()).toBe(text);
+    expect(parseSurveyFile(markdown)).toStrictEqual(draft);
+  });
+
+  it("allows standalone reversal but refuses it on earlier versions, other question types or invalid JSON values", () => {
+    const rating = "# 灯塔\n> survey:3\n## 寻路\n### [rating effort] 费力吗？\n> reverse";
+    const scale = "# 灯塔\n> survey:3\n## 寻路\n### [scale route] 路标\n- a: 1\n- b: 2\n+ turns: 容易走错\n  > reverse";
+    for (const [source, path, line] of [[rating, "pages[0].questions[0].reverse", 5], [scale, "pages[0].questions[0].rows[0].reverse", 8]] as const) {
+      const draft = parseSurveyFile(source);
+      expect(draft.dimensions).toBeUndefined();
+      expect(serializeSurvey(draft, "md").replaceAll("\n\n", "\n").trimEnd()).toBe(source);
+      for (const bad of [null, false, 1, "true", {}, []]) {
+        expect(issue(JSON.stringify(draft).replace('"reverse":true', `\n"reverse":${JSON.stringify(bad)}`))).toMatchObject({ line: 2, path });
+      }
+      expect(issue(source.replace("survey:3", "survey:2"))).toMatchObject({ line, message: expect.stringContaining("第 3 版") });
+      expect(issue(source.replace("rating", "long").replace("scale", "matrix")).line).toBe(line);
+    }
+    expect(issue(rating.replace("survey:3", "survey:1")).line).toBe(5);
+    expect(issue(scale.replace("路标\n", "路标\n> reverse\n")).line).toBe(5);
+    expect(issue(scale.replace("- a: 1", "- a: 1\n  > reverse")).line).toBe(6);
+    for (const version of [1, 2] as const) {
+      const source = `# 灯塔\n> survey:${version}\n${directive(english)}\n## 体验\n### [rating effort] 难度\n### [rating distance] 距离`;
+      expect(issue(source)).toMatchObject({ line: 3, message: expect.stringContaining("第 3 版") });
+      const draft = parseSurveyFile(source.replace(`survey:${version}`, "survey:3"));
+      draft.format = `noel-survey/${version}`;
+      expect(issue(JSON.stringify(draft)).path).toBe("dimensions");
+      expect(() => serializeSurvey(draft, "md")).toThrow(/第 3 版/);
+    }
+  });
+
+  it("rejects malformed metadata, repeated keys and misplaced directives on their physical lines", () => {
+    for (const bad of ["", "null", "[]", "{\n}", '{"items":[],}', '{/*comment*/}', '{} {}',
+      '{"id":"a","\\u0069d":"b"}', JSON.stringify(mean).replace('"weight":2', '"weight":2,"weight":3')]) {
+      expect(issue(text.replace(directive(mean), `> dimension ${bad}`)).line, bad).toBe(4);
+    }
+    for (const [before, extra, line] of [
+      ["> survey:3", `  ${directive(sum)}`, 3], [directive(sum), '> appearance {"font":"serif"}', 6],
+      ["## 上岛", directive(sum), 7], ["## Lighthouse", directive(english), 35],
+      ["> reverse", "> reverse", 14], ["> shuffleGroup feedback", "> reverse", 15], [marks, "> reverse", 16],
+      ["  > reverse", "  > reverse", 29], ["  - na: 没经过", "  > reverse", 31],
+    ] as const) expect(issue(text.replace(before, `${before}\n${extra}`)).line, extra).toBe(line);
+    expect(issue(text.replace("> reverse", "  > reverse")).line).toBe(13);
+    expect(issue(text.replace("  > reverse", "> reverse")).line).toBe(28);
+    expect(issue(text.replace("> reverse", "> reverse true")).line).toBe(13);
+    expect(issue(text.replace("  > reverse\n", "").replace("  - na", "  > reverse\n  - na")).line).toBe(29);
+  });
+
+  it("points to the invalid member in the correct language, including in the second declaration", () => {
+    const draft = parseSurveyFile(text);
+    draft.english!.dimensions![0].items[1].field = "route.turns";
+    const json = JSON.stringify(draft, null, 2);
+    const line = json.slice(0, json.lastIndexOf('"route.turns"')).split("\n").length;
+    const error = issue(json);
+    expect(error).toMatchObject({ line, path: "english.dimensions[0].items[1].field", message: expect.stringContaining("英文版") });
+    expect(issue(text.replace('"field":"distance"', '"field":"route.turns"'))).toMatchObject({ line: 33, message: error.message });
+    expect(publishIssue(draft)).toBe(error.message);
+    for (const format of ["md", "json"] as const) expect(() => serializeSurvey(draft, format)).toThrow(error.message);
+    for (const invalid of [{ ...sum, id: mean.id }, { ...sum, title: mean.title }, { ...sum, minimum: 2 }]) {
+      expect(issue(text.replace(directive(sum), directive(invalid))).line).toBe(5);
+    }
+    expect(issue(text.replace("- e: 5\n", "")).line).toBe(4);
+  });
+
+  it("validates closed dimension and item objects before semantic checks", () => {
+    const draft = parseSurveyFile(text);
+    const badPath = (dimensions: unknown) => issue(JSON.stringify({ ...draft, dimensions })).path;
+    for (const value of [null, false, {}, [], Array(33).fill(mean)]) expect(badPath(value)).toBe("dimensions");
+    expect(badPath([null])).toBe("dimensions[0]");
+    expect(badPath([{ ...mean, items: [null, {}] }])).toBe("dimensions[0].items[0]");
+    for (const [key, values] of [
+      ["id", [undefined, null, "Bad", "x".repeat(65)]], ["title", [null, [], "", " 空白", "换\n行", "𠮷".repeat(81)]],
+      ["method", [undefined, null, "average"]], ["minimum", [null, "1", 0, 1.5, 4]],
+      ["items", [null, {}, [], [mean.items[0]]]], ["other", [null]],
+    ] as const) {
+      for (const value of values) {
+        const dimension = { ...mean, [key]: value };
+        expect(badPath([dimension])).toBe(`dimensions[0].${key}`);
+        expect(issue(text.replace(directive(mean), directive(dimension))).line).toBe(4);
+      }
+    }
+    for (const [key, values] of [
+      ["field", [undefined, null, "route.", "route.signs.extra", "trip", "story", "route", "route.turns", "unknown", "distance"]],
+      ["weight", [null, "2", 0, 1.5, 101]], ["reverse", [true]],
+    ] as const) {
+      for (const value of values) {
+        const dimension = { ...mean, items: [{ ...mean.items[0], [key]: value }, mean.items[2]] };
+        const index = value === "route.turns" ? 1 : 0;
+        expect(badPath([dimension])).toBe(`dimensions[0].items[${index}].${key}`);
+      }
+    }
+    const title = "𠮷".repeat(80);
+    expect(parseSurveyFile(text.replace(directive(mean), directive({ ...mean, title }))).dimensions![0].title).toBe(title);
+  });
+});
+
 describe("version 3 survey appearance", () => {
   const cover = { id: "abcdefghijkmnpqrstuvwxyz", alt: "图书馆的拱门", caption: "东门" };
   const englishCover = { id: "234567892345678923456789", alt: "West gate" };

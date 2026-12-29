@@ -1,8 +1,9 @@
-import type { SurveyDefinition, SurveyRow } from "./api";
+import type { SurveyDefinition, SurveyEdition, SurveyRow } from "./api";
 import { coverConflict } from "./appearance";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError } from "./fileSource";
 import { typeNames } from "./questionLabels";
+import { maxDimensions, maxDimensionTitle, scoringIssue } from "./scoring";
 import { shuffleIssue } from "./shuffle";
 import { isGridType, isMultipleType } from "./core/fields";
 import {
@@ -229,6 +230,12 @@ function checkCondition(value: unknown, path: string, label: string, ctx: Contex
   throw new SurveyFileError(`${label}的显示条件与来源题不符。${rule}`, `${path}.op`);
 }
 
+function checkReverse(value: unknown, path: string, label: string, eligible: boolean, version: Version) {
+  if (value !== undefined && (version !== 3 || !eligible || value !== true)) {
+    throw new SurveyFileError(`${label}的反向设置无效。仅第 3 版评分题和量表行可写 reverse，填 true 或省略。`, `${path}.reverse`);
+  }
+}
+
 function checkRows(value: unknown, path: string, label: string, type: string, options: Choices, ctx: Context): asserts value is SurveyRow[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > maxRows) {
     throw new SurveyFileError(`${label}需要 1 至 ${maxRows} 行。`, path);
@@ -238,7 +245,8 @@ function checkRows(value: unknown, path: string, label: string, type: string, op
   for (const [i, raw] of value.entries()) {
     const at = `${path}[${i}]`;
     const name = `${label}第 ${i + 1} 行`;
-    const row = fields(raw, at, ["id", "title", "required", "when", "special", "marks", "image"]);
+    const row = fields(raw, at, ["id", "title", "required", "when", "reverse", "special", "marks", "image"]);
+    checkReverse(row.reverse, at, name, type === "scale", ctx.version);
     checkId(row.id, `${at}.id`, name);
     if (ids.has(row.id)) throw new SurveyFileError(`${name}的标识重复，请为每行使用不同标识。`, `${at}.id`);
     ids.add(row.id);
@@ -266,7 +274,7 @@ function checkRows(value: unknown, path: string, label: string, type: string, op
 function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Context) {
   const q = fields(raw, path, [
     "id", "type", "title", "label", "required", "options", "when", "rows", "body", "maxSelections", "alternative", "correct", "quote",
-    "shuffleGroup", "shuffleOptions", "marks", "image", "bodyMarks", "alternativeMarks", "alternativeImage",
+    "reverse", "shuffleGroup", "shuffleOptions", "marks", "image", "bodyMarks", "alternativeMarks", "alternativeImage",
   ]);
   const type = q.type;
   let label = type === "material" ? `材料 ${++ctx.materials}` : `第 ${ctx.ids.size + 1 - ctx.materials} 题`;
@@ -290,6 +298,7 @@ function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Conte
   checkContent(q, path, label, ctx);
   if (typeof q.required !== "boolean") throw new SurveyFileError(`${label}的 required 请填写 true 或 false。`, `${path}.required`);
   if (q.when !== undefined) checkCondition(q.when, `${path}.when`, label, ctx);
+  checkReverse(q.reverse, path, label, type === "rating", ctx.version);
   if (!grid && q.rows !== undefined) throw new SurveyFileError(`${label}不支持行，请改用矩阵或量表。`, `${path}.rows`);
   if (type !== "material" && q.body !== undefined) throw new SurveyFileError(`${label}不支持正文，只有阅读材料可用 body。`, `${path}.body`);
   const choice = grid || type === "single" || type === "multiple";
@@ -355,6 +364,39 @@ function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Conte
   }
 }
 
+function checkDimensions(value: unknown, path: string, version: Version) {
+  if (version !== 3) throw new SurveyFileError("研究维度需要第 3 版问卷。", path);
+  if (!Array.isArray(value) || !value.length || value.length > maxDimensions) {
+    throw new SurveyFileError(`每个语言版本可设 1 至 ${maxDimensions} 个维度，不设时请省略 dimensions。`, path);
+  }
+  for (const [i, raw] of value.entries()) {
+    const at = `${path}[${i}]`;
+    const name = `第 ${i + 1} 个维度`;
+    const { id, title, method, minimum, items } = fields(raw, at, ["id", "title", "method", "minimum", "items"]);
+    checkId(id, `${at}.id`, name);
+    checkText(title, `${at}.title`, `${name}的名称`, maxDimensionTitle, true);
+    if (method !== "mean" && method !== "sum") {
+      throw new SurveyFileError(`${name}的算法请填 mean（均分）或 sum（总分）。`, `${at}.method`);
+    }
+    if (minimum !== undefined && typeof minimum !== "number") {
+      throw new SurveyFileError(`${name}的最低有效项数请填整数或省略。`, `${at}.minimum`);
+    }
+    if (!Array.isArray(items) || items.length < 2 || items.length > maxFields) {
+      throw new SurveyFileError(`${name}需要 2 至 ${maxFields} 个计分项。`, `${at}.items`);
+    }
+    for (const [j, item] of items.entries()) {
+      const member = `${at}.items[${j}]`;
+      const { field, weight } = fields(item, member, ["field", "weight"]);
+      if (typeof field !== "string" || !/^[a-z][a-z0-9_]{0,63}(\.[a-z][a-z0-9_]{0,63})?$/.test(field)) {
+        throw new SurveyFileError(`${name}第 ${j + 1} 项请写评分题标识或「量表标识.行标识」。`, `${member}.field`);
+      }
+      if (weight !== undefined && typeof weight !== "number") {
+        throw new SurveyFileError(`${name}第 ${j + 1} 项的权重请填整数或省略。`, `${member}.weight`);
+      }
+    }
+  }
+}
+
 function checkEdition(edition: Record<string, unknown>, prefix: string, version: Version, file: boolean) {
   checkText(edition.title, `${prefix}title`, "问卷标题", 100, file);
   const { pages } = edition;
@@ -382,6 +424,11 @@ function checkEdition(edition: Record<string, unknown>, prefix: string, version:
   if (!ctx.previous.size) throw new SurveyFileError("问卷只有阅读材料，请至少添加一道可作答的题目。", `${prefix}pages[0].questions`);
   const issue = shuffleIssue(pages);
   if (issue) throw new SurveyFileError(issue.message, prefix + issue.path);
+  if (edition.dimensions !== undefined) {
+    checkDimensions(edition.dimensions, `${prefix}dimensions`, version);
+    const scoring = scoringIssue(edition as SurveyEdition);
+    if (scoring) throw new SurveyFileError(scoring.message, prefix + scoring.path);
+  }
 }
 
 // File exchange and publication require a complete definition. Interactive editing
@@ -390,14 +437,14 @@ export function validateDefinition(value: unknown, usage: "file" | "publish"): a
   if (value && typeof value === "object" && "format" in value && value.format === "noel-survey-analysis/1") {
     throw new SurveyFileError("这是答卷分析包，不能直接导入。请在问卷编辑器中导出 Markdown 或 JSON 文稿。", "format");
   }
-  const root = fields(value, "", ["format", "title", "pages", "english", "appearance"]);
+  const root = fields(value, "", ["format", "title", "pages", "english", "appearance", "dimensions"]);
   const version = root.format === "noel-survey/3" ? 3 : root.format === "noel-survey/2" ? 2 : root.format === "noel-survey/1" ? 1 : 0;
   if (!version) throw new SurveyFileError("问卷版本请填写 noel-survey/1、noel-survey/2 或 noel-survey/3。", "format");
   if (root.english !== undefined && version !== 3) throw new SurveyFileError("英文版需要第 3 版问卷。", "english");
   if (root.appearance !== undefined) checkAppearance(root.appearance, version);
   try {
     checkEdition(root, "", version, usage === "file");
-    if (root.english !== undefined) checkEdition(fields(root.english, "english", ["title", "pages"]), "english.", version, usage === "file");
+    if (root.english !== undefined) checkEdition(fields(root.english, "english", ["title", "pages", "dimensions"]), "english.", version, usage === "file");
   } catch (error) {
     if (version !== 3 || !(error instanceof SurveyFileError)) throw error;
     const language = error.path.startsWith("english") ? "英文版" : "中文版";

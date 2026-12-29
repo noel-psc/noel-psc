@@ -66,6 +66,33 @@ function Feedback({ question, label, onClose, ...batch }: BatchProps & {
   </Modal>;
 }
 
+function DimensionSummary({ dimensions }: { dimensions: EditionSummary["dimensions"] }) {
+  return <section className="survey-result survey-dimensions" aria-labelledby="survey-dimension-heading">
+    <h3 id="survey-dimension-heading">维度汇总</h3>
+    <ol>{dimensions.map(({ id, title, method, minimum, members, stats }) => <li key={id}>
+      <div className="survey-batch-row">
+        <h4><bdi>{title}</bdi></h4>
+        <p className="survey-answer-counts">
+          <span>已出分 {stats?.scored ?? "—"} 份</span><span>未出分 {stats?.missing ?? "—"} 份</span>
+        </p>
+      </div>
+      <div className="survey-score-stats">
+        <span>均分 <strong>{stats?.mean?.toFixed(2) ?? "—"}</strong></span>
+        <span>中位数 <strong>{stats?.median?.toFixed(2) ?? "—"}</strong></span>
+        <span>样本标准差 <strong>{stats?.deviation?.toFixed(2) ?? "—"}</strong></span>
+      </div>
+      <details className="survey-breakdown">
+        <summary>{method}，{minimum === members.length ? `${minimum} 项须全部有效` : `${members.length} 项中至少 ${minimum} 项有效`}</summary>
+        <ul className="survey-dimension-members">{members.map(member => <li key={member.field}>
+          <span><bdi>{member.label}</bdi>　<bdi>{member.title}</bdi></span>
+          <span className="survey-batch-note">{member.direction}，权重 {member.weight}</span>
+        </li>)}</ul>
+      </details>
+    </li>)}</ol>
+    <p className="survey-batch-note">按已出分的答卷统计。少于 2 份时不计算样本标准差。</p>
+  </section>;
+}
+
 function Counts({ item }: { item: FieldSummary }) {
   const { eligible, answered, blank, skipped, stats, base, special } = item;
   return <>
@@ -77,10 +104,11 @@ function Counts({ item }: { item: FieldSummary }) {
       </p>
     </div>
     {stats && <div className="survey-score-stats">
-      <span>均分 <strong>{stats.mean?.toFixed(2) ?? "—"}</strong></span>
-      <span>中位数 <strong>{stats.median?.toFixed(2) ?? "—"}</strong></span>
-      <span>样本标准差 <strong>{stats.deviation?.toFixed(2) ?? "—"}</strong></span>
+      <span>{stats.direction ? "原分均值" : "均分"} <strong>{stats.mean?.toFixed(2) ?? "—"}</strong></span>
+      <span>{stats.direction && "原分"}中位数 <strong>{stats.median?.toFixed(2) ?? "—"}</strong></span>
+      <span>{stats.direction && "原分"}样本标准差 <strong>{stats.deviation?.toFixed(2) ?? "—"}</strong></span>
       <span>有效评分 {base} 份</span>
+      {stats.direction && <span className="survey-item-score">{stats.direction}计分，题项分均值 <strong>{stats.itemMean?.toFixed(2) ?? "—"}</strong></span>}
     </div>}
     {special && <p><bdi>{special.title}</bdi> {special.count} 份{stats && "（不计分）"}</p>}
   </>;
@@ -92,7 +120,7 @@ function Distribution({ question, item }: { question: SurveyQuestion; item: Fiel
   const scale = question.type === "scale";
   return <figure>
     <figcaption className="survey-batch-note mb-2">
-      {rating ? "评分分布"
+      {rating ? (item.stats?.direction ? "原分分布" : "评分分布")
         : !base ? (scale ? "暂无有效评分" : "暂无有效选择")
         : special ? `选择人数 / 有效${scale ? "评分" : "选择"}人数（不含「${special.title}」）` : "选择人数 / 作答人数"}
       {base > 0 && isMultipleType(question.type) && "，多选比例之和可能超过 100%。"}
@@ -128,7 +156,7 @@ function GridRowResult({ question, index, item, questions }: {
     </div>
     <Counts item={item}/>
     <details className="survey-breakdown">
-      <summary>选项分布</summary>
+      <summary>{item.stats?.direction ? "原分分布" : "选项分布"}</summary>
       <Distribution question={question} item={item}/>
     </details>
   </section>;
@@ -147,7 +175,7 @@ function SummaryDownload({ batch, summary, close }: {
     <div className="space-y-3">
       <p><strong><bdi>{summary.title}</bdi></strong><br/>{language}入口 · 批次 {suffix} · 已回收 {summary.total} 份</p>
       <p className="survey-batch-note">统计于 {time.format(new Date(summary.asOf))}。如需纳入新答卷，请先刷新结果。</p>
-      <p>按题和矩阵行列出作答人数与选项分布，不含逐份答卷、开放题原话或正确答案。</p>
+      <p>按题和矩阵行列出作答人数与选项分布{summary.hasScoring && "、原分和题项分均值"}{summary.dimensions.length > 0 && "，另附维度规则和汇总"}。不含逐份答卷、开放题原话或正确答案。</p>
       <p className="survey-batch-note">文件含题文和选项，下载后无法撤回。分享前请检查小样本是否可能暴露个人信息。</p>
       <div className="flex flex-wrap justify-end gap-3">
         <button type="button" className="site-btn-secondary" onClick={close}>取消</button>
@@ -195,9 +223,10 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
       </div>
     </div>
     {exporting && !concealed && !sessionError && <SummaryDownload batch={batch} summary={summary} close={() => setExporting(false)}/>}
-    {value.study && <StudyResults {...props} definition={value.definition} stats={value.study} total={value.total}
+    {value.study && <StudyResults {...props} language={language} definition={value.definition} stats={value.study} total={value.total}
       askQuote={questions.some(q => q.quote)}/>}
     {!value.total && <p className="survey-batch-note">{batch.englishId ? "这个入口" : "这批问卷"}还没有收到答卷。</p>}
+    {summary.dimensions.length > 0 && <DimensionSummary dimensions={summary.dimensions}/>}
     <ol>
       {summary.groups.map(({ question, label, fields }) => {
         const { when, type, rows } = question;

@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Modal } from "../../components/Modal";
+import { scoringConflict } from "./scoring";
 import type { SurveyDefinition, SurveyDraft, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
 import { ReuseQuestions } from "./ReuseQuestions";
 import { ShuffleSettings } from "./ShuffleSettings";
@@ -125,7 +127,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
   function split(index: number, page: number) {
     const next = splitPage(pages, page, index - starts[page]);
     if (typeof next === "string") return report(next);
-    edit.changeEdition({ title: edition.title, pages: next }, { target: { field: "", page: page + 1 } });
+    edit.changeEdition({ pages: next }, { target: { field: "", page: page + 1 } });
     close();
   }
   function update(i: number, patch: Partial<SurveyQuestion>) {
@@ -163,6 +165,11 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
       }}>
       第二份正文将从本版草稿中删除。再次发放时，所有填写者都会看到第一份正文。
     </ConfirmDialog>;
+    const conflict = !option ? scoringConflict(edition, q.id, row ?? "remove") :
+      !row && q.type === "scale" && scoringConflict(edition, q.id, "resize");
+    if (conflict) return <Modal title="请先调整研究计分" onClose={() => setRemove(undefined)}>
+      <p className="wrap-anywhere">{conflict}</p>
+    </Modal>;
     const next = removeQuestion(questions, index, option?.id, row?.id);
     const losesKey = q.correct && (!option || q.correct === option.id);
     const subject = row ? `${block}第 ${q.rows!.indexOf(row) + 1} 行` : block;
@@ -317,6 +324,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
             hint={material ? "材料标题" : "在这里写题目"} report={report} change={(text, caret) =>
               edit.changeQuestions(questions.with(i, retitle(question, text, caret)), { typing: question.id })}/>
           <div className="sq-tools">
+            {question.reverse && <small className="sq-reverse" title="在问卷操作的研究计分中调整">反向</small>}
             {!material && <button className="sq-required" aria-label={`${title}必答`} aria-pressed={question.required}
               disabled={!!question.correct} title={question.correct ? "计分题必须为必答" : undefined}
               onClick={() => update(i, { required: !question.required })}>

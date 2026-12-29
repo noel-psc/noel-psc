@@ -115,6 +115,7 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string, order
 				if rule, ok := row.When.onPage(local, answers); ok {
 					row.When = rule
 					row.Special.value.Code = optional[int]{}
+					row.Reverse = optional[bool]{}
 					kept = append(kept, row)
 				}
 			}
@@ -162,6 +163,7 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string, order
 		item.ShuffleOptions = optional[[]string]{}
 		item.Quote = optional[bool]{}
 		item.Correct = optional[string]{}
+		item.Reverse = optional[bool]{}
 		step.Page.Questions = append(step.Page.Questions, item)
 	}
 	return step

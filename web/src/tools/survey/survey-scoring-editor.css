@@ -1,0 +1,90 @@
+.site-modal[open]:has(> .sq-scoring) {
+  display: flex;
+  flex-direction: column;
+  width: min(50rem, 100vw - 24px);
+  max-height: min(46rem, 100dvh - 32px);
+}
+.site-modal:has(> .sq-scoring) > header { flex: none; margin-bottom: .5rem; }
+.sq-scoring { display: flex; flex-direction: column; min-height: 0; gap: .625rem; }
+.sq-score-tools, .sq-scoring footer, .sq-score-method, .sq-score-method > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+}
+.sq-score-tools, .sq-scoring footer, .sq-scoring > [role=alert] { flex: none; }
+.sq-scoring .site-input { padding: .375rem .625rem; line-height: 1.5; }
+.sq-scoring .site-input[aria-invalid=true] { border-color: var(--danger); }
+.sq-score-tools select { flex: 1 1 7rem; }
+.sq-score-tools .sq-action { margin-inline-start: auto; }
+.sq-score-tools .sq-action:enabled { color: var(--primary); }
+.sq-scoring .sq-action:disabled { opacity: .65; }
+.sq-score-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: .75rem;
+  scrollbar-width: thin;
+  border-block: 1px solid var(--border-subtle);
+  padding: .75rem .25rem;
+}
+.sq-score-scroll > p:not(.workspace-error), .sq-score-settings p, .sq-score-range, .sq-scoring footer span {
+  font-size: .875rem;
+  color: var(--ink-muted);
+}
+.sq-score-scroll > * + p, .sq-score-scroll > p + .sq-score-settings { margin-top: .5rem; }
+.sq-score-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1rem; }
+.sq-score-names label { font-size: .875rem; font-weight: 600; min-width: 0; }
+.sq-score-names .site-input { font-weight: 400; margin-top: .25rem; }
+.sq-score-names textarea { field-sizing: content; max-height: 9rem; resize: vertical; }
+.sq-score-method { margin-block: .5rem; }
+.sq-score-method button { margin-inline-start: auto; }
+.sq-score-actions label, .sq-score-method label {
+  display: flex;
+  gap: .375rem;
+  align-items: center;
+  min-height: 44px;
+  font-size: .875rem;
+  white-space: nowrap;
+}
+.sq-scoring label:has(:is([type=radio], [type=checkbox])) { cursor: pointer; }
+.sq-scoring :is([type=radio], [type=checkbox]) { width: 1.125rem; height: 1.125rem; cursor: inherit; }
+.sq-scoring :is(.sq-score-actions, .sq-score-method) .site-input { width: 4rem; text-align: center; padding-inline: .375rem; }
+.sq-score-note { padding-bottom: .625rem; }
+.sq-scoring ol { list-style: none; padding: 0; }
+.sq-scoring li { border-top: 1px solid var(--border-subtle); }
+.sq-scoring h3, .sq-score-stem { padding-top: .75rem; font-weight: 600; }
+.sq-scoring h3 { font-size: .875rem; color: var(--ink-muted); }
+.sq-scoring bdi { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sq-score-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding-block: .625rem; }
+.sq-score-item p:first-child bdi:first-child { color: var(--ink-muted); margin-inline-end: .375rem; font-size: .875rem; }
+.sq-score-range { margin-top: .125rem; }
+.sq-score-actions { display: grid; align-items: start; gap: 0 1rem; }
+.sq-score-actions:has(label:nth-child(2)) { grid-template-columns: max-content max-content 6.125rem; }
+.sq-score-actions label:has(:checked) { color: var(--primary); font-weight: 600; }
+.sq-score-actions label:has(:disabled) { cursor: not-allowed; color: var(--ink-muted); }
+.sq-scoring li .workspace-error { margin-bottom: .75rem; }
+.sq-scoring footer { gap: 0 .75rem; }
+.sq-scoring footer span { margin-inline-end: auto; }
+
+@media (max-width: 639px) {
+  .sq-score-names, .sq-score-item { grid-template-columns: minmax(0, 1fr); }
+  .sq-score-item { padding-bottom: .25rem; }
+  .sq-score-actions { display: flex; flex-wrap: wrap; margin-top: .25rem; }
+  .sq-score-method > div { flex: 1; }
+  .sq-score-method > label { order: 1; flex-basis: 100%; }
+  .sq-score-tools { gap: .25rem .5rem; }
+  .sq-score-tools .sq-action, .sq-score-method .sq-action { padding-inline: .25rem; }
+}
+@media (max-width: 400px) {
+  .sq-score-tools .sq-action svg { display: none; }
+  .sq-score-tools select { padding-inline: .25rem; }
+  .sq-scoring footer { gap: .25rem; }
+  .sq-scoring footer .sq-action { padding-inline: .25rem; }
+  .sq-scoring footer .workspace-primary { padding-inline: .875rem; }
+  .sq-score-actions { column-gap: .5rem; }
+}
+@media (max-height: 440px) {
+  .sq-scoring { flex: none; }
+  .sq-score-scroll { max-height: 65dvh; }
+}

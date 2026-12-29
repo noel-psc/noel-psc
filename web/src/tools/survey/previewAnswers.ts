@@ -2,6 +2,7 @@ import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyRecord } fr
 import { submittedAnswers, type AnswerPath } from "./core/answers";
 import { answerKey, fieldOptions } from "./core/fields";
 import { hasShuffle } from "./shuffle";
+import { scoreTrial } from "./scoring";
 import { editionFor } from "./surveyModel";
 
 // The workspace owns both passages. Use the chosen one for the page and its
@@ -16,10 +17,10 @@ export function previewEdition(definition: SurveyDefinition, language: SurveyLan
   pages[index] = { ...page, questions: page.questions.map(q => q.alternative === undefined ? q : {
     ...q, body: q.alternative, bodyMarks: q.alternativeMarks, image: q.alternativeImage,
   }) };
-  return { title: edition.title, pages };
+  return { ...edition, pages };
 }
 
-export type TrialRecord = Pick<SurveyRecord, "language" | "variant" | "quote" | "fields" | "scores" | "score" | "order">;
+export type TrialRecord = Pick<SurveyRecord, "language" | "variant" | "quote" | "fields" | "scores" | "score" | "order" | "dimensions">;
 
 // The source edition supplies page boundaries and frozen choice order. The final
 // path is in display order after removing any branches invalidated by edits.
@@ -72,5 +73,7 @@ export function previewRecord(edition: SurveyEdition, path: AnswerPath, language
       }
     }
   }
+  const dimensions = scoreTrial(edition, fields);
+  if (dimensions) record.dimensions = dimensions;
   return record;
 }

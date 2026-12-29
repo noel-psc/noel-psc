@@ -1,6 +1,7 @@
-import type { SurveyCondition, SurveyDefinition, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
+import type { SurveyCondition, SurveyDefinition, SurveyEdition, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError, type FileSource } from "./fileSource";
+import { maxDimensions } from "./scoring";
 import { readSurveyMetadata } from "./surveyJson";
 import { materialLimit, maxPages, maxRows, maxScale } from "./surveyModel";
 
@@ -46,6 +47,8 @@ function unexpected(text: string, line: number): never {
   let hint = "无法识别这一行，请按模板核对标记和缩进，或删除多余段落。";
   if (text.startsWith("##")) hint = "请用「## 页名」分页，用「### [题型 标识] 题干」开始一道题。";
   else if (text.startsWith("> lock")) hint = "锁答标记只写一行 > lock，紧跟在非末页页名的下一行。";
+  else if (text.trimStart().startsWith("> dimension")) hint = "每个维度顶格写一行「> dimension 单行 JSON」，放在版本和外观或英文卷名之后、本版首个页名之前。";
+  else if (text.trimStart().startsWith("> reverse")) hint = "反向计分只写一行 > reverse，放在条件后、随机设置、图文和特殊选项前。评分题顶格，量表行缩进两个空格。";
   else if (text.startsWith("> english") || text.startsWith("#")) hint = "英文版只能写一次，用 > english 开始，下一行紧接 # 英文卷名。";
   else if (text.startsWith("> correct") || text.startsWith("> quote")) hint = "计分或摘引设置只能写一次，请在题干和条件后、选项前写 > correct 选项标识 或 > quote。";
   else if (text.trimStart().startsWith("> shuffle")) hint = "随机设置请顶格写在题号、条件、限选、计分或摘引之后，图文设置、选项和正文之前。可写「> shuffleGroup sights」和「> shuffleOptions east,west」，各限一行。";
@@ -150,6 +153,10 @@ export function readSurveyMarkdown(text: string): FileSource {
       lines.set(`${path}.quote`, row);
       q.quote = true;
       line = nextLine();
+    } else if (line === "> reverse") {
+      lines.set(`${path}.reverse`, row);
+      q.reverse = true;
+      line = nextLine();
     }
     while (line?.startsWith("> shuffle")) {
       const setting = /^> (shuffleGroup|shuffleOptions) (\S+)$/.exec(line);
@@ -201,6 +208,11 @@ export function readSurveyMarkdown(text: string): FileSource {
           entry.when = readCondition(line.slice(2), `${at}.when`, row);
           line = nextLine();
         }
+        if (line === "  > reverse") {
+          lines.set(`${at}.reverse`, row);
+          entry.reverse = true;
+          line = nextLine();
+        }
         readContent(entry, at, "  ");
         if (line?.startsWith("  -")) {
           lines.set(`${at}.special`, row);
@@ -223,7 +235,22 @@ export function readSurveyMarkdown(text: string): FileSource {
     return q;
   }
 
-  function readPages(prefix: string) {
+  function readEdition(edition: Record<string, unknown>, prefix: string) {
+    const marker = "> dimension ";
+    if (line?.startsWith(marker)) {
+      const path = `${prefix}dimensions`;
+      lines.set(path, row);
+      const dimensions: unknown[] = [];
+      while (line?.startsWith(marker)) {
+        const at = `${path}[${dimensions.length}]`;
+        if (dimensions.length >= maxDimensions) throw new SurveyFileError(`每个语言版本最多 ${maxDimensions} 个维度。`, at, row);
+        lines.set(at, row);
+        dimensions.push(readSurveyMetadata(line.slice(marker.length), at, row));
+        line = nextLine();
+      }
+      edition.dimensions = dimensions;
+    }
+    if (line?.trimStart().startsWith("> dimension") || line?.trimStart().startsWith("> reverse")) unexpected(line, row);
     const pages: MarkdownPage[] = [];
     let blocks = 0;
     lines.set(`${prefix}pages`, row);
@@ -247,10 +274,10 @@ export function readSurveyMarkdown(text: string): FileSource {
       }
     }
     if (line?.trimStart().startsWith("> appearance")) {
-      throw new SurveyFileError("填写外观只能写一次。请在 > survey:3 后、首个页名前顶格写「> appearance 单行 JSON」。", "appearance", row);
+      throw new SurveyFileError("填写外观只能写一次。请在 > survey:3 后、维度和首个页名前顶格写「> appearance 单行 JSON」。", "appearance", row);
     }
     if (!pages.length) throw new SurveyFileError("请在卷名和版本后用「## 页名」开始第一页。", `${prefix}pages`, row);
-    return pages;
+    edition.pages = pages;
   }
 
   const format = `noel-survey/${version.at(-1)}`;
@@ -261,7 +288,7 @@ export function readSurveyMarkdown(text: string): FileSource {
     value.appearance = readSurveyMetadata(line.slice(marker.length), "appearance", row);
     line = nextLine();
   }
-  value.pages = readPages("");
+  readEdition(value, "");
   if (line !== "> english") {
     if (line !== undefined) unexpected(line, row);
     return { value, lines };
@@ -272,7 +299,9 @@ export function readSurveyMarkdown(text: string): FileSource {
   if (!englishHeading?.startsWith("# ")) throw new SurveyFileError("请在 > english 的下一行写「# 英文卷名」。", "english.title", row);
   lines.set("english.title", row);
   line = nextLine();
-  value.english = { title: englishHeading.slice(2), pages: readPages("english.") };
+  const english = { title: englishHeading.slice(2) };
+  readEdition(english, "english.");
+  value.english = english;
   if (line !== undefined) unexpected(line, row);
   return { value, lines };
 }
@@ -308,6 +337,7 @@ function writePage(lines: string[], page: SurveyPage) {
     if (q.maxSelections !== undefined) lines.push(`> max ${q.maxSelections}`);
     if (q.correct) lines.push(`> correct ${q.correct}`);
     if (q.quote) lines.push("> quote");
+    if (q.reverse) lines.push("> reverse");
     if (q.shuffleGroup) lines.push(`> shuffleGroup ${q.shuffleGroup}`);
     if (q.shuffleOptions) lines.push(`> shuffleOptions ${q.shuffleOptions.join(",")}`);
     writeContent(lines, q);
@@ -323,6 +353,7 @@ function writePage(lines: string[], page: SurveyPage) {
         const setting = row.required === undefined ? "" : row.required ? " required" : " optional";
         lines.push(`+ ${row.id}${setting}: ${row.title}`);
         if (row.when) lines.push(`  ${writeCondition(row.when)}`);
+        if (row.reverse) lines.push("  > reverse");
         writeContent(lines, row, "  ");
         if (row.special) {
           lines.push(`  ${writeOption(row.special)}`);
@@ -335,13 +366,20 @@ function writePage(lines: string[], page: SurveyPage) {
   }
 }
 
+function writeEdition(lines: string[], edition: SurveyEdition) {
+  if (edition.dimensions) {
+    for (const dimension of edition.dimensions) lines.push(`> dimension ${JSON.stringify(dimension)}`);
+  }
+  for (const page of edition.pages) writePage(lines, page);
+}
+
 export function writeSurveyMarkdown(definition: SurveyDefinition): string {
   const lines = [`# ${definition.title}`, `> survey:${definition.format.slice("noel-survey/".length)}`];
   if (definition.appearance) lines.push(`> appearance ${JSON.stringify(definition.appearance)}`);
-  for (const page of definition.pages) writePage(lines, page);
+  writeEdition(lines, definition);
   if (definition.english) {
     lines.push("", "> english", `# ${definition.english.title}`);
-    for (const page of definition.english.pages) writePage(lines, page);
+    writeEdition(lines, definition.english);
   }
   return lines.join("\n") + "\n";
 }

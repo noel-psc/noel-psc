@@ -6,6 +6,7 @@ import { makeOption, optionIssue, pasteOptions } from "./choiceEditing";
 import { retitle, type ContentKind } from "./contentEditing";
 import { AttachedImage } from "./SurveyContentEditor";
 import { isGridType, isMultipleType } from "./core/fields";
+import { scoringConflict } from "./scoring";
 import { maxScale, optionTitleLimit } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 
@@ -117,6 +118,10 @@ export function OptionFields({ index, block, edit, visible, showContent, remove,
   function name(i: number) { return grid ? `第 ${i + 1} 列` : `选项 ${i + 1}`; }
   function field(id: string) { return `${question.id}:${id}`; }
   function update(next: SurveyOption[], destination?: string, typing = false) {
+    if (scale && next.length !== options.length) {
+      const conflict = scoringConflict(edit.edition, question.id, "resize");
+      if (conflict) return report(conflict);
+    }
     const key = destination && field(destination);
     const items = edit.questions.with(index, { ...question, options: next });
     edit.changeQuestions(items, typing ? { typing: key } : key ? { target: { field: key } } : undefined);

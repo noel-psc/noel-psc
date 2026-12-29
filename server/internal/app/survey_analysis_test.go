@@ -37,11 +37,12 @@ type reportBatch struct {
 type reportResults struct {
 	feedbackResults
 	Study struct {
-		Started       int            `json:"started"`
-		ClientCounts  map[string]int `json:"clientCounts"`
-		CorrectCounts map[string]int `json:"correctCounts"`
-		ScoreTotal    int            `json:"scoreTotal"`
-		QuoteCounts   map[string]int `json:"quoteCounts"`
+		Started       int                        `json:"started"`
+		ClientCounts  map[string]int             `json:"clientCounts"`
+		CorrectCounts map[string]int             `json:"correctCounts"`
+		ScoreTotal    int                        `json:"scoreTotal"`
+		QuoteCounts   map[string]int             `json:"quoteCounts"`
+		Dimensions    map[string]dimensionReport `json:"dimensions"`
 		Variants      []struct {
 			Variant   string `json:"variant"`
 			Assigned  int    `json:"assigned"`
@@ -59,21 +60,24 @@ type reportComments struct {
 type reportPage struct {
 	NextBefore int64 `json:"nextBefore"`
 	Items      []struct {
-		ID         string         `json:"id"`
-		Language   string         `json:"language"`
-		Client     string         `json:"client"`
-		DurationMs *int64         `json:"durationMs"`
-		Variant    string         `json:"variant"`
-		AssignedMs *int64         `json:"assignedMs"`
-		ShownMs    *int64         `json:"shownMs"`
-		Quote      string         `json:"quote"`
-		Scores     map[string]int `json:"scores"`
-		Score      int            `json:"score"`
-		Order      *reportOrder   `json:"order"`
+		ID         string                   `json:"id"`
+		Language   string                   `json:"language"`
+		Client     string                   `json:"client"`
+		DurationMs *int64                   `json:"durationMs"`
+		Variant    string                   `json:"variant"`
+		AssignedMs *int64                   `json:"assignedMs"`
+		ShownMs    *int64                   `json:"shownMs"`
+		Quote      string                   `json:"quote"`
+		Scores     map[string]int           `json:"scores"`
+		Score      int                      `json:"score"`
+		Order      *reportOrder             `json:"order"`
+		Dimensions map[string]dimensionFact `json:"dimensions"`
 		Fields     map[string]struct {
-			Status string         `json:"status"`
-			Code   int            `json:"code"`
-			Value  jsontext.Value `json:"value"`
+			Status    string         `json:"status"`
+			Code      int            `json:"code"`
+			Value     jsontext.Value `json:"value"`
+			RawScore  *int           `json:"rawScore"`
+			ItemScore *int           `json:"itemScore"`
 		} `json:"fields"`
 	} `json:"items"`
 }
@@ -275,6 +279,10 @@ func TestSurveyAnalysisCursor(t *testing.T) {
 		reportAttempt(w, respondent, b.ID, i, "", map[string]any{"stars": strconv.Itoa((i-1)%5 + 1)})
 	}
 	exact := get("")
+	if len(exact.Items) > 0 && (exact.Items[0].Dimensions != nil || exact.Items[0].Fields["stars"].ItemScore != nil) {
+		t.Fatal("an unconfigured legacy rating acquired a research score")
+	}
+	w.request("GET", path+"?language=en", nil, owner, 400)
 	if len(exact.Items) != 50 || exact.NextBefore != 0 || string(exact.Items[0].Fields["stars"].Value) != `"5"` || exact.Items[0].Scores == nil || len(exact.Items[0].Scores) != 0 {
 		t.Fatal("incorrect cursor or scores at exactly 50 submissions")
 	}
@@ -308,7 +316,7 @@ func TestSurveyAnalysisAccessAndQueries(t *testing.T) {
 	batch := feedbackBatches + "/" + b.ID
 	other := surveysPath + "/e8346afb-e2a7-41de-82b7-829ba75978a3"
 	w.request("PUT", other, feedbackSave(0, 2), owner, 200)
-	for _, suffix := range []string{"/results?language=en", "/comments?question=memo&language=en", "/analysis?quotes=true"} {
+	for _, suffix := range []string{"/results?language=en", "/comments?question=memo&language=en", "/analysis?quotes=true", "/analysis?language=en&quotes=false"} {
 		w.request("GET", batch+suffix, nil, nil, 401)
 		w.request("GET", batch+suffix, nil, map[string]string{"Host": "q.localhost", "Cookie": owner["Cookie"]}, 404)
 		w.request("GET", batch+suffix, nil, map[string]string{"Origin": "http://q.localhost", "Cookie": owner["Cookie"]}, 403)
@@ -319,7 +327,8 @@ func TestSurveyAnalysisAccessAndQueries(t *testing.T) {
 		"/results?language=", "/results?language=de", "/results?language=en&language=zh", "/results?before=1",
 		"/comments", "/comments?question=gate", "/comments?question=note&question=memo", "/comments?question=memo&language=xx",
 		"/comments?question=note&before=0", "/comments?question=note&before=1&before=2", "/comments?question=note&quotes=true",
-		"/analysis?language=en", "/analysis?quotes=", "/analysis?quotes=1", "/analysis?quotes=false&quotes=true", "/analysis?quotes=true;before=2",
+		"/analysis?language=", "/analysis?language=de", "/analysis?language=en&language=zh",
+		"/analysis?quotes=", "/analysis?quotes=1", "/analysis?quotes=false&quotes=true", "/analysis?quotes=true;before=2",
 		"/analysis?before=-1", "/analysis?before=0", "/analysis?before=9223372036854775808", "/analysis?before=2&before=1",
 	} {
 		w.request("GET", batch+path, nil, owner, 400)

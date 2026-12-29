@@ -323,6 +323,14 @@ func (d definition) complete(ctx context.Context, q *store.Queries, a store.Surv
 	if err != nil {
 		return receipt{}, err
 	}
+	var dimensionScores string
+	if dimensions := d.dimensionScores(answers); dimensions != nil {
+		encoded, err := json.Marshal(dimensions)
+		if err != nil {
+			return receipt{}, err
+		}
+		dimensionScores = string(encoded)
+	}
 	if quote == "" {
 		quote = "unset"
 	}
@@ -334,7 +342,7 @@ func (d definition) complete(ctx context.Context, q *store.Queries, a store.Surv
 	}
 	n, err := q.CompleteSurveyAttempt(ctx, store.CompleteSurveyAttemptParams{
 		SessionHash: a.SessionHash, Revision: a.Revision, ResponseID: sql.NullInt64{Int64: id, Valid: true},
-		QuoteChoice: quote, Scores: string(raw), DisplayOrder: a.DisplayOrder,
+		QuoteChoice: quote, Scores: string(raw), DisplayOrder: a.DisplayOrder, DimensionScores: dimensionScores,
 	})
 	return result, checkProgressWrite(n, err)
 }

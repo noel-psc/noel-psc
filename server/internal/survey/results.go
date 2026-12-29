@@ -38,15 +38,46 @@ type variantStats struct {
 }
 
 type studyStats struct {
-	Started       int64          `json:"started"`
-	Variants      []variantStats `json:"variants"`
-	CorrectCounts map[string]int `json:"correctCounts"`
-	ScoreTotal    int            `json:"scoreTotal"`
-	QuoteCounts   map[string]int `json:"quoteCounts"`
-	ClientCounts  map[string]int `json:"clientCounts"`
+	Started       int64                     `json:"started"`
+	Variants      []variantStats            `json:"variants"`
+	CorrectCounts map[string]int            `json:"correctCounts"`
+	ScoreTotal    int                       `json:"scoreTotal"`
+	Dimensions    map[string]dimensionStats `json:"dimensions,omitempty"`
+	QuoteCounts   map[string]int            `json:"quoteCounts"`
+	ClientCounts  map[string]int            `json:"clientCounts"`
 }
 
-func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submissions []store.SurveyStudyScoresRow) (*studyStats, error) {
+type dimensionStats struct {
+	Scored    int      `json:"scored"`
+	Missing   int      `json:"missing"`
+	Mean      *float64 `json:"mean,omitempty"`
+	Median    *float64 `json:"median,omitempty"`
+	Deviation *float64 `json:"deviation,omitempty"`
+}
+
+func summarizeDimension(scores []float64, submitted int) dimensionStats {
+	n := len(scores)
+	result := dimensionStats{Scored: n, Missing: submitted - n}
+	if n == 0 {
+		return result
+	}
+	slices.Sort(scores)
+	result.Median = new((scores[(n-1)/2] + scores[n/2]) / 2)
+	// Welford's update avoids cancellation for nearly identical scores.
+	var mean, squares float64
+	for i, score := range scores {
+		delta := score - mean
+		mean += delta / float64(i+1)
+		squares += delta * (score - mean)
+	}
+	result.Mean = &mean
+	if n > 1 {
+		result.Deviation = new(math.Sqrt(squares / float64(n-1)))
+	}
+	return result
+}
+
+func summarizeStudy(items []question, dims []dimension, groups []store.SurveyStudyGroupsRow, submissions []store.SurveyStudyScoresRow) (*studyStats, error) {
 	stats := &studyStats{
 		Variants:      []variantStats{},
 		CorrectCounts: make(map[string]int),
@@ -72,9 +103,26 @@ func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submi
 		}
 	}
 	var scores map[string]int
+	var dimensions map[string]dimensionScore
+	var observations map[string][]float64
+	if len(dims) != 0 {
+		observations = make(map[string][]float64, len(dims))
+		stats.Dimensions = make(map[string]dimensionStats, len(dims))
+	}
 	for _, row := range submissions {
 		stats.QuoteCounts[row.QuoteChoice]++
 		stats.ClientCounts[row.Client]++
+		if len(dims) != 0 && row.DimensionScores != "" {
+			clear(dimensions)
+			if err := json.Unmarshal([]byte(row.DimensionScores), &dimensions); err != nil {
+				return nil, err
+			}
+			for id, result := range dimensions {
+				if result.Score != nil {
+					observations[id] = append(observations[id], *result.Score)
+				}
+			}
+		}
 		if len(stats.CorrectCounts) == 0 {
 			continue
 		}
@@ -87,14 +135,18 @@ func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submi
 			stats.ScoreTotal += score
 		}
 	}
+	for _, dim := range dims {
+		stats.Dimensions[dim.ID] = summarizeDimension(observations[dim.ID], len(submissions))
+	}
 	return stats, nil
 }
 
 type reportParams struct {
-	language string
-	question string
-	before   int64
-	quotes   bool
+	language    string
+	languageSet bool
+	question    string
+	before      int64
+	quotes      bool
 }
 
 func reportQuery(r *http.Request, allowed ...string) (reportParams, error) {
@@ -109,7 +161,7 @@ func reportQuery(r *http.Request, allowed ...string) (reportParams, error) {
 		}
 		switch key {
 		case "language":
-			params.language = values[0]
+			params.language, params.languageSet = values[0], true
 		case "question":
 			params.question = values[0]
 		case "before":
@@ -218,7 +270,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		out.Total = int64(len(submissions))
-		out.Study, err = summarizeStudy(items, groups, submissions)
+		out.Study, err = summarizeStudy(items, selected.Dimensions.value, groups, submissions)
 		return out, err
 	})
 }

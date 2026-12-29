@@ -25,7 +25,7 @@ export function EditionTitle({ edit, visible, report }: HeadingProps) {
     </div>}
     {language === "en" && <p className="sq-edition-note">请自行翻译英文版。直接改写题文会保留原标识，含义不同的题请另行添加。两版可独立修改。</p>}
     <TextField field="title" label="问卷标题" hint="填写问卷标题" value={edition.title} limit={100}
-      change={title => edit.changeEdition({ title, pages: edition.pages }, { typing: "title" })} report={report}/>
+      change={title => edit.changeEdition({ title }, { typing: "title" })} report={report}/>
     {visible && removing && <ConfirmDialog title="移除英文版？" danger confirmLabel="移除英文版"
       onClose={() => setRemoving(false)} onConfirm={() => { setRemoving(false); edit.removeEnglish(); }}>
       英文版的题目、材料和封面会从草稿中删除。中文版和已发放的批次保持不变。
@@ -34,7 +34,7 @@ export function EditionTitle({ edit, visible, report }: HeadingProps) {
 }
 
 export function PageHeading({ edit, at, report, visible, shuffle }: HeadingProps & { at: number; shuffle: () => void }) {
-  const { pages, title } = edit.edition;
+  const { pages } = edit.edition;
   const page = pages[at];
   const shuffled = page.questions.some(q => q.shuffleGroup);
   const field = `page:${at}`;
@@ -43,12 +43,12 @@ export function PageHeading({ edit, at, report, visible, shuffle }: HeadingProps
     setMerging(false);
     const next = mergeWithPrevious(pages, at);
     if (typeof next === "string") return report(next);
-    edit.changeEdition({ title, pages: next }, { target: { field: "", page: at - 1 } });
+    edit.changeEdition({ pages: next }, { target: { field: "", page: at - 1 } });
   }
   return <div className="sq-page-heading">
     {pages.length > 1 && <span>第 {at + 1} 页</span>}
     <TextField field={field} label={at ? `第 ${at + 1} 页标题` : "页标题"} hint="页标题" value={page.title} limit={100}
-      change={value => edit.changeEdition({ title, pages: pages.with(at, { ...page, title: value }) }, { typing: field })}
+      change={title => edit.changeEdition({ pages: pages.with(at, { ...page, title }) }, { typing: field })}
       report={report}/>
     <div className="sq-page-actions">
       {questionCount(page.questions) >= 2 && <button type="button" className="sq-action sq-shuffle-open"
@@ -69,19 +69,19 @@ export function PageHeading({ edit, at, report, visible, shuffle }: HeadingProps
 }
 
 export function PageLock({ edit, at, visible }: Pick<HeadingProps, "edit" | "visible"> & { at: number }) {
-  const { pages, title } = edit.edition;
+  const { pages } = edit.edition;
   const page = pages[at];
   const [unlocking, setUnlocking] = useState(false);
   function unlock() {
     const next = { ...page };
     delete next.lockAfter;
     setUnlocking(false);
-    edit.changeEdition({ title, pages: pages.with(at, next) });
+    edit.changeEdition({ pages: pages.with(at, next) });
   }
   return <div className="sq-page-lock">
     <label><input type="checkbox" checked={!!page.lockAfter} aria-label={`第 ${at + 1} 页翻页后锁答`}
       onChange={() => page.lockAfter ? setUnlocking(true) :
-        edit.changeEdition({ title, pages: pages.with(at, { ...page, lockAfter: true }) })}/>翻页后锁答</label>
+        edit.changeEdition({ pages: pages.with(at, { ...page, lockAfter: true }) })}/>翻页后锁答</label>
     {page.lockAfter && <span>不能返回本页{at > 0 && "或更早的页面"}。合并前先取消锁答。</span>}
     {visible && unlocking && <ConfirmDialog title={`移除第 ${at + 1} 页的锁答？`} confirmLabel="移除锁答" danger
       onClose={() => setUnlocking(false)} onConfirm={unlock}>

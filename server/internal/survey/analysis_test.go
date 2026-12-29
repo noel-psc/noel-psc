@@ -25,7 +25,7 @@ func TestSurveyStudyDenominators(t *testing.T) {
 		{Scores: `{"first":0,"second":0}`, QuoteChoice: "deny", Client: "web"},
 		{Scores: `{"first":1,"second":0}`, QuoteChoice: "unset", Client: "wechat"},
 	}
-	got, err := summarizeStudy(items, groups, submissions)
+	got, err := summarizeStudy(items, nil, groups, submissions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestSurveyStudyDenominators(t *testing.T) {
 		!maps.Equal(got.QuoteCounts, map[string]int{"allow": 1, "deny": 1, "unset": 1}) {
 		t.Fatalf("completion totals must include only submitted answers: %+v", got)
 	}
-	empty, err := summarizeStudy(items, nil, nil)
+	empty, err := summarizeStudy(items, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

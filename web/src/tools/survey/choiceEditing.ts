@@ -7,22 +7,29 @@ export const optionLimit = 30;
 export const questionLimit = 40;
 
 function needsVersionThree(q: SurveyQuestion) {
-  return q.shuffleGroup || q.shuffleOptions || q.label !== undefined || q.alternative !== undefined || q.correct || q.quote || q.marks || q.image || q.bodyMarks ||
+  return q.reverse || q.shuffleGroup || q.shuffleOptions || q.label !== undefined || q.alternative !== undefined || q.correct || q.quote || q.marks || q.image || q.bodyMarks ||
     q.options?.some(option => option.code || option.when || option.marks || option.image) ||
-    q.rows?.some(row => row.marks || row.image || row.special?.code || row.special?.marks || row.special?.image);
+    q.rows?.some(row => row.reverse || row.marks || row.image || row.special?.code || row.special?.marks || row.special?.image);
 }
 
 // Existing files keep their format until the author actually uses a new feature.
 // Starting an English edition reuses the immutable pages and their original IDs.
-export function replaceEdition(definition: SurveyDefinition, language: SurveyLanguage, { title, pages }: SurveyEdition): SurveyDefinition {
-  if (language === "en") return { ...definition, format: "noel-survey/3", english: { title, pages } };
+export function replaceEdition(definition: SurveyDefinition, language: SurveyLanguage, { title, pages, dimensions }: SurveyEdition): SurveyDefinition {
+  if (language === "en") {
+    const english: SurveyEdition = { title, pages };
+    if (dimensions) english.dimensions = dimensions;
+    return { ...definition, format: "noel-survey/3", english };
+  }
   let format = definition.format;
   if (format !== "noel-survey/3") {
     const { questions } = pages[0];
-    if (pages.length > 1 || questions.some(needsVersionThree)) format = "noel-survey/3";
+    if (dimensions || pages.length > 1 || questions.some(needsVersionThree)) format = "noel-survey/3";
     else if (format === "noel-survey/1" && questions.some(needsVersionTwo)) format = "noel-survey/2";
   }
-  return { ...definition, format, title, pages };
+  const next = { ...definition, format, title, pages };
+  if (dimensions) next.dimensions = dimensions;
+  else delete next.dimensions;
+  return next;
 }
 
 export function makeOption(title = ""): SurveyOption {

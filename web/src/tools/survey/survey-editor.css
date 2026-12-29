@@ -50,6 +50,7 @@
 [data-theme="light"] .sq-questions li[data-active=true] .sq-kind bdi { color: var(--primary); }
 .sq-tools, .sq-required { display: flex; align-items: center; color: var(--ink-muted); }
 .sq-tools { margin-block: -9px; }
+.sq-tools .sq-reverse { font-size: .875rem; white-space: nowrap; }
 .sq-required { padding-inline: 8px; gap: 3px; font-weight: 475; white-space: nowrap; }
 .sq-required[aria-pressed=true] { color: var(--primary); }
 .sq-grip {

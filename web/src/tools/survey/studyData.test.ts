@@ -70,6 +70,34 @@ it("preserves each edition's final question and option order without confusing a
   expect(quotes.finish().join("")).not.toContain("order");
 });
 
+it("exports unrounded per-record scores without conflating absent, unscored and zero across editions", () => {
+  const definition: SurveyDefinition = { format: "noel-survey/3", title: "航程", pages: [{ title: "沿途", questions: [
+    { id: "constructor", type: "rating", title: "费力", required: false, reverse: true },
+    { id: "scenery", type: "rating", title: "风景", required: false },
+  ] }], dimensions: [{ id: "constructor", title: "体验", method: "mean", items: [{ field: "constructor", weight: 2 }, { field: "scenery" }] }],
+  english: { title: "Trip", pages: [{ title: "Wait", questions: [{ id: "time", title: "Delay", type: "rating", required: false, reverse: true }] }] } };
+  const first: SurveyRecord = { ...zh, score: 0, scores: {}, fields: { constructor: { status: "answered", value: "2", rawScore: 2, itemScore: 4 } as const,
+    scenery: { status: "answered", value: "5", rawScore: 5, itemScore: 5 } },
+    dimensions: { constructor: { valid: 2, weight: 3, weightedSum: 13, score: 13 / 3 } } };
+  const blank: SurveyRecord = { ...first, id: "blank", fields: { constructor: { status: "blank", code: 99 } as const, scenery: { status: "blank", code: 99 } },
+    dimensions: { constructor: { valid: 0, weight: 0, weightedSum: 0 } } };
+  const second: SurveyRecord = { ...en, fields: { time: { status: "answered", value: "4", rawScore: 4, itemScore: 2 } } };
+  const csv = studyFile(batch, definition, "csv");
+  csv.append([first, blank]);
+  csv.append([second]);
+  const [header, ...rows] = csv.finish().join("").trim().split("\r\n").map(line => line.split(","));
+  const data = rows.map(row => Object.fromEntries(header.map((key, i) => [key, row[i]])));
+  expect(data[0]).toMatchObject({ score: "0", "value.constructor": "2", "rawScore.constructor": "2", "itemScore.constructor": "4",
+    "dimension.constructor.valid": "2", "dimension.constructor.weight": "3", "dimension.constructor.weightedSum": "13",
+    "dimension.constructor.score": String(13 / 3), "itemScore.time": "" });
+  expect(data[1]).toMatchObject({ "itemScore.constructor": "", "code.constructor": "99", "dimension.constructor.valid": "0",
+    "dimension.constructor.weightedSum": "0", "dimension.constructor.score": "" });
+  expect(data[2]).toMatchObject({ "itemScore.constructor": "", "code.constructor": "", "dimension.constructor.valid": "", "itemScore.time": "2" });
+  const quotes = studyFile(batch, definition, "quotes");
+  quotes.append([first, blank, second]);
+  expect(quotes.finish().join("")).not.toMatch(/dimensions|itemScore|constructor|weightedSum/);
+});
+
 it("keeps quoted prose out of spreadsheet cells even when a joined record contains it", () => {
   const file = studyFile(batch, studyExample, "csv");
   file.append([{ ...en, fields: { suggestion: { status: "answered", value: "=1+1,\nsecond line" } } }]);

@@ -9,24 +9,27 @@ import (
 )
 
 type analysisField struct {
-	Status string `json:"status"`
-	Code   int    `json:"code,omitempty"`
-	Value  any    `json:"value,omitempty"`
+	Status    string `json:"status"`
+	Code      int    `json:"code,omitempty"`
+	Value     any    `json:"value,omitempty"`
+	RawScore  int    `json:"rawScore,omitempty"`
+	ItemScore int    `json:"itemScore,omitempty"`
 }
 
 type analysisRecord struct {
-	ID         string                   `json:"id"`
-	Language   string                   `json:"language"`
-	Client     string                   `json:"client"`
-	DurationMs int64                    `json:"durationMs"`
-	Variant    string                   `json:"variant,omitempty"`
-	AssignedMs *int64                   `json:"assignedMs,omitempty"`
-	ShownMs    *int64                   `json:"shownMs,omitempty"`
-	Quote      string                   `json:"quote"`
-	Scores     map[string]int           `json:"scores"`
-	Score      int                      `json:"score"`
-	Order      *surveyOrder[string]     `json:"order,omitempty"`
-	Fields     map[string]analysisField `json:"fields"`
+	ID         string                    `json:"id"`
+	Language   string                    `json:"language"`
+	Client     string                    `json:"client"`
+	DurationMs int64                     `json:"durationMs"`
+	Variant    string                    `json:"variant,omitempty"`
+	AssignedMs *int64                    `json:"assignedMs,omitempty"`
+	ShownMs    *int64                    `json:"shownMs,omitempty"`
+	Quote      string                    `json:"quote"`
+	Scores     map[string]int            `json:"scores"`
+	Score      int                       `json:"score"`
+	Dimensions map[string]dimensionScore `json:"dimensions,omitempty"`
+	Order      *surveyOrder[string]      `json:"order,omitempty"`
+	Fields     map[string]analysisField  `json:"fields"`
 }
 
 type analysisPage struct {
@@ -34,7 +37,7 @@ type analysisPage struct {
 	NextBefore int64            `json:"nextBefore,omitempty"`
 }
 
-func (f answerField) analysisValue(answer string, quotes bool, choice string) analysisField {
+func (f studyField) analysisValue(answer string, quotes bool, choice string) analysisField {
 	if answer == "" {
 		return analysisField{Status: "blank", Code: 99}
 	}
@@ -52,13 +55,16 @@ func (f answerField) analysisValue(answer string, quotes bool, choice string) an
 		out.Value = answer
 		out.Code = f.option(answer).Code.value
 	}
+	if f.scored {
+		out.RawScore, out.ItemScore = f.itemScores(answer)
+	}
 	return out
 }
 
 func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers []store.SurveyAnswer, quotes bool) ([]analysisRecord, error) {
 	records := make([]analysisRecord, len(rows))
 	byResponse := make(map[int64]*analysisRecord, len(rows))
-	byLanguage := make(map[string]map[string]answerField, 2)
+	byLanguage := make(map[string]map[string]studyField, 2)
 	for i, row := range rows {
 		fields := byLanguage[row.Language]
 		if fields == nil {
@@ -66,14 +72,7 @@ func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers [
 			if err != nil {
 				return nil, err
 			}
-			fields = make(map[string]answerField, selected.fieldCount())
-			items := selected.questions()
-			for j := range items {
-				for k := range items[j].fieldCount() {
-					field := items[j].field(k)
-					fields[field.key] = field
-				}
-			}
+			fields = selected.studyFields()
 			byLanguage[row.Language] = fields
 		}
 		r := &records[i]
@@ -98,6 +97,11 @@ func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers [
 		for _, score := range r.Scores {
 			r.Score += score
 		}
+		if row.DimensionScores != "" {
+			if err := json.Unmarshal([]byte(row.DimensionScores), &r.Dimensions); err != nil {
+				return nil, err
+			}
+		}
 		// A saved row marks eligibility even when its answer is empty.
 		r.Fields = make(map[string]analysisField, len(fields))
 		for key := range fields {
@@ -121,12 +125,18 @@ func (h *Handler) analysis(w http.ResponseWriter, r *http.Request) {
 		if d.Format != studyFormat {
 			return nil, invalid("只有第三版问卷支持导出研究数据")
 		}
-		params, err := reportQuery(r, "before", "quotes")
+		params, err := reportQuery(r, "language", "before", "quotes")
 		if err != nil {
 			return nil, err
 		}
 		ctx := r.Context()
 		filter := store.SurveyStudyRecordsParams{BatchID: r.PathValue("batch")}
+		if params.languageSet {
+			if _, err := d.forLanguage(params.language); err != nil {
+				return nil, err
+			}
+			filter.Language = params.language
+		}
 		filter.BeforeID.Int64, filter.BeforeID.Valid = params.before, true
 		rows, err := q.SurveyStudyRecords(ctx, filter)
 		if err != nil {

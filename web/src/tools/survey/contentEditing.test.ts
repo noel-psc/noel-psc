@@ -134,7 +134,7 @@ it("counts repeated image placements towards the same copy and group limits, wit
   const two = { ...one, id: "feedback" };
   expect(insertionIssue(one, 1, 180, 39)).toBeUndefined();
   expect(insertionIssue(one, 2, 179, 40)).toMatch(/40/);
-  const ok = planReuse([one, two], new Set([one.id]), [crowded], 0).copy!();
+  const ok = planReuse([one, two], new Set([one.id]), [crowded], 0).copy!().questions;
   expect(ok[0]).toMatchObject({ marks, image });
   expect(imageCount([crowded, ...ok])).toBe(40);
   const overflow = planReuse([one, two], new Set([one.id, two.id]), [crowded], 0);

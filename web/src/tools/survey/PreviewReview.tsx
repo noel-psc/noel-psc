@@ -3,6 +3,8 @@ import type { AnswerPath } from "./core/answers";
 import { answerKey, fieldOptions } from "./core/fields";
 import { previewRecord, type TrialRecord } from "./previewAnswers";
 import { conditionText, triggerLabel } from "./questionLabels";
+import { ScoreBreakdown } from "./ScoreBreakdown";
+import { scoredKeys } from "./scoring";
 import { FormattedText, SurveyFigure } from "./SurveyContent";
 import { answerFieldCount, blockLabel, predicates } from "./surveyModel";
 
@@ -70,11 +72,20 @@ export function PreviewReview({ source, edition, questions, path, language, vari
     return <p className="trial-note"><bdi>{conditionText(when, references)}</bdi>。本次：<bdi>{actual}</bdi></p>;
   }
 
-  function answer(key: string) {
+  function answer(question: SurveyQuestion, row?: SurveyRow) {
+    const key = answerKey(question, row);
     const field = record.fields[key];
-    return <p data-status={field.status}><bdi>{labels.get(key)}</bdi>
+    const reverse = row?.reverse ?? question.reverse;
+    const level = row && field.rawScore !== undefined ? question.options!.find(o => o.id === field.value)!.title.trim() : undefined;
+    return <p data-status={field.status}>
+      {field.rawScore === undefined ? <>
+        <bdi>{labels.get(key)}</bdi>{reverse && <small>　反向题项</small>}
+      </> : <>
+        {level && level !== String(field.rawScore) && <bdi>{level}　</bdi>}
+        原分 {field.rawScore}，{reverse ? "反向" : "正向"}计分 {field.itemScore}
+      </>}
       {study && field.code && <small>　分析码 {field.code}</small>}
-      {record.scores[key] !== undefined && <small>　得 {record.scores[key]} 分</small>}
+      {Object.hasOwn(record.scores, key) && <small>　得 {record.scores[key]} 分</small>}
     </p>;
   }
 
@@ -94,6 +105,7 @@ export function PreviewReview({ source, edition, questions, path, language, vari
       <p className="trial-note">分析包不含开放题原话。编号、载体和时长以实际回收为准。</p>
       <pre tabIndex={0} role="region" aria-label="分析字段">{JSON.stringify(record, null, 2)}</pre>
     </details>}
+    {study && scoredKeys(source).size > 0 && <ScoreBreakdown edition={source} record={record} preview/>}
     <section aria-label="作答路径">
       {edition.pages.map((page, index) => <div key={index}>
         {edition.pages.length > 1 && <h3>第 {index + 1} 页　<bdi>{page.title}</bdi>{page.lockAfter && <small>　本页之后锁答</small>}</h3>}
@@ -106,8 +118,8 @@ export function PreviewReview({ source, edition, questions, path, language, vari
               : q.rows ? q.rows.map((row, i) => <div className="trial-row" key={row.id}>
                 <p>{i + 1}. <bdi>{row.title || "未填行标题"}</bdi></p>
                 {row.when && rule(row.when)}
-                {answer(answerKey(q, row))}
-              </div>) : answer(q.id)}
+                {answer(q, row)}
+              </div>) : answer(q)}
             {!shown && !q.when && q.type === "single" && <p className="trial-note">没有可选项，本题跳过。</p>}
             {shown?.shuffleOptions && <div className="trial-note trial-options">
               本次选项顺序

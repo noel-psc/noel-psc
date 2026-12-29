@@ -14,7 +14,8 @@ type checkChange struct {
 }
 
 type checkExpectation struct {
-	Items []checkItem `json:"items"`
+	Items      []checkItem      `json:"items"`
+	Dimensions []checkDimension `json:"dimensions,omitempty"`
 }
 
 // Keep the observations in reading order, but match them only by stable key.
@@ -30,6 +31,9 @@ type checkItem struct {
 	Special     string `json:"special,omitempty"`
 	Code        int    `json:"code,omitempty"`
 	Scale       int    `json:"scale,omitempty"`
+	Reverse     bool   `json:"reverse,omitempty"`
+	LevelsHash  string `json:"levelsHash,omitempty"`
+	ItemScore   int    `json:"itemScore,omitempty"`
 	Score       *int   `json:"score,omitempty"`
 	LockAfter   int    `json:"lockAfter,omitempty"`
 	BodyHash    string `json:"bodyHash,omitempty"`
@@ -181,6 +185,7 @@ func (f answerField) checkItem(number int, optionsHash, contentHash string, inpu
 func tracePath(d definition, variant string, input map[string]any) (checkExpectation, error) {
 	answers := make(map[string]string, len(input))
 	items := make([]checkItem, 0, d.fieldCount())
+	scoring := d.Dimensions.set
 	var issue error
 	unlocked := 0
 	for pageIndex, p := range d.Pages {
@@ -200,6 +205,7 @@ func tracePath(d definition, variant string, input map[string]any) (checkExpecta
 			start := len(items)
 			for j := range q.fieldCount() {
 				f := q.field(j)
+				scoring = scoring || f.reversed()
 				if !visible || f.row != nil && !f.row.When.matches(answers) {
 					item := checkItem{Key: f.key, State: "skipped"}
 					if q.Type == "single" && q.When.matches(answers) {
@@ -234,7 +240,11 @@ func tracePath(d definition, variant string, input map[string]any) (checkExpecta
 	if issue == nil && len(answers) != len(input) {
 		issue = invalid("试填包含未显示或不属于本卷的作答项")
 	}
-	return checkExpectation{Items: items}, issue
+	path := checkExpectation{Items: items}
+	if scoring {
+		path.captureScoring(d, answers)
+	}
+	return path, issue
 }
 
 func (item checkItem) description() string {
@@ -283,12 +293,27 @@ func comparePath(d definition, variant string, input map[string]any, expected ch
 		if old == nil {
 			if item.Type == "material" {
 				add("新增阅读材料")
+			} else if item.Reverse {
+				add("新增反向计分项，" + item.description())
 			} else if item.Type != "" {
 				add("新增作答项，" + item.description())
 			}
 			continue
 		}
 		delete(prior, item.Key)
+		if old.Reverse != item.Reverse {
+			if item.Reverse {
+				add("已改为反向计分")
+			} else {
+				add("已取消反向计分")
+			}
+		}
+		if old.LevelsHash != "" && item.LevelsHash != "" && old.LevelsHash != item.LevelsHash {
+			add("计分量程或普通列序已改变")
+		}
+		if old.ItemScore != item.ItemScore && old.ItemScore != 0 && item.ItemScore != 0 {
+			add(fmt.Sprintf("题项分由 %d 分改为 %d 分", old.ItemScore, item.ItemScore))
+		}
 		if old.GroupHash != item.GroupHash {
 			add("随机题序设置已改变")
 		}
@@ -346,9 +371,12 @@ func comparePath(d definition, variant string, input map[string]any, expected ch
 		}
 	}
 	for _, old := range expected.Items {
-		if old.Type != "" && prior[old.Key] != nil {
+		if (old.Type != "" || old.Reverse) && prior[old.Key] != nil {
 			changes = append(changes, checkChange{Field: old.Key, Message: old.description() + " → 已移除"})
 		}
+	}
+	if len(current.Dimensions) != 0 || len(expected.Dimensions) != 0 {
+		changes = append(changes, compareDimensions(d.Dimensions.value, current.Dimensions, expected.Dimensions)...)
 	}
 	return changes
 }

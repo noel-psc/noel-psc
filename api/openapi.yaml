@@ -366,9 +366,13 @@ paths:
     get:
       operationId: getSurveyAnalysis
       tags: [surveys]
-      summary: Read completed study records from both editions, newest first. No response credentials, receipts or raw text by default.
+      summary: Read completed study records, newest first. No response credentials, receipts or raw text by default.
       security: [{ Workspace: [] }]
       parameters:
+        - name: language
+          in: query
+          description: Review this edition only. Omit to export all editions. A missing edition is rejected.
+          schema: { $ref: '#/components/schemas/SurveyLanguage' }
         - name: quotes
           in: query
           description: Include text only for explicitly permitted questions with opt-in consent.
@@ -2228,6 +2232,7 @@ components:
         marks: { $ref: '#/components/schemas/SurveyMarks' }
         image: { $ref: '#/components/schemas/SurveyImage' }
         required: { type: boolean, description: Overrides the block setting when present. }
+        reverse: { type: boolean, enum: [true], description: Private v3 scale row only. Score K + 1 minus the position of the original shared level. Never applies to a row special. }
         when: { $ref: '#/components/schemas/SurveyCondition' }
         special:
           type: object
@@ -2271,6 +2276,7 @@ components:
         body: { type: string, maxLength: 8000, pattern: '^[^\r]*$', description: Plain text with LF line breaks for a material block only. Material must have required=false and never accepts answers. }
         alternative: { type: string, maxLength: 8000, pattern: '^[^\r]*$', description: Private v3 second body of one unconditional material outside the first page. Assigned once per response. }
         correct: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Private v3 answer key for an unconditional required single choice. Exact match earns one point. }
+        reverse: { type: boolean, enum: [true], description: Private v3 rating only. Score 6 minus the original value. Conditions always use the original answer. }
         quote: { type: boolean, enum: [true], description: Version 3 short or long text eligible for optional anonymous quotation. }
         shuffleGroup:
           type: string
@@ -2313,12 +2319,46 @@ components:
           - required: [quote]
           - required: [shuffleGroup]
           - required: [shuffleOptions]
+          - required: [reverse]
+          - properties:
+              rows:
+                contains: { required: [reverse] }
+            required: [rows]
+    SurveyDimensionItem:
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}(\.[a-z][a-z0-9_]{0,63})?$', description: A rating ID or scale.row key from this edition. }
+        weight: { type: integer, minimum: 1, maximum: 100, description: Positive relative weight. Omit for 1. }
+    SurveyDimension:
+      type: object
+      additionalProperties: false
+      required: [id, title, method, items]
+      properties:
+        id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Stable within an edition. Reuse only for equivalent translations. }
+        title: { type: string, minLength: 1, maxLength: 80, description: Unique single line per edition without surrounding whitespace. }
+        method: { type: string, enum: [mean, sum] }
+        minimum: { type: integer, minimum: 1, maximum: 200, description: Mean only. Required count of valid scores, not weights. Omit for all members. Cannot exceed the number of members. }
+        items:
+          type: array
+          minItems: 2
+          maxItems: 200
+          description: Distinct fields with the same level count. Missing values, row specials and hidden items contribute no weight or points.
+          items: { $ref: '#/components/schemas/SurveyDimensionItem' }
+    SurveyDimensions:
+      type: array
+      minItems: 1
+      maxItems: 32
+      description: Private v3 only. Independent per edition. Up to 400 member references in total, unique IDs and titles.
+      items: { $ref: '#/components/schemas/SurveyDimension' }
     SurveyEdition:
       type: object
       additionalProperties: false
       required: [title, pages]
       properties:
         title: { type: string, maxLength: 100 }
+        dimensions: { $ref: '#/components/schemas/SurveyDimensions' }
         pages: &surveyPages
           type: array
           minItems: 1
@@ -2333,6 +2373,7 @@ components:
         format: { type: string, enum: [noel-survey/1, noel-survey/2, noel-survey/3] }
         title: { type: string, maxLength: 100 }
         pages: *surveyPages
+        dimensions: { $ref: '#/components/schemas/SurveyDimensions' }
         english: { $ref: '#/components/schemas/SurveyEdition' }
         appearance: { $ref: '#/components/schemas/SurveyAppearance' }
     SurveyLanguage: { type: string, enum: [zh, en] }
@@ -2542,6 +2583,27 @@ components:
       properties:
         receipt: { type: string }
         submittedAt: { type: string, format: date-time }
+    SurveyDimensionScore:
+      type: object
+      additionalProperties: false
+      required: [valid, weight, weightedSum]
+      description: One final response. Score is absent when too few valid items; raw facts are retained. Sums require all items. Means divide by valid weight only.
+      properties:
+        valid: { type: integer, minimum: 0 }
+        weight: { type: integer, minimum: 0 }
+        weightedSum: { type: integer, minimum: 0 }
+        score: { type: number }
+    SurveyDimensionStats:
+      type: object
+      additionalProperties: false
+      required: [scored, missing]
+      description: Unweighted across scored responses in this edition. No mean or median for zero scores, no sample deviation for fewer than two.
+      properties:
+        scored: { type: integer, minimum: 0 }
+        missing: { type: integer, minimum: 0 }
+        mean: { type: number }
+        median: { type: number }
+        deviation: { type: number, minimum: 0 }
     SurveyStudyStats:
       type: object
       required: [started, variants, correctCounts, scoreTotal, quoteCounts, clientCounts]
@@ -2566,7 +2628,11 @@ components:
               shown: { type: integer }
               submitted: { type: integer }
         correctCounts: { type: object, additionalProperties: { type: integer }, description: Count by scored item, including zero. }
-        scoreTotal: { type: integer }
+        scoreTotal: { type: integer, description: Objective points only. }
+        dimensions:
+          type: object
+          description: By this edition's dimension IDs. Omitted when none are configured.
+          additionalProperties: { $ref: '#/components/schemas/SurveyDimensionStats' }
         quoteCounts:
           type: object
           required: [allow, deny, unset]
@@ -2620,7 +2686,11 @@ components:
         shownMs: { type: integer, description: Milliseconds after starting. }
         quote: { type: string, enum: [allow, deny, unset] }
         scores: { type: object, additionalProperties: { type: integer, enum: [0, 1] } }
-        score: { type: integer }
+        score: { type: integer, description: Objective points only. }
+        dimensions:
+          type: object
+          description: All configured dimensions for this record's edition, including those with insufficient valid scores. Otherwise omitted.
+          additionalProperties: { $ref: '#/components/schemas/SurveyDimensionScore' }
         order: { $ref: '#/components/schemas/SurveyOrder' }
         fields:
           type: object
@@ -2630,6 +2700,8 @@ components:
             properties:
               status: { type: string, enum: [answered, blank, skipped] }
               code: { type: integer, enum: [96, 97, 98, 99] }
+              rawScore: { type: integer, minimum: 1, maximum: 10, description: Original position on a reverse or dimension item. Absent for non-numeric answers including row specials. }
+              itemScore: { type: integer, minimum: 1, maximum: 10, description: Direction-adjusted score before applying any dimension weights. Present only with rawScore. }
               value:
                 description: Raw option IDs or rating, or explicitly permitted text when requested.
                 oneOf:

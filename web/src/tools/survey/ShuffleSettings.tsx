@@ -145,7 +145,7 @@ export function ShuffleSettings({ edit, page, offset, close }: {
     const pages = edit.edition.pages.with(page, { ...original, questions });
     const problem = shuffleIssue(pages);
     if (problem) return report(problem.message);
-    if (edit.changeEdition({ title: edit.edition.title, pages }, { report })) close();
+    if (edit.changeEdition({ pages }, { report })) close();
   }
   return <Modal title={title} onClose={close} wide>
     <div className="sq-shuffle">

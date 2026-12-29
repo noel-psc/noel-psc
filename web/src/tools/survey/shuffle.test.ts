@@ -44,11 +44,11 @@ it("requires the latest source to be earlier than the earliest target even for n
 
 it("does not enroll copies in an old group, and a partial reuse never leaves a dangling pool", () => {
   const source = [entry, lane, { ...note, shuffleGroup: "first" }];
-  const [one] = planReuse(source, new Set([entry.id]), source, 0).copy!();
+  const [one] = planReuse(source, new Set([entry.id]), source, 0).copy!().questions;
   expect(one.shuffleGroup).toBeUndefined();
   expect(one.shuffleOptions).toEqual(["bike", "walk"]);
   expect(makeQuestion(entry).shuffleGroup).toBeUndefined();
-  const copies = planReuse(source, new Set([entry.id, lane.id]), source, 0).copy!();
+  const copies = planReuse(source, new Set([entry.id, lane.id]), source, 0).copy!().questions;
   expect(copies[0].shuffleGroup).toBeTruthy();
   expect(copies[0].shuffleGroup).not.toBe(entry.shuffleGroup);
   expect(copies[0].shuffleGroup).toBe(copies[1].shuffleGroup);

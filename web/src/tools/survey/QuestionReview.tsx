@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { SurveyQuestion } from "./api";
+import type { SurveyEdition, SurveyQuestion } from "./api";
 import { conditionText, typeNames } from "./questionLabels";
+import { scoringItems } from "./scoring";
 import { FormattedText, SurveyFigure } from "./SurveyContent";
 import { blockPosition } from "./surveyModel";
 
@@ -27,11 +28,32 @@ function shufflePeers(question: SurveyQuestion, questions: SurveyQuestion[]) {
   return peers.join("、");
 }
 
+export function DimensionReview({ edition, language }: { edition: SurveyEdition; language?: string }) {
+  if (!edition.dimensions) return null;
+  const fields = new Map(scoringItems(edition).map(item => [item.field, item]));
+  return <section>
+    <h4 data-review-page={`${language ?? ""}dimensions`} tabIndex={-1}>{language ?? "来源"}研究计分</h4>
+    <ol>{edition.dimensions.map(d => <li key={d.id}>
+      <p><bdi>{d.title}</bdi></p>
+      <small>{d.method === "mean" ? "加权均分" : "加权总分"}，共 {d.items.length} 项，
+        {d.minimum && d.minimum < d.items.length ? `至少 ${d.minimum} 项有效时出分` : "全部有效时出分"}</small>
+      <ul>{d.items.map(({ field, weight = 1 }) => {
+        const item = fields.get(field)!;
+        return <li key={field}>
+          <bdi>{item.label}</bdi>　<bdi>{item.title.trim() ? item.title : "未填标题"}</bdi>
+          <small>{item.levels} 档，{item.reverse ? "反向" : "正向"}计分，权重 {weight}</small>
+        </li>;
+      })}</ul>
+    </li>)}</ol>
+  </section>;
+}
+
 export function QuestionReview({ question: q, questions }: { question: SurveyQuestion; questions: SurveyQuestion[] }) {
   return <>
     {q.type === "material" ? <small>{q.alternative !== undefined ? "阅读材料，每人随机看到一份正文" : "阅读材料，不计入题数"}</small> : <small>
       {typeNames[q.type]}{q.type === "rating" && "（1–5 分）"} · {q.rows && "默认"}{q.required ? "必答" : "选答"}
       {q.maxSelections && `，${q.rows ? "每行" : ""}最多选 ${q.maxSelections} 项`}
+      {q.reverse && "，反向计分（原分 1–5 对应题项分 5–1）"}
       {q.quote && "，提交时征求匿名摘引许可"}
     </small>}
     {q.when && <p className="survey-file-rule"><bdi>{conditionText(q.when, questions)}</bdi></p>}
@@ -48,11 +70,12 @@ export function QuestionReview({ question: q, questions }: { question: SurveyQue
     {q.rows && <dl>{q.rows.map((row, index) => <div key={row.id}>
       <dt>第 {index + 1} 行</dt>
       <dd><bdi><FormattedText text={row.title} marks={row.marks}/></bdi>{row.required !== undefined && (row.required ? "（必答）" : "（选答）")}
+        {row.reverse && `（反向计分，原分 1–${q.options!.length} 对应题项分 ${q.options!.length}–1）`}
         {row.image && <SurveyFigure image={row.image}/>}
       </dd>
       {row.when && <dd className="survey-file-rule"><bdi>{conditionText(row.when, questions)}</bdi></dd>}
       {row.special && <dd>特殊选项「<bdi><FormattedText text={row.special.title} marks={row.special.marks}/></bdi>」
-        {row.special.code && `，分析码 ${row.special.code}`}{q.type === "scale" && "，不计入均分"}
+        {row.special.code && `，分析码 ${row.special.code}`}{q.type === "scale" && "，算已答，不计分"}
         {row.special.image && <SurveyFigure image={row.special.image}/>}
       </dd>}
     </div>)}</dl>}

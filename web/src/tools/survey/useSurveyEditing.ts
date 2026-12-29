@@ -7,6 +7,7 @@ import { groupQuestions, type PageTransfer } from "./questionOrder";
 import { SurveyFileError } from "./fileSource";
 import { checkSaveSize } from "./surveyFiles";
 import { shuffleIssue } from "./shuffle";
+import { scoringIssue } from "./scoring";
 import { coverConflict, removeEnglishEdition } from "./appearance";
 import { allQuestions, answerFieldCount, editionFor, materialLimit, maxFields } from "./surveyModel";
 import { useToast } from "../../components/ToastContext";
@@ -98,7 +99,8 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
 
   function change(next: SurveyDefinition, { typing, target, report }: EditOptions = {}, version = language) {
     if (!typing) {
-      const issue = shuffleIssue(editionFor(next, version).pages) ?? coverConflict(next);
+      const selected = editionFor(next, version);
+      const issue = shuffleIssue(selected.pages) ?? coverConflict(next) ?? scoringIssue(selected);
       if (issue) {
         if (report) report(issue.message);
         else notify(issue.message, "error");
@@ -125,8 +127,8 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
     return true;
   }
 
-  function changeEdition(value: SurveyEdition, options?: EditOptions) {
-    return change(replaceEdition(definition, language, value), options);
+  function changeEdition(patch: Partial<SurveyEdition>, options?: EditOptions) {
+    return change(replaceEdition(definition, language, { ...edition, ...patch }), options);
   }
 
   function changeQuestions(items: SurveyQuestion[], options?: EditOptions & PageTransfer) {
@@ -134,7 +136,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
       notify(`每个语言版本最多 ${maxFields} 个作答项，矩阵和量表每行各算一项。`, "error");
       return false;
     }
-    return changeEdition({ title: edition.title, pages: groupQuestions(edition.pages, items, options) }, options);
+    return changeEdition({ pages: groupQuestions(edition.pages, items, options) }, options);
   }
 
   function switchLanguage(version: SurveyLanguage) {
@@ -183,7 +185,7 @@ export interface SurveyEditing {
   select: (id: string) => void;
   focus: (target: FocusTarget) => void;
   change: (value: SurveyDefinition, options?: EditOptions) => boolean;
-  changeEdition: (value: SurveyEdition, options?: EditOptions) => boolean;
+  changeEdition: (patch: Partial<SurveyEdition>, options?: EditOptions) => boolean;
   changeQuestions: (items: SurveyQuestion[], options?: EditOptions & PageTransfer) => boolean;
 }
 

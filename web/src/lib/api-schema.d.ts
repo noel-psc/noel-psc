@@ -290,7 +290,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read completed study records from both editions, newest first. No response credentials, receipts or raw text by default. */
+        /** Read completed study records, newest first. No response credentials, receipts or raw text by default. */
         get: operations["getSurveyAnalysis"];
         put?: never;
         post?: never;
@@ -1596,6 +1596,11 @@ export interface components {
             image?: components["schemas"]["SurveyImage"];
             /** @description Overrides the block setting when present. */
             required?: boolean;
+            /**
+             * @description Private v3 scale row only. Score K + 1 minus the position of the original shared level. Never applies to a row special.
+             * @enum {boolean}
+             */
+            reverse?: true;
             when?: components["schemas"]["SurveyCondition"];
             /** @description One additional unscored choice for this matrix or scale row only. ID and label must differ from all shared columns. */
             special?: {
@@ -1635,6 +1640,11 @@ export interface components {
             alternative?: string;
             /** @description Private v3 answer key for an unconditional required single choice. Exact match earns one point. */
             correct?: string;
+            /**
+             * @description Private v3 rating only. Score 6 minus the original value. Conditions always use the original answer.
+             * @enum {boolean}
+             */
+            reverse?: true;
             /**
              * @description Version 3 short or long text eligible for optional anonymous quotation.
              * @enum {boolean}
@@ -1682,6 +1692,11 @@ export interface components {
             /** @description Private v3 answer key for an unconditional required single choice. Exact match earns one point. */
             correct?: string;
             /**
+             * @description Private v3 rating only. Score 6 minus the original value. Conditions always use the original answer.
+             * @enum {boolean}
+             */
+            reverse?: true;
+            /**
              * @description Version 3 short or long text eligible for optional anonymous quotation.
              * @enum {boolean}
              */
@@ -1692,8 +1707,29 @@ export interface components {
             shuffleOptions?: string[];
             when?: components["schemas"]["SurveyCondition"];
         };
+        SurveyDimensionItem: {
+            /** @description A rating ID or scale.row key from this edition. */
+            field: string;
+            /** @description Positive relative weight. Omit for 1. */
+            weight?: number;
+        };
+        SurveyDimension: {
+            /** @description Stable within an edition. Reuse only for equivalent translations. */
+            id: string;
+            /** @description Unique single line per edition without surrounding whitespace. */
+            title: string;
+            /** @enum {string} */
+            method: "mean" | "sum";
+            /** @description Mean only. Required count of valid scores */
+            minimum?: number;
+            /** @description Distinct fields with the same level count. Missing values, row specials and hidden items contribute no weight or points. */
+            items: components["schemas"]["SurveyDimensionItem"][];
+        };
+        /** @description Private v3 only. Independent per edition. Up to 400 member references in total, unique IDs and titles. */
+        SurveyDimensions: components["schemas"]["SurveyDimension"][];
         SurveyEdition: {
             title: string;
+            dimensions?: components["schemas"]["SurveyDimensions"];
             pages: components["schemas"]["SurveyPage"][];
         };
         /** @description Up to 40 blocks, 200 answer fields and 40 image placements per edition. V1 and v2 have one plain-text page. V3 adds independent English content, sequential pages, private scoring, allocation, controlled text marks and illustrations. A material's image and bodyMarks go with its first body only. Independent alternativeImage and alternativeMarks require the second body. IDs and earlier-field references span pages within one edition. */
@@ -1702,6 +1738,7 @@ export interface components {
             format: "noel-survey/1" | "noel-survey/2" | "noel-survey/3";
             title: string;
             pages: components["schemas"]["SurveyPage"][];
+            dimensions?: components["schemas"]["SurveyDimensions"];
             english?: components["schemas"]["SurveyEdition"];
             appearance?: components["schemas"]["SurveyAppearance"];
         };
@@ -1877,6 +1914,21 @@ export interface components {
             /** Format: date-time */
             submittedAt: string;
         };
+        /** @description One final response. Score is absent when too few valid items; raw facts are retained. Sums require all items. Means divide by valid weight only. */
+        SurveyDimensionScore: {
+            valid: number;
+            weight: number;
+            weightedSum: number;
+            score?: number;
+        };
+        /** @description Unweighted across scored responses in this edition. No mean or median for zero scores, no sample deviation for fewer than two. */
+        SurveyDimensionStats: {
+            scored: number;
+            missing: number;
+            mean?: number;
+            median?: number;
+            deviation?: number;
+        };
         SurveyStudyStats: {
             started: number;
             /** @description Completed responses by original client within the requested language. */
@@ -1896,7 +1948,12 @@ export interface components {
             correctCounts: {
                 [key: string]: number;
             };
+            /** @description Objective points only. */
             scoreTotal: number;
+            /** @description By this edition's dimension IDs. Omitted when none are configured. */
+            dimensions?: {
+                [key: string]: components["schemas"]["SurveyDimensionStats"];
+            };
             quoteCounts: {
                 allow: number;
                 deny: number;
@@ -1937,7 +1994,12 @@ export interface components {
             scores: {
                 [key: string]: 0 | 1;
             };
+            /** @description Objective points only. */
             score: number;
+            /** @description All configured dimensions for this record's edition, including those with insufficient valid scores. Otherwise omitted. */
+            dimensions?: {
+                [key: string]: components["schemas"]["SurveyDimensionScore"];
+            };
             order?: components["schemas"]["SurveyOrder"];
             fields: {
                 [key: string]: {
@@ -1945,6 +2007,10 @@ export interface components {
                     status: "answered" | "blank" | "skipped";
                     /** @enum {integer} */
                     code?: 96 | 97 | 98 | 99;
+                    /** @description Original position on a reverse or dimension item. Absent for non-numeric answers including row specials. */
+                    rawScore?: number;
+                    /** @description Direction-adjusted score before applying any dimension weights. Present only with rawScore. */
+                    itemScore?: number;
                     /** @description Raw option IDs or rating, or explicitly permitted text when requested. */
                     value?: string | string[];
                 };
@@ -2878,6 +2944,8 @@ export interface operations {
     getSurveyAnalysis: {
         parameters: {
             query?: {
+                /** @description Review this edition only. Omit to export all editions. A missing edition is rejected. */
+                language?: components["schemas"]["SurveyLanguage"];
                 /** @description Include text only for explicitly permitted questions with opt-in consent. */
                 quotes?: boolean;
                 before?: number;

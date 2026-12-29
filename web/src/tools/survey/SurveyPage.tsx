@@ -9,6 +9,7 @@ import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyDraft } from "./api";
 import { SurveyPreview } from "./Respondent";
 import { SurveyAppearanceEditor } from "./SurveyAppearanceEditor";
+import { SurveyScoringEditor } from "./SurveyScoringEditor";
 import type { TrialRecord } from "./previewAnswers";
 import { SaveCheckDialog, SurveyChecks } from "./SurveyChecks";
 import { SurveyBatches } from "./SurveyBatches";
@@ -50,7 +51,7 @@ function ExportActions({ definition, close }: { definition: SurveyDraft["definit
   }
   return <>
     {definition.format === "noel-survey/3" && <p className="sq-setting-note sq-export-note">
-      导出的是私有文稿，包含各语言版本、已设置的两份材料正文和计分键。请妥善保管，勿发给填写者。
+      导出的是私有文稿，包含各语言版本、已设置的两份材料正文和计分键。反向和维度规则也会一并导出。请妥善保管，勿发给填写者。
     </p>}
     <button className="sq-item" type="button" onClick={() => download("md")}><FileText size={17}/>导出 Markdown</button>
     <button className="sq-item" type="button" onClick={() => download("json")}><FileJson size={17}/>导出 JSON</button>
@@ -102,7 +103,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [phone, setPhone] = useState(true);
   const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
-  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks" | "appearance">();
+  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks" | "appearance" | "scoring">();
   const [trialToSave, setTrialToSave] = useState<TrialRecord>();
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -259,11 +260,13 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       <button className="sq-item" disabled={!canSave} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
       {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
       {editing && <button className="sq-item" type="button" aria-haspopup="dialog" onClick={() => { closePanel(); setConfirm("appearance"); }}>填写外观</button>}
+      {editing && <button className="sq-item" type="button" aria-haspopup="dialog" onClick={() => { closePanel(); setConfirm("scoring"); }}>研究计分</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("checks"); }}><List size={17}/>路径检查</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("copy"); }}><Copy size={17}/>复制问卷</button>}
       {editing && <ExportActions definition={definition} close={closePanel}/>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
     </QuestionPanel>}
+    {visible && editing && confirm === "scoring" && <SurveyScoringEditor edit={author} close={() => setConfirm(undefined)}/>}
     {editing && confirm === "appearance" && <SurveyAppearanceEditor definition={definition} language={author.language} visible={visible}
       close={() => setConfirm(undefined)} onUnauthorized={onUnauthorized} apply={(next, report) => author.change(next, { report })}/>}
     {visible && (blocker.state === "blocked" ? <ConfirmDialog title="离开编辑页？" confirmLabel="放弃并离开" cancelLabel="继续编辑" danger

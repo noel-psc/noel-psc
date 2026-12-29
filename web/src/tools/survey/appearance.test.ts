@@ -14,7 +14,7 @@ const both: SurveyDefinition = { format: "noel-survey/3", title: "漫步", appea
   english: { title: "Walk", pages: [{ title: "East", questions: [] }] } };
 
 it("checks a reused special choice against the other language's pre-consent image", () => {
-  const copied = planReuse([source], new Set([source.id]), [], 0).copy!();
+  const copied = planReuse([source], new Set([source.id]), [], 0).copy!().questions;
   const draft = replaceEdition(both, "en", { title: "Walk", pages: [{ title: "East", questions: copied }] });
   expect(coverConflict(draft)?.path).toBe("appearance.cover.id");
   expect(coverConflict(both)).toBeUndefined();

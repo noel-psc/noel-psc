@@ -1,5 +1,6 @@
 import type { SurveyBatch, SurveyDefinition, SurveyEdition, SurveyPurpose, SurveyRecord } from "./api";
 import { answerKey } from "./core/fields";
+import { scoredKeys } from "./scoring";
 
 export const purposeNames: Record<SurveyPurpose, string> = { pilot: "预调查", live: "正式调查", demo: "演示" };
 export type StudyFileFormat = "json" | "csv" | "quotes";
@@ -10,9 +11,13 @@ const codes = { 96: "记不清或不确定", 97: "无法判断", 98: "未触发"
 function variables(definition: SurveyDefinition) {
   const fields = new Set<string>();
   const scores = new Set<string>();
+  const items = scoredKeys(definition);
+  if (definition.english) for (const key of scoredKeys(definition.english)) items.add(key);
+  const dimensions = new Set<string>();
   const orderedOptions = new Set<string>();
   let orderedPages = 0;
-  function add({ pages }: SurveyEdition) {
+  function add({ pages, dimensions: rules }: SurveyEdition) {
+    if (rules) for (const rule of rules) dimensions.add(rule.id);
     const prose = new Set<string>();
     for (const page of pages) {
       for (const q of page.questions) {
@@ -28,16 +33,19 @@ function variables(definition: SurveyDefinition) {
     return prose;
   }
   const prose = { zh: add(definition), en: definition.english && add(definition.english) };
-  return { fields, scores, prose, orderedPages, orderedOptions };
+  return { fields, scores, prose, orderedPages, orderedOptions, items, dimensions };
 }
 
 // The CSV contains only restricted identifiers, numeric values and enums.
 // Neither respondent prose nor author-supplied labels enter spreadsheet cells.
 function table(batch: StudyBatch, definition: SurveyDefinition) {
-  const { fields, scores, prose, orderedPages, orderedOptions } = variables(definition);
+  const { fields, scores, prose, orderedPages, orderedOptions, items, dimensions } = variables(definition);
   const header = ["record", "purpose", "revision", "language", "client", "variant", "duration_ms", "assigned_ms", "shown_ms", "quote", "score"];
   for (const key of scores) header.push(`score.${key}`);
   for (const key of fields) header.push(`value.${key}`, `status.${key}`, `code.${key}`);
+  for (const key of items) header.push(`rawScore.${key}`, `itemScore.${key}`);
+  for (const key of dimensions) header.push(`dimension.${key}.valid`, `dimension.${key}.weight`,
+    `dimension.${key}.weightedSum`, `dimension.${key}.score`);
   for (let i = 1; i <= orderedPages; i++) header.push(`order.page.${i}`);
   for (const key of orderedOptions) header.push(`order.options.${key}`);
   const lines = [`\ufeff${header.join(",")}\r\n`];
@@ -51,6 +59,14 @@ function table(batch: StudyBatch, definition: SurveyDefinition) {
           const item = Object.hasOwn(record.fields, key) ? record.fields[key] : undefined;
           const value = prose[record.language]?.has(key) ? undefined : item?.value;
           row.push(Array.isArray(value) ? value.join("|") : value, item?.status, item?.code);
+        }
+        for (const key of items) {
+          const item = Object.hasOwn(record.fields, key) ? record.fields[key] : undefined;
+          row.push(item?.rawScore, item?.itemScore);
+        }
+        for (const key of dimensions) {
+          const facts = record.dimensions && Object.hasOwn(record.dimensions, key) ? record.dimensions[key] : undefined;
+          row.push(facts?.valid, facts?.weight, facts?.weightedSum, facts?.score);
         }
         for (let i = 0; i < orderedPages; i++) {
           const page = record.order?.pages[i];
@@ -81,7 +97,7 @@ export function studyFile(batch: StudyBatch, definition: SurveyDefinition, forma
   const header = quotes ? { format: "noel-survey-quotes/1", ...meta } : {
     format: "noel-survey-analysis/1", ...meta, definition, codes,
     scope: "仅含本批次已交回的答卷，未排除任何样本。不含开放原话。时长单位为毫秒，分配与呈现从开始作答计时。",
-    scoring: "仅对带 correct 的单选题计分。匹配得 1 分，否则 0 分。量表和分析码不计入客观题总分。",
+    scoring: "客观题只合计带 correct 的单选题，匹配得 1 分，否则 0 分。原分从 1 起，反向题项分为档数加 1 减原分。维度另计：只用有效项，均分按有效权重和相除，总分须全部有效。缺分不补零。",
   };
   const parts = [JSON.stringify(header).slice(0, -1) + (quotes ? ',"quotes":[' : ',"records":[')];
   function appendItem(item: unknown) {

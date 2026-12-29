@@ -97,6 +97,7 @@ export function MatrixRows({ index, block, edit, visible, showContent, remove, r
               else if (result) update(result.rows, field(result.last));
             }}/>
           <div className="sq-option-tools">
+            {row.reverse && <small title="在问卷操作的研究计分中调整">反向</small>}
             {row.required !== undefined && <small>{row.required ? "必答" : "选答"}</small>}
             <button type="button" className="sq-tool" aria-label={`${label}设置`} aria-haspopup="dialog" title="行设置"
               onClick={event => setMenu({ at, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>

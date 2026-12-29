@@ -38,5 +38,5 @@ export function shuffleTrial(current: SurveyEdition & { round?: number }, random
     for (const slots of groups.values()) cycle(questions ??= page.questions.slice(), slots, random);
     return questions ? { ...page, questions } : page;
   });
-  return { title: current.title, pages, round: (current.round ?? 0) + 1 };
+  return { title: current.title, pages, dimensions: current.dimensions, round: (current.round ?? 0) + 1 };
 }

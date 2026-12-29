@@ -14,6 +14,10 @@ export type SurveyProgress = Schemas["SurveyProgress"];
 export type SurveyAnswers = Schemas["SurveyAnswers"];
 export type SurveyAnalysis = Schemas["SurveyAnalysis"];
 export type SurveyRecord = Schemas["SurveyRecord"];
+export type SurveyDimension = Schemas["SurveyDimension"];
+export type SurveyDimensionItem = Schemas["SurveyDimensionItem"];
+export type SurveyDimensionScore = Schemas["SurveyDimensionScore"];
+export type SurveyDimensionStats = Schemas["SurveyDimensionStats"];
 export type SurveyStudyStats = Schemas["SurveyStudyStats"];
 export type SurveyQuestion = Schemas["SurveyQuestion"];
 export type SurveyImage = Schemas["SurveyImage"];
@@ -77,8 +81,9 @@ export const surveyApi = {
     if (before !== undefined) params.set("before", String(before));
     return requestJSON<SurveyComments>(`${batch(code, id)}/comments?${params}`);
   },
-  analysis: (code: string, id: string, quotes: boolean, before?: number) => {
+  analysis: (code: string, id: string, quotes: boolean, before?: number, language?: SurveyLanguage) => {
     const params = new URLSearchParams({ quotes: String(quotes) });
+    if (language) params.set("language", language);
     if (before !== undefined) params.set("before", String(before));
     return requestJSON<SurveyAnalysis>(`${batch(code, id)}/analysis?${params}`);
   },

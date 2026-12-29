@@ -1,9 +1,8 @@
 import { useCallback, useState } from "react";
 import { Modal } from "../../components/Modal";
 import { surveyApi, type SurveyDefinition, type SurveyLanguage, type SurveyQuestion } from "./api";
-import { replaceEdition } from "./choiceEditing";
 import { FormattedText } from "./SurveyContent";
-import { QuestionReview } from "./QuestionReview";
+import { DimensionReview, QuestionReview } from "./QuestionReview";
 import { typeNames } from "./questionLabels";
 import { planReuse } from "./questionReuse";
 import { allQuestions, blockLabel, editionFor } from "./surveyModel";
@@ -20,13 +19,14 @@ interface Destination {
   close: () => void;
 }
 
-function Selection({ source, definition, edit, page, offset, close }: Destination & { source: SurveyDefinition }) {
+function Selection({ source, edit, page, offset, close }: Destination & { source: SurveyDefinition }) {
   const [language, setLanguage] = useState<SurveyLanguage>(source.english ? edit.language : "zh");
   const [selected, select] = useState<Set<string>>(() => new Set());
   const [failure, setFailure] = useState("");
   const edition = editionFor(source, language);
   const questions = allQuestions(edition);
-  const { missing, issue, copy } = planReuse(questions, selected, edit.questions, page);
+  const { missing, issue, copy, included, partial } = planReuse(questions, selected, edit.questions, page,
+    { source: edition.dimensions, destination: edit.edition.dimensions });
 
   function toggle(items: SurveyQuestion[], checked: boolean) {
     const next = new Set(selected);
@@ -40,11 +40,10 @@ function Selection({ source, definition, edit, page, offset, close }: Destinatio
 
   function insert() {
     if (!copy) return;
-    const added = copy();
+    const { questions: added, dimensions } = copy();
     const into = edit.edition.pages[page];
     const pages = edit.edition.pages.with(page, { ...into, questions: into.questions.toSpliced(offset, 0, ...added) });
-    const updated = replaceEdition(definition, edit.language, { title: edit.edition.title, pages });
-    if (edit.change(updated, { target: { field: added[0].id }, report: setFailure })) close();
+    if (edit.changeEdition({ pages, dimensions }, { target: { field: added[0].id }, report: setFailure })) close();
   }
 
   return <>
@@ -81,12 +80,17 @@ function Selection({ source, definition, edit, page, offset, close }: Destinatio
           })}</ol>
         </section>;
       })}
+      {edition.dimensions && <DimensionReview edition={edition}/>}
     </div> : <p className="survey-file-note">这一版还没有题目。</p>}
     {missing.length > 0 && <div className="reuse-dependencies">
       <p role="status">还需前置题：{missing.map(q => blockLabel(questions, questions.indexOf(q))).join("、")}。</p>
       <button type="button" className="sq-action" onClick={() => toggle(missing, true)}>补选前置题</button>
     </div>}
     {(failure || issue) && <p className="workspace-error" role="alert">{failure || issue}</p>}
+    {(!!included.length || !!partial.length) && <p role="status" className="survey-file-note reuse-dimensions">
+      {!!included.length && `另建 ${included.length} 个完整维度，同名时自动编号。`}
+      {!!partial.length && `未选齐成员，不带入：${partial.map(title => `「${title}」`).join("、")}。`}
+    </p>}
     <p className="survey-file-note">按原顺序插入{edit.hasEnglish && (edit.language === "en" ? "英文版" : "中文版")}第 {page + 1} 页，不带来源的分页和锁答。
       {questions.some(q => q.shuffleGroup && selected.has(q.id)) && "同一随机组选入两题以上时另成一组，只选一题则位置固定。"}</p>
     <footer>

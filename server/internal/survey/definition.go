@@ -29,13 +29,15 @@ type definition struct {
 	Format     string                `json:"format"`
 	Title      *string               `json:"title"`
 	Pages      []page                `json:"pages"`
+	Dimensions optional[[]dimension] `json:"dimensions,omitzero"`
 	English    optional[edition]     `json:"english,omitzero"`
 	Appearance optional[*appearance] `json:"appearance,omitzero"`
 }
 
 type edition struct {
-	Title *string `json:"title"`
-	Pages []page  `json:"pages"`
+	Title      *string               `json:"title"`
+	Pages      []page                `json:"pages"`
+	Dimensions optional[[]dimension] `json:"dimensions,omitzero"`
 }
 
 type page struct {
@@ -62,6 +64,7 @@ type question struct {
 	AlternativeMarks marks                  `json:"alternativeMarks,omitzero"`
 	AlternativeImage optional[illustration] `json:"alternativeImage,omitzero"`
 	Correct          optional[string]       `json:"correct,omitzero"`
+	Reverse          optional[bool]         `json:"reverse,omitzero"`
 	Quote            optional[bool]         `json:"quote,omitzero"`
 	ShuffleGroup     optional[string]       `json:"shuffleGroup,omitzero"`
 	ShuffleOptions   optional[[]string]     `json:"shuffleOptions,omitzero"`
@@ -89,6 +92,7 @@ type row struct {
 	Required optional[bool]         `json:"required,omitzero"`
 	When     condition              `json:"when,omitzero"`
 	Special  optional[option]       `json:"special,omitzero"`
+	Reverse  optional[bool]         `json:"reverse,omitzero"`
 }
 
 // An omitted row override inherits its block. Explicit false and an empty
@@ -258,9 +262,14 @@ func validBody(body string, publish bool) bool {
 	return validTitle(&body, 8000, publish) && !strings.ContainsAny(body, "\r\v\f\u0085\u2028\u2029")
 }
 
+func (d *definition) useEnglish() {
+	en := &d.English.value
+	d.Title, d.Pages, d.Dimensions = en.Title, en.Pages, en.Dimensions
+}
+
 func (d definition) forLanguage(language string) (definition, error) {
 	if language == "en" && d.English.set {
-		d.Title, d.Pages = d.English.value.Title, d.English.value.Pages
+		d.useEnglish()
 	} else if language != "zh" {
 		return definition{}, invalid("这份问卷没有所选语言的入口")
 	}
@@ -328,6 +337,9 @@ func (q *question) validateStudy(study, publish bool, previous map[string]answer
 	if q.Quote.set && (!study || !q.Quote.value || q.Type != "short" && q.Type != "long") {
 		return invalid("只有研究卷的文字题可以列入摘引范围")
 	}
+	if q.Reverse.set && (!study || !q.Reverse.value || q.Type != "rating") {
+		return invalid("题目反向计分仅用于第 3 版评分题，量表请逐行设置")
+	}
 	if q.Correct.set {
 		i := q.Options.index(q.Correct.value)
 		if !study || q.Type != "single" || !*q.Required || q.When.Op != "" || i < 0 || q.Options[i].Code.set {
@@ -356,6 +368,9 @@ func (q *question) validateStudy(study, publish bool, previous map[string]answer
 		if !r.Marks.fit(*r.Title, study) || r.Special.set && !r.Special.value.Marks.fit(*r.Special.value.Title, study) {
 			return invalid(fmt.Sprintf("第 %d 行的文字样式需要第 3 版问卷，范围不能超出行标题或特殊选项文字", i+1))
 		}
+		if r.Reverse.set && (!study || !r.Reverse.value || q.Type != "scale") {
+			return invalid(fmt.Sprintf("第 %d 行的反向计分仅用于第 3 版量表行", i+1))
+		}
 		if !r.Special.value.validCode(study) {
 			return invalid("行特殊选项只可在研究卷中标为 96 或 97")
 		}
@@ -383,7 +398,7 @@ func (d definition) validate(publish bool) error {
 	}
 	if d.English.set {
 		// Keep both cover IDs in scope while validating the English illustrations.
-		d.Title, d.Pages = d.English.value.Title, d.English.value.Pages
+		d.useEnglish()
 		if err := d.validateEdition(publish); err != nil {
 			return invalid("英文版：" + err.Error())
 		}
@@ -474,6 +489,11 @@ func (d definition) validateEdition(publish bool) error {
 	}
 	if len(previous) > maxFields || publish && len(previous) == 0 {
 		return invalid("每版最多有 200 个作答项，发布时至少有一个作答项")
+	}
+	if d.Dimensions.set {
+		if err := d.validateDimensions(previous); err != nil {
+			return err
+		}
 	}
 	if len(groups) != 0 {
 		return d.validateGroupDependencies(groups)
