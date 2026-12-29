@@ -5,6 +5,7 @@ import { surveyLook } from "./SurveyLook";
 import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveyStyle, SurveySubmission } from "./api";
 import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
 import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
+import { focusFrame, navigation } from "./core/focus";
 import "./survey-theme.css";
 import "./respondent.css";
 
@@ -82,6 +83,8 @@ type Quote = SurveyProgressRequest["quote"];
 interface Pagination {
   pageIndex: number;
   pageCount: number;
+  position?: string;
+  onTurn: (position: string, errors: boolean) => void;
   onBack?: () => void;
   quoteTitles?: string[];
   quote?: Quote;
@@ -142,7 +145,9 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
   const quoteId = `${prefix}-quote`;
   const english = language === "en";
   const last = !pages || pages.pageIndex === pages.pageCount - 1;
-  const askQuote = last && !!pages?.quoteTitles?.length;
+  const frame = focusFrame(path, pages?.position, english);
+  const askQuote = last && !frame?.next && !!pages?.quoteTitles?.length;
+  const lockBoundary = !last && !frame?.next && page.lockAfter;
   const [loading, setLoading] = useState(0);
   const waitForImage = useCallback(() => {
     setLoading(n => n + 1);
@@ -151,8 +156,8 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
   const pendingImages = loading > 0;
   const onImagesChange = pages?.onImagesChange;
   useLayoutEffect(() => onImagesChange?.(!pendingImages), [pendingImages, onImagesChange]);
-  const locked = offline || pages?.confirming;
-  const disabled = locked || pendingImages;
+  const backDisabled = pages?.confirming || (offline && !frame?.previous);
+  const disabled = pages?.confirming || (offline && !frame?.next) || pendingImages;
   const [consented, setConsented] = useState(live?.draft?.consented ?? false);
   const [serverError, setServerError] = useState(error);
   const rejection = useRef<HTMLParagraphElement>(null);
@@ -161,23 +166,31 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
   // The editor can change page count or upgrade a draft under a live preview.
   // Only a turn requested by the reader may move focus into that preview.
   const turning = useRef(false);
+  const seek = useRef<string | undefined>(undefined);
   const previewing = !!preview;
+  const position = pages?.position;
   useLayoutEffect(() => {
-    if (rejection.current) rejection.current.focus();
+    if (seek.current) {
+      const input = document.getElementById(seek.current);
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
+      seek.current = undefined;
+    } else if (rejection.current) rejection.current.focus();
     else if (pageIndex !== undefined && (!previewing || turning.current)) {
-      heading.current?.focus({ preventScroll: true });
+      const prompt = turning.current && position ? heading.current?.parentElement?.querySelector<HTMLElement>("[data-prompt]") : null;
+      (prompt ?? heading.current)?.focus({ preventScroll: true });
       heading.current?.scrollIntoView({ block: "start" });
     }
     turning.current = false;
-  }, [pageIndex, previewing]);
+  }, [pageIndex, position, previewing]);
   const { answers, visible, eligible, answered } = path;
   const wide = page.questions.some(question => question.type === "matrix" || question.type === "matrix_multiple");
   const hasGrid = wide || page.questions.some(question => question.type === "scale");
   const Title = preview ? "h2" : "h1";
   const PageTitle = preview ? "h3" : "h2";
-  const submitLabel = !last ? page.lockAfter ? english ? "Lock answers and continue" : "确认锁答并继续"
-    : english ? "Next page" : "下一页" : preview ? preview.submit
-    : english ? "Submit survey" : "提交问卷";
+  const submitLabel = frame?.next?.label ?? (lockBoundary ? english ? "Lock answers and continue" : "确认锁答并继续"
+    : !last ? english ? "Next page" : "下一页" : preview ? preview.submit
+    : english ? "Submit survey" : "提交问卷");
 
   function changeAnswer(id: string, value: Answers[string]) {
     const next = answerPath(questions ?? page.questions, { ...answers, [id]: value }, language, questions ? page : undefined);
@@ -187,18 +200,23 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
   }
 
   function proceed(back = false) {
-    if ((!pages && !eligible) || (back ? locked : disabled)) return;
-    // Back may save a partial page, but cannot save overlong text.
-    const first = visible.find(item => item.error && (!back || item.fields.some(field => field.tooLong)))?.fields.find(field => field.error);
-    const target = live && !consented ? consentId : first && controlId(first.key);
+    if ((!pages && !eligible) || (back ? backDisabled : disabled)) return;
+    const move = navigation(path, frame, back);
+    const target = live && !consented ? consentId : move.kind === "invalid" ? controlId(move.field) : undefined;
     if (target) {
+      if (frame && move.kind === "invalid" && move.position !== position) {
+        seek.current = target;
+        pages!.onTurn(move.position, true);
+        return;
+      }
       onInvalid();
       const control = document.getElementById(target);
       control?.focus({ preventScroll: true });
       control?.scrollIntoView({ block: "center" });
     } else {
       turning.current = true;
-      if (back) pages?.onBack?.();
+      if (move.kind === "turn") pages!.onTurn(move.position, false);
+      else if (back) pages?.onBack?.();
       else onSubmit();
     }
   }
@@ -210,7 +228,8 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
 
   return (
     <SurveyPresentation value={{ respondent: !preview, english, waitForImage }}>
-    <form className="respondent" lang={english ? "en" : "zh-CN"} {...surveyLook(look)} data-grid={wide || undefined} onSubmit={submit} noValidate autoComplete="off">
+    <form className="respondent" lang={english ? "en" : "zh-CN"} {...surveyLook(look)} data-layout={look?.layout}
+      data-grid={wide || undefined} onSubmit={submit} noValidate autoComplete="off">
       <div className="respondent-body">
         <Title ref={heading} tabIndex={pages ? -1 : undefined} className="respondent-title">{title.trim() || (english ? "Untitled survey" : "未命名问卷")}</Title>
         {serverError && <p ref={rejection} tabIndex={-1} role="alert">{serverError}</p>}
@@ -231,31 +250,33 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
           {page.title.trim() && <PageTitle>{page.title}</PageTitle>}
         </div> : page.title.trim() && <PageTitle className="respondent-subtitle">{page.title}</PageTitle>}
         {visible.map((block, index) => {
+          if (frame && index !== frame.index) return null;
           const { question } = block;
           if (question.type === "material") {
             return <section key={question.id} className="respondent-material" data-question={question.id}>
-              <PageTitle tabIndex={-1} id={controlId(question.id)}><FormattedText text={question.title || (english ? "Reading passage" : "阅读材料")} marks={question.marks}/></PageTitle>
+              <PageTitle data-prompt tabIndex={-1} id={controlId(question.id)}><FormattedText text={question.title || (english ? "Reading passage" : "阅读材料")} marks={question.marks}/></PageTitle>
               <MaterialContents material={question}/>
             </section>;
           }
-          const next = visible[index + 1];
-          return <Question key={question.id} english={english} block={block} controlId={controlId}
+          const next = !frame && visible[index + 1];
+          return <Question key={question.id} english={english} block={block} controlId={controlId} focused={!!frame}
             next={next ? controlId(next.fields[0]?.key ?? next.question.id) : askQuote ? quoteId : submitId}
             answers={answers} errors={errors} onChange={changeAnswer} />;
         })}
         {pages && !visible.length && <p className="respondent-empty">{english ? "No questions apply on this page." : "本页没有需要回答的问题。"}</p>}
         {askQuote && pages && <QuotePermission english={english} pages={pages} id={quoteId} />}
         {pendingImages ? <p className="respondent-empty" role="status">{english ? "Waiting for the images on this page." : "请等待本页插图加载完成。"}</p> : pages?.status}
-        {offline && <p role="alert">{english ? "You are offline. Reconnect to continue." : "网络已断开，答案尚未提交。请联网后继续。"}</p>}
-        {!last && page.lockAfter && <p className="respondent-lock" id={`${prefix}-lock`}>{english
+        {offline && <p role="alert">{frame?.next ? english ? "You are offline. Reconnect before leaving this page." : "网络已断开，可继续作答，翻页或交卷前请联网。"
+          : english ? "You are offline. Reconnect to continue." : "网络已断开，答案尚未提交。请联网后继续。"}</p>}
+        {lockBoundary && <p className="respondent-lock" id={`${prefix}-lock`}>{english
           ? "After you continue, you cannot go back to change answers on this page or earlier pages."
           : "继续后不能返回修改本页及之前的答案。"}</p>}
         {pages || eligible ? (
           <div className="respondent-progress">
-            {pages?.onBack && <button type="button" className="respondent-clear" disabled={locked}
-              onClick={() => proceed(true)}>{english ? "Previous page" : "上一页"}</button>}
+            {(frame?.previous || pages?.onBack) && <button type="button" className="respondent-clear" disabled={backDisabled}
+              onClick={() => proceed(true)}>{frame?.previous?.label ?? (english ? "Previous page" : "上一页")}</button>}
             <button className="respondent-submit" type="submit" id={submitId} disabled={disabled}
-              aria-describedby={!last && page.lockAfter ? `${prefix}-lock` : undefined}>{submitLabel}</button>
+              aria-describedby={lockBoundary ? `${prefix}-lock` : undefined}>{submitLabel}</button>
             {eligible > 0 && look?.progress !== "hidden" && <p role="status">
               {english ? `${answered} of ${eligible} answered` : `已答 ${answered} / ${eligible} ${hasGrid ? "项" : "题"}`}
               {look?.progress === "bar" && <progress className="respondent-meter" aria-hidden="true" value={answered} max={eligible}/>}
@@ -307,6 +328,7 @@ type Block = AnswerPath["visible"][number];
 
 interface QuestionProps {
   english: boolean;
+  focused: boolean;
   block: Block;
   controlId: (key: string) => string;
   next: string;
@@ -339,7 +361,7 @@ function scalePresentation(question: SurveyQuestion, english: boolean): ScalePre
   return { levels, compact: compactScale(question) };
 }
 
-function Question({ english, block, controlId, next, answers, errors, onChange }: QuestionProps) {
+function Question({ english, block, controlId, next, answers, errors, onChange, focused }: QuestionProps) {
   const [review, setReview] = useState<HTMLButtonElement>();
   const { number, material } = block;
   const { id, label, title, type, required, maxSelections } = block.question;
@@ -363,7 +385,7 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
     <legend>
       <span className="respondent-heading">
         <span>
-          <span id={`${control}-label`}>
+          <span id={`${control}-label`} tabIndex={focused ? -1 : undefined} data-prompt={focused || undefined}>
             <span className="respondent-number" aria-hidden={!label}>{label ?? `${number}.`}</span>{" "}
             <span>{title.trim() ? <FormattedText text={title} marks={block.question.marks}/> : !label && (english ? `Question ${number}` : `第 ${number} 题`)}</span>
           </span>

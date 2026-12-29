@@ -1504,6 +1504,11 @@ export interface components {
              * @enum {string}
              */
             progress?: "bar" | "hidden";
+            /**
+             * @description Show one visible block at a time within the existing page. Use the same page moves and answer keys as the default continuous layout.
+             * @enum {string}
+             */
+            layout?: "focus";
         };
         /** @description Private version 3 release settings. Covers are extra placements visible before consent and may not reference any in-form illustration in either edition. An absent English cover never inherits the other one. */
         SurveyAppearance: {
@@ -1519,6 +1524,11 @@ export interface components {
              * @enum {string}
              */
             progress?: "bar" | "hidden";
+            /**
+             * @description Show one visible block at a time within the existing page. Use the same page moves and answer keys as the default continuous layout.
+             * @enum {string}
+             */
+            layout?: "focus";
             cover?: components["schemas"]["SurveyImage"];
             englishCover?: components["schemas"]["SurveyImage"];
         };
@@ -1843,10 +1853,12 @@ export interface components {
             answers: components["schemas"]["SurveyAnswers"];
             canBack: boolean;
             /**
-             * @description Confirm rendering of this page before navigation.
+             * @description Confirm the assigned material has rendered before advancing beyond this page.
              * @enum {boolean}
              */
             confirmDisplay?: true;
+            /** @description In focus layout only and only while awaiting display confirmation, the ID of the material to show before reporting shown. It identifies neither the variant nor a session. Earlier blocks can still be edited and revisited. */
+            displayAt?: string;
             /** @description Titles covered by voluntary consent, only offered on the final page. */
             quoteTitles?: string[];
         };

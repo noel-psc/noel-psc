@@ -5,6 +5,7 @@ type surveyStyle struct {
 	Palette  optional[string] `json:"palette,omitzero"`
 	Font     optional[string] `json:"font,omitzero"`
 	Progress optional[string] `json:"progress,omitzero"`
+	Layout   optional[string] `json:"layout,omitzero"`
 }
 
 type appearance struct {
@@ -40,6 +41,9 @@ func (a *appearance) validate(english bool) error {
 	}
 	if a.Progress.set && a.Progress.value != "bar" && a.Progress.value != "hidden" {
 		return invalid("填写进度仅可指定进度线或隐藏已答数")
+	}
+	if a.Layout.set && a.Layout.value != "focus" {
+		return invalid("逐题填写请指定 focus，连续填写时省略 layout")
 	}
 	if a.EnglishCover.set && !english {
 		return invalid("请先添加英文版，再设置英文版封面")

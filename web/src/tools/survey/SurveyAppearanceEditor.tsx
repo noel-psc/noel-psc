@@ -13,6 +13,7 @@ import "./survey-appearance-editor.css";
 const choices = [
   ["palette", "色板", [[undefined, "素纸"], ["cyanotype", "蓝晒"], ["letter", "信笺"]]],
   ["font", "标题字体", [[undefined, "默认"], ["serif", "宋体"]]],
+  ["layout", "页内填写", [[undefined, "连续"], ["focus", "逐题"]]],
   ["progress", "本页进度", [[undefined, "数字"], ["bar", "进度线"], ["hidden", "隐藏"]]],
 ] as const;
 
@@ -80,7 +81,7 @@ export function SurveyAppearanceEditor({ definition, language, visible, close, o
     const cover = cleanCover(candidate?.cover, original?.cover);
     const englishCover = cleanCover(candidate?.englishCover, original?.englishCover);
     if (candidate?.palette === original?.palette && candidate?.font === original?.font && candidate?.progress === original?.progress &&
-      cover === original?.cover && englishCover === original?.englishCover) return close();
+      candidate?.layout === original?.layout && cover === original?.cover && englishCover === original?.englishCover) return close();
     const next = candidate && { ...candidate, ...(cover && { cover }), ...(englishCover && { englishCover }) };
     if (apply(withAppearance(definition, next), report)) close();
   }

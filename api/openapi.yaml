@@ -2135,6 +2135,7 @@ components:
         palette: { type: string, enum: [cyanotype, letter] }
         font: { type: string, enum: [serif], description: Use the local serif face for headings, not controls. }
         progress: { type: string, enum: [bar, hidden], description: Add an answered-fields bar or hide this count. Page number and lock warnings remain. }
+        layout: { type: string, enum: [focus], description: Show one visible block at a time within the existing page. Use the same page moves and answer keys as the default continuous layout. }
     SurveyAppearance:
       type: object
       minProperties: 1
@@ -2507,7 +2508,11 @@ components:
               items: { $ref: '#/components/schemas/SurveyStepQuestion' }
         answers: { $ref: '#/components/schemas/SurveyAnswers' }
         canBack: { type: boolean }
-        confirmDisplay: { type: boolean, enum: [true], description: Confirm rendering of this page before navigation. }
+        confirmDisplay: { type: boolean, enum: [true], description: Confirm the assigned material has rendered before advancing beyond this page. }
+        displayAt:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,63}$'
+          description: In focus layout only and only while awaiting display confirmation, the ID of the material to show before reporting shown. It identifies neither the variant nor a session. Earlier blocks can still be edited and revisited.
         quoteTitles:
           type: array
           description: Titles covered by voluntary consent, only offered on the final page.

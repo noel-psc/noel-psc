@@ -13,6 +13,7 @@ type surveyStep struct {
 	Answers        map[string]any `json:"answers"`
 	CanBack        bool           `json:"canBack"`
 	ConfirmDisplay bool           `json:"confirmDisplay,omitempty"`
+	DisplayAt      string         `json:"displayAt,omitempty"`
 	QuoteTitles    []string       `json:"quoteTitles,omitempty"`
 }
 
@@ -150,6 +151,9 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string, order
 			item.AlternativeMarks = nil
 			item.AlternativeImage = optional[illustration]{}
 			step.ConfirmDisplay = a.ShownAt == 0
+			if step.ConfirmDisplay && d.focused() {
+				step.DisplayAt = item.ID
+			}
 		}
 		if last && item.Quote.value {
 			step.QuoteTitles = append(step.QuoteTitles, item.quoteTitle())

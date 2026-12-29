@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SurveyAnswers, SurveyDefinition, SurveyLanguage, SurveyProgressRequest } from "./api";
 import { answerPath } from "./core/answers";
+import { focusPosition } from "./core/focus";
 import { previewEdition, type TrialRecord } from "./previewAnswers";
 import { ResponseForm } from "./ResponseForm";
 import { hasShuffle } from "./shuffle";
@@ -18,6 +19,7 @@ export type PreviewState = {
   variant?: "A" | "B";
   shuffle?: TrialShuffle;
   pageIndex?: number;
+  position?: string;
   quote?: SurveyProgressRequest["quote"];
 };
 export const emptyPreview: PreviewState = { answers: {}, done: false, errors: false };
@@ -81,17 +83,25 @@ export function SurveyPreview({ definition, state, onChange, settingsHost, onChe
 
   const last = pageIndex === pageCount - 1;
   const back = pageIndex > 0 && !edition.pages[pageIndex - 1].lockAfter;
+  const focused = definition.appearance?.layout === "focus";
+  const position = focused ? focusPosition(path, state.position) : undefined;
+  function goBack() {
+    const previous = edition.pages[pageIndex - 1];
+    const position = focused ? focusPosition(answerPath(questions, path.answers, language, previous), undefined, true) : undefined;
+    onChange({ ...state, pageIndex: pageIndex - 1, answers: path.answers, position, errors: false, quote: undefined });
+  }
   return <>{settings}<ResponseForm key={`${language}-${variant}-${state.shuffle?.round ?? 0}`} language={language} title={edition.title}
     preview={{ submit: english ? "Finish preview" : "提交试填", empty: "添加第一题后，可以在这里试填。" }}
     page={page} look={definition.appearance} questions={study ? questions : undefined} path={path} errors={state.errors}
     pages={study ? {
-      pageIndex, pageCount,
-      onBack: back ? () => onChange({ ...state, pageIndex: pageIndex - 1, answers: path.answers, errors: false, quote: undefined }) : undefined,
+      pageIndex, pageCount, position,
+      onTurn: (position, errors) => onChange({ ...state, answers: path.answers, position, errors }),
+      onBack: back ? goBack : undefined,
       quoteTitles: last ? questions.filter(q => q.quote).map(q => q.label ? `${q.label} ${q.title}` : q.title) : undefined,
       quote: state.quote, onQuote: quote => onChange({ ...state, quote }),
     } : undefined}
     onAnswer={next => onChange({ ...state, answers: next.answers })}
     onInvalid={() => onChange({ ...state, errors: true })}
-    onSubmit={() => onChange({ ...state, answers: path.answers, done: last, errors: false, pageIndex: last ? pageIndex : pageIndex + 1 })} />
+    onSubmit={() => onChange({ ...state, answers: path.answers, done: last, errors: false, position: undefined, pageIndex: last ? pageIndex : pageIndex + 1 })} />
   </>;
 }

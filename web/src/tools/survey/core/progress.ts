@@ -2,10 +2,11 @@ import type {
   StudyInvitation, SurveyAnswers, SurveyProgress, SurveyProgressRequest, SurveyReceipt, SurveyStep, SurveyStyle,
 } from "../api";
 import { answerPath, submittedAnswers, type AnswerPath } from "./answers";
+import { focusPosition } from "./focus";
 
 export type StudyHeader = Omit<StudyInvitation, "notice" | "cover">;
 export type Quote = SurveyProgressRequest["quote"];
-export type PageDraft = { revision: number; answers: SurveyAnswers; quote?: Quote };
+export type PageDraft = { revision: number; answers: SurveyAnswers; quote?: Quote; position?: string };
 // A resume request carries no answers. Restore local edits only after the
 // server has established that this is still the exact same revision.
 export type SavedStudy = { study: StudyHeader; request: SurveyProgressRequest; draft?: PageDraft };
@@ -18,7 +19,7 @@ export type Transfer = {
 export type Stage =
   | { kind: "invitation"; invitation: StudyInvitation }
   | { kind: "waiting"; transfer: Transfer }
-  | { kind: "page"; step: SurveyStep; sessionId: string; path: AnswerPath; quote?: Quote; errors: boolean; rejected?: boolean; display?: Transfer };
+  | { kind: "page"; step: SurveyStep; sessionId: string; path: AnswerPath; quote?: Quote; position?: string; errors: boolean; rejected?: boolean; display?: Transfer };
 export type ActivePage = Extract<Stage, { kind: "page" }>;
 export type Outcome = Stage | { kind: "finish"; result: SurveyReceipt | 400 | 403 | 404 | 410 };
 
@@ -31,7 +32,8 @@ function header({ title, language, expiresAt, pageCount, style }: StudyHeader): 
     if (style.palette === "cyanotype" || style.palette === "letter") safe.palette = style.palette;
     if (style.font === "serif") safe.font = style.font;
     if (style.progress === "bar" || style.progress === "hidden") safe.progress = style.progress;
-    if (safe.palette || safe.font || safe.progress) value.style = safe;
+    if (style.layout === "focus") safe.layout = style.layout;
+    if (safe.palette || safe.font || safe.progress || safe.layout) value.style = safe;
   }
   return value;
 }
@@ -57,19 +59,20 @@ export function pageRequest(sessionId: string, step: SurveyStep, action: "back" 
   return request;
 }
 
-export function restorePage(study: StudyHeader, step: SurveyStep, draft?: PageDraft) {
+export function restorePage(study: StudyHeader, step: SurveyStep, draft?: PageDraft, fromEnd = false) {
   const current = draft?.revision === step.revision ? draft : undefined;
   const path = answerPath(step.page.questions, current?.answers ?? step.answers, study.language);
-  return { path, quote: step.quoteTitles?.length ? current?.quote : undefined };
+  const position = study.style?.layout === "focus" ? focusPosition(path, current?.position, fromEnd, step.displayAt) : undefined;
+  return { path, position, quote: step.quoteTitles?.length ? current?.quote : undefined };
 }
 
-export function savePage(study: StudyHeader, sessionId: string, revision: number, answers: SurveyAnswers, quote?: Quote): SavedStudy {
-  return { study, request: { sessionId, action: "resume" }, draft: { revision, answers, quote } };
+export function savePage(study: StudyHeader, sessionId: string, revision: number, answers: SurveyAnswers, quote?: Quote, position?: string): SavedStudy {
+  return { study, request: { sessionId, action: "resume" }, draft: { revision, answers, quote, position } };
 }
 
 export function savedStage(study: StudyHeader, stage: Stage): SavedStudy | null {
   if (stage.kind === "invitation") return null;
-  if (stage.kind === "page") return savePage(study, stage.sessionId, stage.step.revision, stage.path.answers, stage.quote);
+  if (stage.kind === "page") return savePage(study, stage.sessionId, stage.step.revision, stage.path.answers, stage.quote, stage.position);
   const { request, draft } = stage.transfer;
   return { study, request, draft };
 }
@@ -77,7 +80,10 @@ export function savedStage(study: StudyHeader, stage: Stage): SavedStudy | null 
 // The transfer object identifies one attempt. Editing a page preserves that
 // object, while a retry uses a new one with the very same request.
 export function pending(stage: Stage): Transfer | undefined {
-  return stage.kind === "waiting" ? stage.transfer : stage.kind === "page" ? stage.display : undefined;
+  if (stage.kind === "waiting") return stage.transfer;
+  if (stage.kind !== "page" || !stage.display) return;
+  if (stage.position && stage.step.displayAt && stage.position !== stage.step.displayAt) return;
+  return stage.display;
 }
 
 export function received(study: StudyHeader, current: Stage, transfer: Transfer, result: SurveyProgress): Outcome {
@@ -88,11 +94,13 @@ export function received(study: StudyHeader, current: Stage, transfer: Transfer,
     return { ...current, display: undefined };
   }
   const { request: { sessionId }, draft, rejected } = transfer;
-  const { path, quote } = restorePage(study, result, draft);
-  const display: Transfer | undefined = result.confirmDisplay && path.visible.some(block => block.question.type === "material")
+  const back = transfer.request.action === "back" && result.revision === transfer.request.revision! + 1;
+  const { path, quote, position } = restorePage(study, result, draft, back);
+  const display: Transfer | undefined = result.confirmDisplay && path.visible.some(block =>
+    block.question.type === "material" && (!result.displayAt || block.question.id === result.displayAt))
     ? { request: { sessionId, action: "shown", revision: result.revision } } : undefined;
   const correct = rejected && draft?.revision === result.revision;
-  return { kind: "page", step: result, sessionId, path, quote, errors: !!correct, rejected: correct, display };
+  return { kind: "page", step: result, sessionId, path, quote, position, errors: !!correct, rejected: correct, display };
 }
 
 function replaceTransfer(current: Stage, transfer: Transfer): Stage {

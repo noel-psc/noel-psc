@@ -116,8 +116,8 @@ function checkImageFields(value: unknown, path: string, label: string) {
 
 function checkAppearance(value: unknown, version: Version) {
   if (version !== 3) throw new SurveyFileError("填写外观需要第 3 版问卷。", "appearance");
-  const { palette, font, progress, cover, englishCover } = fields(value, "appearance", ["palette", "font", "progress", "cover", "englishCover"]);
-  if (palette === undefined && font === undefined && progress === undefined && cover === undefined && englishCover === undefined) {
+  const { palette, font, progress, layout, cover, englishCover } = fields(value, "appearance", ["palette", "font", "progress", "layout", "cover", "englishCover"]);
+  if (palette === undefined && font === undefined && progress === undefined && layout === undefined && cover === undefined && englishCover === undefined) {
     throw new SurveyFileError("填写外观至少需要一项设置。使用默认外观时请省略 appearance。", "appearance");
   }
   if (palette !== undefined && palette !== "cyanotype" && palette !== "letter") {
@@ -128,6 +128,9 @@ function checkAppearance(value: unknown, version: Version) {
   }
   if (progress !== undefined && progress !== "bar" && progress !== "hidden") {
     throw new SurveyFileError("进度只能填 bar（加进度条）或 hidden（隐藏本页已答数）。只显示数字时请省略 progress。", "appearance.progress");
+  }
+  if (layout !== undefined && layout !== "focus") {
+    throw new SurveyFileError("逐题显示请填 focus。页内连续显示时省略 layout。", "appearance.layout");
   }
   if (cover !== undefined) checkImageFields(cover, "appearance.cover", "中文版封面");
   if (englishCover !== undefined) checkImageFields(englishCover, "appearance.englishCover", "英文版封面");

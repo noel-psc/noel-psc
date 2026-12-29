@@ -102,6 +102,30 @@
 .respondent[data-paper] .respondent-page-heading :is(h2,h3) { font-size: 1.375rem; }
 .respondent[data-paper] .respondent-page-heading + .respondent-material { margin-top: 0; border-top: 0; }
 .respondent[data-paper] :is(.respondent-submit, .respondent-rating span) { border-radius: 3px; }
+.respondent[data-layout="focus"] .respondent-body > .respondent-question {
+  margin-block: clamp(2rem, 8cqi, 4rem) 1.5rem;
+}
+.respondent[data-layout="focus"] .respondent-question > legend {
+  font-size: clamp(1.1875rem, 5.5cqi, 1.5rem);
+  line-height: 1.45;
+}
+.respondent[data-layout="focus"] .respondent-progress {
+  justify-content: flex-end;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1rem;
+}
+.respondent[data-layout="focus"] .respondent-progress > p {
+  order: -1;
+  flex: 1 0 100%;
+  font-variant-numeric: tabular-nums;
+}
+.respondent[data-layout="focus"] .respondent-progress > .respondent-clear { margin-right: auto; margin-left: -.5rem; }
+.respondent[data-layout="focus"] .respondent-body > .respondent-material { border: 0; padding: 0; }
+.respondent[data-layout="focus"] .respondent-page-heading + .respondent-material { margin-top: 1.875rem; }
+.respondent[data-layout="focus"] .respondent-storage { border: 0; padding-top: .5rem; }
+@container respondent (max-width: 23rem) {
+  .respondent[data-layout="focus"] .respondent-progress .respondent-submit { padding-inline: .875rem; }
+}
 .respondent-meter {
   display: block;
   appearance: none;

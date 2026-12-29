@@ -29,12 +29,13 @@ export function textRuns(text: string, marks?: SurveyMark[]): TextRun[] {
 
 // AnswerPath has already filtered conditional options and inactive rows.
 // A shared scale column can appear many times, but has one image to load.
-export function visibleImages(path: AnswerPath): Set<string> {
+export function visibleImages(path: AnswerPath, position?: string): Set<string> {
   const ids = new Set<string>();
   function add(image?: SurveyImage) {
     if (image) ids.add(image.id);
   }
   for (const { question, fields } of path.visible) {
+    if (position && position !== question.id) continue;
     add(question.image);
     for (const option of question.options ?? []) add(option.image);
     for (const { row } of fields) {

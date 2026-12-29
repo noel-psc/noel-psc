@@ -161,10 +161,11 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
   if (stage.kind === "waiting") return <Waiting transfer={stage.transfer} english={english} offline={offline} remember={remember}
     retry={() => setStage(retry)} forget={() => save("off")} />;
 
-  const { step, sessionId, path, quote, display } = stage;
+  const { step, sessionId, path, quote, position } = stage;
+  const display = transfer;
   const last = step.pageIndex === study.pageCount - 1;
   function edit(next: AnswerPath, choice?: Quote) {
-    if (remember && !save(savePage(study, sessionId, step.revision, next.answers, choice))) return;
+    if (remember && !save(savePage(study, sessionId, step.revision, next.answers, choice, position))) return;
     // A display reply may already be queued. Merge edits into its page state.
     setStage(current => current.kind === "page" && current.step === step ? { ...current, path: next, quote: choice } : current);
   }
@@ -177,7 +178,8 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
   return <ResponseForm key={step.revision} title={study.title} language={study.language} look={study.style} page={step.page} path={path}
     errors={stage.errors} offline={offline} error={stage.rejected ? english ? "Check your answers and try again." : "请检查本页答案后重试。" : undefined}
     pages={{
-      pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status,
+      pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status, position,
+      onTurn: (position, errors) => persist({ ...stage, position, errors, rejected: false }),
       onImagesChange: display ? imagesChanged : undefined,
       onBack: step.canBack ? () => issue(pageRequest(sessionId, step, "back", path.answers, crypto.randomUUID())) : undefined,
       quoteTitles: step.quoteTitles, quote, onQuote: choice => edit(path, choice),

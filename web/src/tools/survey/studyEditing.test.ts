@@ -112,6 +112,16 @@ it("upgrades for the first study setting even before any page break or second bo
   }
 });
 
+it("follows a newly placed item only when it is visible on the current focus page", () => {
+  const focused: SurveyDefinition = { ...study, appearance: { layout: "focus" }, pages: [v1.pages[0], study.pages[1]] };
+  const started = { done: false, errors: false, position: "way", answers: { way: "west" } };
+  const placed = revisedPreview(started, focused, undefined, { field: "route" });
+  expect(placed.position).toBe("route");
+  expect(revisedPreview(placed, focused, undefined, { field: "plan:body" }).position).toBe("route");
+  expect(revisedPreview({ ...started, answers: { way: "north" } }, focused, undefined, { field: "route" }).position).toBe("way");
+  expect(revisedPreview(placed, { ...focused, appearance: undefined }).position).toBeUndefined();
+});
+
 it("returns to a previously cleared page when editing invalidates a required trial answer", () => {
   const trial = { answers: { way: "north", route: "旧输入" }, errors: false, done: false, pageIndex: 1, quote: "allow" as const };
   const changed = { ...choice, options: choice.options!.slice(0, 2) };

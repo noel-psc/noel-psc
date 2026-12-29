@@ -230,8 +230,14 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 	return d.step(a, answers, order), nil
 }
 
+func (d definition) focused() bool {
+	return d.Appearance.set && d.Appearance.value.Layout.value == "focus"
+}
+
 func (d definition) applyMove(a *store.SurveyAttempt, answers map[string]string, in progressRequest) error {
-	if a.AssignedAt != 0 && a.ShownAt == 0 {
+	// A focus reader can turn back before the assigned passage comes into
+	// view. The assignment stays reserved; passing its page still needs shown.
+	if a.AssignedAt != 0 && a.ShownAt == 0 && (!d.focused() || (in.Action != "back" && d.Pages[a.PageIndex].hasAssignment())) {
 		return invalid("请先确认材料已显示")
 	}
 	index := int(a.PageIndex)

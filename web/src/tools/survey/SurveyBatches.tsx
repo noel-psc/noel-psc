@@ -235,6 +235,7 @@ function BatchManager(props: Props) {
       {showForm && (issue ? <p className="workspace-error" role="alert">{issue}</p> :
         <form onSubmit={(event) => { event.preventDefault(); void publish(); }}>
           {study && <>
+            {definition.appearance?.layout === "focus" && <p className="survey-batch-note">页内逐题填写。换题不锁答，翻页才保存整页。</p>}
             <EditionSummary edition={definition} label="中文版"/>
             {definition.english && <EditionSummary edition={definition.english} label="英文版"/>}
             {(definition.appearance?.cover || definition.appearance?.englishCover) && <p className="survey-batch-note">

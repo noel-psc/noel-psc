@@ -32,7 +32,7 @@ export function restoreEdit({ past, future }: History, current: Snapshot, redo: 
   return { next, history };
 }
 
-export function revisedPreview(current: PreviewState, next: SurveyDefinition, switchTo?: SurveyLanguage): PreviewState {
+export function revisedPreview(current: PreviewState, next: SurveyDefinition, switchTo?: SurveyLanguage, target?: FocusTarget): PreviewState {
   if (switchTo || (current.language === "en" && !next.english)) return { ...emptyPreview, language: switchTo ?? "zh" };
   // A shuffled trial holds a projection of the previous text and positions.
   // Any edit, including undo, must show the current draft rather than that copy.
@@ -42,8 +42,9 @@ export function revisedPreview(current: PreviewState, next: SurveyDefinition, sw
   }
   const edition = editionFor(next, current.language ?? "zh");
   const pageIndex = Math.min(current.pageIndex ?? 0, edition.pages.length - 1);
+  const requested = next.appearance?.layout === "focus" && target?.page === undefined ? target?.field.split(":", 1)[0] : undefined;
   const answered = Object.keys(current.answers).length > 0;
-  if (!current.pageIndex && !answered && !current.done && !current.quote && current.variant !== "B") return current;
+  if (!current.pageIndex && !answered && !current.done && !current.quote && current.variant !== "B" && !current.position && !requested) return current;
   const questions = allQuestions(edition);
   const variant = current.variant === "B" && questions.some(q => q.alternative !== undefined) ? "B" : "A";
   if (current.done) return { ...emptyPreview, language: current.language, variant };
@@ -52,7 +53,14 @@ export function revisedPreview(current: PreviewState, next: SurveyDefinition, sw
   // trial already passed. Never certify a path the new draft cannot complete.
   const missing = pageIndex && path.visible.find(block => block.error);
   const restart = missing ? edition.pages.findIndex(page => page.questions.some(q => q.id === missing.question.id)) : pageIndex;
-  return { ...current, variant, answers: path.answers, pageIndex: Math.min(pageIndex, restart), quote: undefined };
+  const at = Math.min(pageIndex, restart);
+  let position: string | undefined;
+  if (next.appearance?.layout === "focus") {
+    const here = (id?: string) => id && edition.pages[at].questions.some(q => q.id === id) && path.visible.some(b => b.question.id === id);
+    if (here(requested)) position = requested;
+    else if (here(current.position)) position = current.position;
+  }
+  return { ...current, variant, answers: path.answers, pageIndex: at, position, quote: undefined };
 }
 
 // An edit and any conditions it invalidates form one undo step. The remote
@@ -81,7 +89,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
   function apply(next: SurveyDefinition, destination?: FocusTarget, version = language) {
     if (next !== definition) edit(next);
     setLanguage(version);
-    setPreview(current => revisedPreview(current, next, version === language ? undefined : version));
+    setPreview(current => revisedPreview(current, next, version === language ? undefined : version, destination));
     if (destination) {
       focus(destination);
       select(destination.field);
