@@ -247,7 +247,7 @@ func (q *Queries) ListSurveyBatches(ctx context.Context, arg ListSurveyBatchesPa
 }
 
 const listSurveys = `-- name: ListSurveys :many
-SELECT s.code, CAST(json_extract(s.definition, '$.title') AS TEXT) AS title, s.updated_at,
+SELECT s.code, s.revision, CAST(json_extract(s.definition, '$.title') AS TEXT) AS title, s.updated_at,
     CAST(EXISTS (SELECT 1 FROM survey_batches b WHERE b.survey_code = s.code
         AND b.expires_at > ?1 AND b.closed = 0) AS INTEGER) AS collecting,
     (SELECT count(*) FROM survey_batches b JOIN survey_responses r ON r.batch_id = b.id
@@ -257,6 +257,7 @@ FROM surveys s ORDER BY s.updated_at DESC, s.code
 
 type ListSurveysRow struct {
 	Code       string
+	Revision   int64
 	Title      string
 	UpdatedAt  int64
 	Collecting int64
@@ -274,6 +275,7 @@ func (q *Queries) ListSurveys(ctx context.Context, nowMs int64) ([]ListSurveysRo
 		var i ListSurveysRow
 		if err := rows.Scan(
 			&i.Code,
+			&i.Revision,
 			&i.Title,
 			&i.UpdatedAt,
 			&i.Collecting,

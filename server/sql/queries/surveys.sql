@@ -1,5 +1,5 @@
 -- name: ListSurveys :many
-SELECT s.code, CAST(json_extract(s.definition, '$.title') AS TEXT) AS title, s.updated_at,
+SELECT s.code, s.revision, CAST(json_extract(s.definition, '$.title') AS TEXT) AS title, s.updated_at,
     CAST(EXISTS (SELECT 1 FROM survey_batches b WHERE b.survey_code = s.code
         AND b.expires_at > sqlc.arg(now_ms) AND b.closed = 0) AS INTEGER) AS collecting,
     (SELECT count(*) FROM survey_batches b JOIN survey_responses r ON r.batch_id = b.id

@@ -15,6 +15,32 @@
   color: var(--ink-muted);
 }
 .survey-library-title a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.survey-library { --action-size: max(44px, 2.75rem); }
+.survey-library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--action-size));
+  align-items: center;
+}
+.survey-library-row .workspace-project { margin-right: 0; }
+.survey-library-row button {
+  min-height: var(--action-size);
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  font-size: .875rem;
+  cursor: pointer;
+}
+.survey-library-row button:is(:hover, :focus-visible) {
+  background: var(--surface-low);
+  color: var(--primary);
+}
+.survey-library-row .survey-library-delete:is(:hover, :focus-visible) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+@media (min-width: 40rem) {
+  .survey-library .workspace-heading { margin-right: calc(2 * var(--action-size) + .5rem); }
+  .survey-library .workspace-columns { grid-template-columns: minmax(0, 1fr) 4.5rem 4.5rem 8rem 1rem; }
+}
 .survey-copy { padding-inline: .625rem; }
 .survey-copy-label { display: grid; }
 .survey-copy-label > span { grid-area: 1 / 1; }

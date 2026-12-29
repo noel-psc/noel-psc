@@ -100,7 +100,21 @@ func feedbackWorkspace(t *testing.T) (*workspaceTest, map[string]string, map[str
 func TestSurveyQuestionSource(t *testing.T) {
 	w, owner, respondent := feedbackWorkspace(t)
 	w.request("POST", feedbackBatches, feedbackPublication(1, 1), owner, 200)
+	catalogue := func() int {
+		t.Helper()
+		rows := noteRequest[[]map[string]jsontext.Value](w, "GET", surveysPath, nil, owner, 200)
+		if len(rows) != 1 {
+			t.Fatal("expected the published survey in the catalogue")
+		}
+		revision, err := strconv.Atoi(string(rows[0]["revision"]))
+		if err != nil || revision < 1 {
+			t.Fatal("missing draft revision")
+		}
+		return revision
+	}
+	stale := catalogue()
 	w.request("PUT", feedbackPath, feedbackSave(1, 3), owner, 200)
+	w.request("DELETE", feedbackPath, map[string]int{"revision": stale}, owner, 409)
 	const source = feedbackPath + "/source"
 	w.request("GET", source, nil, nil, 401)
 	w.request("GET", source, nil, respondent, 404)
@@ -111,7 +125,7 @@ func TestSurveyQuestionSource(t *testing.T) {
 	}
 	definition := got["definition"]
 	expectDocument(t, &definition, feedbackDefinition(3))
-	w.request("DELETE", feedbackPath, map[string]int{"revision": 2}, owner, 204)
+	w.request("DELETE", feedbackPath, map[string]int{"revision": catalogue()}, owner, 204)
 	w.request("GET", source, nil, owner, 404)
 }
 

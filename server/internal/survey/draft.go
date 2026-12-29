@@ -13,6 +13,7 @@ import (
 
 type summary struct {
 	Code       string    `json:"code"`
+	Revision   int64     `json:"revision"`
 	Title      string    `json:"title"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 	Collecting bool      `json:"collecting"`
@@ -35,7 +36,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]summary, len(rows))
 		for i, row := range rows {
-			items[i] = summary{Code: row.Code, Title: row.Title, UpdatedAt: timestamp(row.UpdatedAt), Collecting: row.Collecting != 0, Total: row.Total}
+			items[i] = summary{Code: row.Code, Revision: row.Revision, Title: row.Title, UpdatedAt: timestamp(row.UpdatedAt),
+				Collecting: row.Collecting != 0, Total: row.Total}
 		}
 		return items, nil
 	})

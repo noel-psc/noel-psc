@@ -1796,6 +1796,8 @@ export interface components {
         SurveyPurpose: "pilot" | "live" | "demo";
         SurveySummary: {
             code: components["schemas"]["SurveyKey"];
+            /** @description The draft revision shown in this catalogue snapshot. Use it for conditional deletion. */
+            revision: number;
             title: string;
             /** Format: date-time */
             updatedAt: string;

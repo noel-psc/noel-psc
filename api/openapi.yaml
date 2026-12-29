@@ -2442,9 +2442,10 @@ components:
     SurveyPurpose: { type: string, enum: [pilot, live, demo] }
     SurveySummary:
       type: object
-      required: [code, title, updatedAt, collecting, total]
+      required: [code, revision, title, updatedAt, collecting, total]
       properties:
         code: { $ref: '#/components/schemas/SurveyKey' }
+        revision: { type: integer, minimum: 1, description: The draft revision shown in this catalogue snapshot. Use it for conditional deletion. }
         title: { type: string }
         updatedAt: { type: string, format: date-time }
         collecting: { type: boolean }
