@@ -624,6 +624,16 @@ test("journal: phone edits a formula and adds a table column without moving the 
   await unlockNotes(page);
   await beginNote(page);
   const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await button(page, "插入").click();
+  const menu = page.getByRole("menu", { name: "插入", exact: true });
+  await expect(menu).toBeVisible();
+  await expect.poll(() => menu.evaluate(element => {
+    const panel = element.parentElement!.getBoundingClientRect();
+    return panel.top >= 0 && panel.bottom <= innerHeight;
+  })).toBe(true);
+  await button(page, "插入").press("ArrowUp");
+  await expect(menu.getByRole("menuitem").last()).toBeInViewport();
+  await page.keyboard.press("Escape");
   await body.click();
   await tool(page, "插入", "行内公式");
   await page.getByLabel("LaTeX 公式").fill("x^2");
