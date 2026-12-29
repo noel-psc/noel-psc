@@ -232,12 +232,29 @@ type SurveyBatch struct {
 	Purpose       string
 }
 
+type SurveyBatchImage struct {
+	BatchID string
+	ImageID string
+}
+
 type SurveyCheck struct {
 	SurveyCode string
 	ID         string
 	Request    string
 	Expected   string
 	CreatedAt  int64
+}
+
+type SurveyDraftImage struct {
+	SurveyCode string
+	ImageID    string
+}
+
+type SurveyImage struct {
+	ID        string
+	Mime      string
+	Data      []byte
+	TouchedAt int64
 }
 
 type SurveyMove struct {
@@ -253,6 +270,13 @@ type SurveyResponse struct {
 	PayloadHash    string
 	Receipt        string
 	SubmittedAt    int64
+}
+
+type SurveyStepImage struct {
+	SessionHash string
+	Revision    int64
+	ImageID     string
+	Ticket      string
 }
 
 type WorkspaceSession struct {

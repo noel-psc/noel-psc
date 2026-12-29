@@ -44,39 +44,48 @@ type page struct {
 }
 
 type question struct {
-	ID            string           `json:"id"`
-	Type          string           `json:"type"`
-	Title         *string          `json:"title"`
-	Label         optional[string] `json:"label,omitzero"`
-	Required      *bool            `json:"required"`
-	Options       options          `json:"options,omitempty"`
-	Rows          rows             `json:"rows,omitempty"`
-	MaxSelections optional[int]    `json:"maxSelections,omitzero"`
-	Body          optional[string] `json:"body,omitzero"`
-	When          condition        `json:"when,omitzero"`
-	Alternative   optional[string] `json:"alternative,omitzero"`
-	Correct       optional[string] `json:"correct,omitzero"`
-	Quote         optional[bool]   `json:"quote,omitzero"`
+	ID               string                 `json:"id"`
+	Type             string                 `json:"type"`
+	Title            *string                `json:"title"`
+	Marks            marks                  `json:"marks,omitzero"`
+	Image            optional[illustration] `json:"image,omitzero"`
+	Label            optional[string]       `json:"label,omitzero"`
+	Required         *bool                  `json:"required"`
+	Options          options                `json:"options,omitempty"`
+	Rows             rows                   `json:"rows,omitempty"`
+	MaxSelections    optional[int]          `json:"maxSelections,omitzero"`
+	Body             optional[string]       `json:"body,omitzero"`
+	BodyMarks        marks                  `json:"bodyMarks,omitzero"`
+	When             condition              `json:"when,omitzero"`
+	Alternative      optional[string]       `json:"alternative,omitzero"`
+	AlternativeMarks marks                  `json:"alternativeMarks,omitzero"`
+	AlternativeImage optional[illustration] `json:"alternativeImage,omitzero"`
+	Correct          optional[string]       `json:"correct,omitzero"`
+	Quote            optional[bool]         `json:"quote,omitzero"`
 }
 
 type options []option
 
 type option struct {
-	ID        string         `json:"id"`
-	Title     *string        `json:"title"`
-	When      condition      `json:"when,omitzero"`
-	Exclusive optional[bool] `json:"exclusive,omitzero"`
-	Code      optional[int]  `json:"code,omitzero"`
+	ID        string                 `json:"id"`
+	Title     *string                `json:"title"`
+	Marks     marks                  `json:"marks,omitzero"`
+	Image     optional[illustration] `json:"image,omitzero"`
+	When      condition              `json:"when,omitzero"`
+	Exclusive optional[bool]         `json:"exclusive,omitzero"`
+	Code      optional[int]          `json:"code,omitzero"`
 }
 
 type rows []row
 
 type row struct {
-	ID       string           `json:"id"`
-	Title    *string          `json:"title"`
-	Required optional[bool]   `json:"required,omitzero"`
-	When     condition        `json:"when,omitzero"`
-	Special  optional[option] `json:"special,omitzero"`
+	ID       string                 `json:"id"`
+	Title    *string                `json:"title"`
+	Marks    marks                  `json:"marks,omitzero"`
+	Image    optional[illustration] `json:"image,omitzero"`
+	Required optional[bool]         `json:"required,omitzero"`
+	When     condition              `json:"when,omitzero"`
+	Special  optional[option]       `json:"special,omitzero"`
 }
 
 // An omitted row override inherits its block. Explicit false and an empty
@@ -279,12 +288,18 @@ func (o option) validCode(enabled bool) bool {
 }
 
 func (q *question) validateStudy(study, publish bool, previous map[string]answerField) error {
+	if q.BodyMarks != nil && !q.Body.set || !q.Alternative.set && (q.AlternativeMarks != nil || q.AlternativeImage.set) {
+		return invalid("请先填写对应的材料正文，再设置正文样式或第二份插图")
+	}
+	if !q.Marks.fit(*q.Title, study) || !q.BodyMarks.fit(q.Body.value, study) || !q.AlternativeMarks.fit(q.Alternative.value, study) {
+		return invalid("文字样式仅用于第 3 版问卷，范围不能超出题干或对应的正文")
+	}
 	if q.Label.set {
 		label := q.Label.value
 		if !study || q.Type == "material" {
 			return invalid("原卷题号只能用于第 3 版问卷的作答题")
 		}
-		if label == "" || utf8.RuneCountInString(label) > maxQuestionLabel || strings.TrimSpace(label) != label || strings.ContainsAny(label, "\r\n\v\f\u0085\u2028\u2029") {
+		if !validSingleLine(label, maxQuestionLabel) {
 			return invalid(fmt.Sprintf("原卷题号需要 1 至 %d 字，不能换行或在首尾留空白", maxQuestionLabel))
 		}
 	}
@@ -303,6 +318,9 @@ func (q *question) validateStudy(study, publish bool, previous map[string]answer
 	}
 	for i := range q.Options {
 		opt := &q.Options[i]
+		if !opt.Marks.fit(*opt.Title, study) {
+			return invalid(fmt.Sprintf("第 %d 个选项的文字样式需要第 3 版问卷，范围不能超出选项文字", i+1))
+		}
 		if opt.When.Op != "" {
 			if !study || q.Type != "single" || q.Correct.set {
 				return invalid("选项显示条件只用于第 3 版问卷的非计分单选题")
@@ -315,7 +333,11 @@ func (q *question) validateStudy(study, publish bool, previous map[string]answer
 			return invalid("普通选项仅在研究卷的单选题或单选矩阵中可标为 96 或 97")
 		}
 	}
-	for _, r := range q.Rows {
+	for i := range q.Rows {
+		r := &q.Rows[i]
+		if !r.Marks.fit(*r.Title, study) || r.Special.set && !r.Special.value.Marks.fit(*r.Special.value.Title, study) {
+			return invalid(fmt.Sprintf("第 %d 行的文字样式需要第 3 版问卷，范围不能超出行标题或特殊选项文字", i+1))
+		}
 		if !r.Special.value.validCode(study) {
 			return invalid("行特殊选项只可在研究卷中标为 96 或 97")
 		}
@@ -353,6 +375,7 @@ func (d definition) validateEdition(publish bool) error {
 	ids := make(map[string]bool)
 	previous := make(map[string]answerField)
 	allocated := false
+	images := 0
 	for index, p := range d.Pages {
 		if !validTitle(p.Title, 100, publish) || p.Questions == nil || publish && len(p.Questions) == 0 {
 			return invalid(fmt.Sprintf("请核对第 %d 页，页名最多 100 字，发布时不能留空页", index+1))
@@ -387,6 +410,18 @@ func (d definition) validateEdition(publish bool) error {
 				f := item.field(j)
 				previous[f.key] = f
 			}
+		}
+		if err := p.visitImages(func(img *illustration) error {
+			if !study {
+				return invalid("插图需要第 3 版问卷")
+			}
+			images++
+			if images > 40 {
+				return invalid("每个语言版本最多插入 40 处图片，重复使用也计入次数")
+			}
+			return img.validate()
+		}); err != nil {
+			return invalid(fmt.Sprintf("第 %d 页：%s", index+1, err))
 		}
 	}
 	if len(previous) > maxFields || publish && len(previous) == 0 {

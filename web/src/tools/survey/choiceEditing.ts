@@ -1,13 +1,15 @@
 import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
+import { pastedTitles } from "./contentEditing";
 import { isGridType } from "./core/fields";
-import { maxFields, maxRows, maxScale, needsVersionTwo, optionTitleLimit } from "./surveyModel";
+import { imageCount, maxFields, maxImages, maxRows, maxScale, needsVersionTwo, optionTitleLimit } from "./surveyModel";
 
 export const optionLimit = 30;
 export const questionLimit = 40;
 
-function needsStudy(q: SurveyQuestion) {
-  return q.label !== undefined || q.alternative !== undefined || q.correct || q.quote ||
-    q.options?.some(option => option.code || option.when) || q.rows?.some(row => row.special?.code);
+function needsVersionThree(q: SurveyQuestion) {
+  return q.label !== undefined || q.alternative !== undefined || q.correct || q.quote || q.marks || q.image || q.bodyMarks ||
+    q.options?.some(option => option.code || option.when || option.marks || option.image) ||
+    q.rows?.some(row => row.marks || row.image || row.special?.code || row.special?.marks || row.special?.image);
 }
 
 // Existing files keep their format until the author actually uses a new feature.
@@ -17,7 +19,7 @@ export function replaceEdition(definition: SurveyDefinition, language: SurveyLan
   let format = definition.format;
   if (format !== "noel-survey/3") {
     const { questions } = pages[0];
-    if (pages.length > 1 || questions.some(needsStudy)) format = "noel-survey/3";
+    if (pages.length > 1 || questions.some(needsVersionThree)) format = "noel-survey/3";
     else if (format === "noel-survey/1" && questions.some(needsVersionTwo)) format = "noel-survey/2";
   }
   return { ...definition, format, title, pages };
@@ -33,9 +35,12 @@ export function makeRow(title = ""): SurveyRow {
 
 type Model = SurveyQuestion["type"] | SurveyQuestion;
 
-export function insertionIssue(model: Model, count: number, remaining: number) {
+export function insertionIssue(model: Model, count: number, remaining: number, images = 0) {
   if (count >= questionLimit) return `题目和材料合计最多 ${questionLimit} 个内容块。`;
-  if (typeof model !== "string" && model.alternative !== undefined) return "每个语言版本只能有一处双正文材料，不能复制这份材料。";
+  if (typeof model !== "string") {
+    if (model.alternative !== undefined) return "每个语言版本只能有一处双正文材料，不能复制这份材料。";
+    if (images + imageCount([model]) > maxImages) return `复制后图片超过 ${maxImages} 处，请先移除部分图片。`;
+  }
   const type = typeof model === "string" ? model : model.type;
   if (type === "material") return;
   if (!remaining) return `全卷已达 ${maxFields} 个作答项。`;
@@ -97,7 +102,7 @@ export function pasteOptions(options: SurveyOption[], index: number, text: strin
   const { lines, reuse } = plan;
   const issue = optionIssue(type, options.length + lines.length - reuse);
   if (issue) return `${issue}本次粘贴未生效。`;
-  const inserted = lines.map((title, i) => i < reuse ? { ...options[index + i], title } : makeOption(title));
+  const inserted = pastedTitles(options, index, lines, reuse, start, end, makeOption);
   return { options: options.toSpliced(index, reuse, ...inserted), last: inserted[inserted.length - 1].id };
 }
 
@@ -107,6 +112,6 @@ export function pasteRows(rows: SurveyRow[], index: number, text: string, start:
   const { lines, reuse } = plan;
   const issue = rowIssue(rows.length, remaining, lines.length - reuse);
   if (issue) return `${issue}本次粘贴未生效。`;
-  const inserted = lines.map((title, i) => i < reuse ? { ...rows[index + i], title } : makeRow(title));
+  const inserted = pastedTitles(rows, index, lines, reuse, start, end, makeRow);
   return { rows: rows.toSpliced(index, reuse, ...inserted), last: inserted[inserted.length - 1].id };
 }

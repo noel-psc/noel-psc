@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { AnswerPath } from "./core/answers";
+import type { SurveyImage, SurveyMark } from "./api";
+import { FormattedText } from "./SurveyContent";
 
 type Block = AnswerPath["visible"][number];
-export type Level = { id: string; name: string; description: string; score: number };
+export type Level = { id: string; name: string; description: string; score?: number; marks?: SurveyMark[]; image?: SurveyImage };
 
 export function ScaleProgress({ fields, answers, english }: {
   fields: Block["fields"]; answers: AnswerPath["answers"]; english: boolean;
@@ -34,7 +36,7 @@ type Drag = { pointer: number; x: number; y: number; row: number; boxes: DOMRect
 
 export function ScaleTrack({ levels, extra, radio }: {
   levels: Level[];
-  extra?: { id: string; title: string };
+  extra?: { id: string; title: string; marks?: SurveyMark[] };
   radio: (id: string, name: string) => ReactNode;
 }) {
   const drag = useRef<Drag | null>(null);
@@ -94,18 +96,18 @@ export function ScaleTrack({ levels, extra, radio }: {
     target.click();
   }
 
-  function choice(id: string, name: string, description: string, index: number, score?: number) {
+  function choice(id: string, name: string, description: string, index: number, score?: number, marks?: SurveyMark[]) {
     return <label key={id} data-aim={index === preview || undefined}>
       {radio(id, name)}
-      {score !== undefined && <span className="scale-score">{score}</span>}
-      {description && <span className="scale-term">{term(description)}</span>}
+      {score !== undefined && <span className="scale-score">{!description && marks ? <FormattedText text={String(score)} marks={marks}/> : score}</span>}
+      {description && <span className="scale-term">{marks ? <span><FormattedText text={description} marks={marks}/></span> : term(description)}</span>}
     </label>;
   }
 
   return <div className="scale-track" data-tracing={tracing || undefined}
     data-phrases={phrases || undefined} onPointerDown={begin} onPointerMove={locate} onPointerUp={locate}
     onLostPointerCapture={cancel} onPointerCancel={cancel}>
-    {levels.map(({ id, name, description, score }, i) => choice(id, name, description, i, score))}
-    {extra && choice(extra.id, extra.title, extra.title, levels.length)}
+    {levels.map(({ id, name, description, score, marks }, i) => choice(id, name, description, i, score, marks))}
+    {extra && choice(extra.id, extra.title, extra.title, levels.length, undefined, extra.marks)}
   </div>;
 }

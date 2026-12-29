@@ -1,49 +1,21 @@
 package notes
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
-	"io"
-	"mime"
 	"net/http"
 	"strconv"
 
 	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
+	"github.com/noel-psc/noel-psc/server/internal/imageupload"
 	"github.com/noel-psc/noel-psc/server/internal/store"
-	_ "golang.org/x/image/webp"
 )
 
-const maxImageBytes = 8 << 20
-
 func (h *Handler) uploadImage(w http.ResponseWriter, r *http.Request) {
-	// One full-resolution decode can occupy most of the container's memory.
-	// Reserve the slot before buffering the upload, outside the SQLite transaction.
-	if !h.upload.TryLock() {
-		httpx.WriteError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "另一张插图正在上传，请稍后再试")
-		return
-	}
-	defer h.upload.Unlock()
-	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	var data []byte
-	var err error
-	if r.ContentLength <= maxImageBytes && mediaErr == nil {
-		r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes)
-		data, err = io.ReadAll(r.Body)
-	}
-	var tooLarge *http.MaxBytesError
-	if r.ContentLength > maxImageBytes || errors.As(err, &tooLarge) {
-		httpx.WriteError(w, r, http.StatusRequestEntityTooLarge, "IMAGE_TOO_LARGE", "单张插图不能超过 8 MiB")
-		return
-	}
-	if mediaErr != nil || err != nil || !validImage(data, mediaType) {
-		httpx.WriteError(w, r, http.StatusBadRequest, "INVALID_IMAGE", "请选择有效的 PNG、JPEG、GIF 或 WebP 图片，长宽不超过 8192 像素且总像素不超过 1600 万")
+	mediaType, data := imageupload.Read(w, r, imageupload.Original)
+	if data == nil {
 		return
 	}
 	id, err := httpx.GenerateCode(24)
@@ -67,22 +39,6 @@ func (h *Handler) uploadImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]string{"src": imagePath + id})
-}
-
-func validImage(data []byte, mediaType string) bool {
-	switch mediaType {
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-	default:
-		return false
-	}
-	// Bound decoded memory before decompressing. A valid header alone does
-	// not prove that the file contains a decodable image.
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || mediaType != "image/"+format || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width*cfg.Height > 16_000_000 {
-		return false
-	}
-	_, _, err = image.Decode(bytes.NewReader(data))
-	return err == nil
 }
 
 // Read the session and publication references from a single snapshot.

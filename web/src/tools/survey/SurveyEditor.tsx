@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   AlignLeft, ArrowDown, ArrowUp, Check, CircleDot, Copy, Ellipsis, FileText, GitBranch,
-  GripVertical, ListChecks, ListOrdered, Plus, SquareCheck, Star, Table2, TextCursorInput, Trash2, X,
+  GripVertical, Image, ListChecks, ListOrdered, Plus, SquareCheck, Star, Table2, TextCursorInput, Trash2, X,
 } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { SurveyDefinition, SurveyDraft, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
 import { ReuseQuestions } from "./ReuseQuestions";
 import { insertionIssue, makeQuestion, questionLimit } from "./choiceEditing";
+import { editBody, removeAlternative, retitle, type ContentKind } from "./contentEditing";
+import { AttachedImage, SurveyContentEditor } from "./SurveyContentEditor";
 import { MatrixRows } from "./MatrixRows";
 import { moveQuestion, removeQuestion, splitPage } from "./questionOrder";
 import { conditionText, typeNames } from "./questionLabels";
@@ -16,7 +18,7 @@ import { OptionFields, TextField } from "./QuestionFields";
 import { EditionTitle, PageHeading, PageLock, QuestionLabel, StudySettings } from "./StudyControls";
 import { isGridType, isMultipleType } from "./core/fields";
 import {
-  answerFieldCount, blockLabel, blockPosition, materialLimit, maxFields, maxPages,
+  answerFieldCount, blockLabel, blockPosition, imageCount, materialLimit, maxFields, maxPages,
   maxScale, questionTitleLimit, surveySize,
 } from "./surveyModel";
 import { useQuestionDrag } from "./useQuestionDrag";
@@ -80,6 +82,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
   const scroll = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Panel>();
   const [reuse, setReuse] = useState<{ page: number; offset: number }>();
+  const [content, setContent] = useState<{ index: number; kind: ContentKind; at: number }>();
   const [issue, report] = useState("");
   const [remove, setRemove] = useState<Removal>();
   const { concealed, error } = useWorkspace();
@@ -112,10 +115,9 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
   function close() { setPanel(undefined); }
   function insert(model: SurveyQuestion["type"] | SurveyQuestion, at: number, page: number) {
     const item = makeQuestion(model, edit.language);
-    edit.changeQuestions(questions.toSpliced(at, 0, item), {
-      insertInto: page, target: { field: item.id, append: at === count && page === pages.length - 1 },
-    });
-    close();
+    if (edit.changeQuestions(questions.toSpliced(at, 0, item), {
+      insertInto: page, target: { field: item.id, append: at === count && page === pages.length - 1 }, report,
+    })) close();
   }
   function split(index: number, page: number) {
     const next = splitPage(pages, page, index - starts[page]);
@@ -123,8 +125,8 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
     edit.changeEdition({ title: edition.title, pages: next }, { target: { field: "", page: page + 1 } });
     close();
   }
-  function update(i: number, patch: Partial<SurveyQuestion>, typing?: string) {
-    edit.changeQuestions(questions.with(i, { ...questions[i], ...patch }), { typing });
+  function update(i: number, patch: Partial<SurveyQuestion>) {
+    edit.changeQuestions(questions.with(i, { ...questions[i], ...patch }));
   }
   function reorder(from: number, to: number, insertInto = pageOf(to)) {
     const removeFrom = pageOf(from);
@@ -152,10 +154,8 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
     const block = blockLabel(questions, index);
     if (alternative) return <ConfirmDialog title={`移除${block}的第二份正文？`} danger confirmLabel="移除第二份正文"
       onClose={() => setRemove(undefined)} onConfirm={() => {
-        const next = { ...q };
-        delete next.alternative;
         setRemove(undefined);
-        edit.changeQuestions(questions.with(index, next), { target: { field: `${q.id}:body` } });
+        edit.changeQuestions(questions.with(index, removeAlternative(q)), { target: { field: `${q.id}:body` } });
       }}>
       第二份正文将从本版草稿中删除。再次发放时，所有填写者都会看到第一份正文。
     </ConfirmDialog>;
@@ -214,6 +214,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
         }}><Copy size={18}/>复用题目</button>}
         {full ? <p className="sq-setting-note">已达 {questionLimit} 个内容块。</p> :
           !remaining && <p className="sq-setting-note">全卷已达 {maxFields} 个作答项，还可添加阅读材料。</p>}
+        {issue && <p role="alert" className="workspace-error p-2">{issue}</p>}
         {!full && kinds.map(type => {
           const Icon = icons[type];
           const label = kindLabel(type);
@@ -232,9 +233,13 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
     if (kind === "condition") return <QuestionPanel title={`${block}的显示条件`} anchor={anchor} onClose={close}>
       <ConditionForm questions={questions} index={index} when={q.when} confirm={when => { update(index, { when }); close(); }}/>
     </QuestionPanel>;
-    const copyIssue = insertionIssue(q, count, remaining);
+    const copyIssue = insertionIssue(q, count, remaining, imageCount(questions));
     const noun = q.type === "material" ? "材料" : "题目";
     return <QuestionPanel title={`${block} · ${typeNames[q.type]}`} anchor={anchor} onClose={close}>
+      <button type="button" className="sq-item" aria-haspopup="dialog" onClick={() => {
+        close();
+        setContent({ index, kind: "title", at: 0 });
+      }}><Image size={17} aria-hidden/>图文设置</button>
       {q.type !== "material" && <QuestionLabel edit={edit} index={index}/>}
       <StudySettings edit={edit} index={index} close={close} removeAlternative={() => {
         close();
@@ -277,7 +282,8 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
     const before = material || question.label || questions[i-1]?.label || questions[i-1]?.type === "material" ? `在${title}前插入` :
       i ? `在第 ${number-1}、${number} 题之间插入` : "在第一题前插入";
     const linked = i > starts[page] && question.when?.op === "lte" && question.when.question === questions[i-1].id;
-    const fields = { index: i, block: title, edit, visible, report,
+    function showContent(kind: ContentKind, at = 0) { setContent({ index: i, kind, at }); }
+    const fields = { index: i, block: title, edit, visible, report, showContent,
       remove: (option?: SurveyOption, row?: SurveyRow) => requestRemoval(i, option, row) };
     const rule = question.when && <DisplayRule questions={questions} when={question.when} label={title} connect={!compact && linked}
       open={anchor => open("condition", i, anchor)}/>;
@@ -295,7 +301,8 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
           </button>
           <span className="sq-kind">{question.label && <bdi>{question.label}</bdi>}{material ? title : kindLabel(question.type)}</span>
           <TextField field={question.id} label={`${title}${material ? "标题" : "题干"}`} value={question.title} limit={questionTitleLimit}
-            hint={material ? "材料标题" : "在这里写题目"} change={text => update(i, { title: text }, question.id)} report={report}/>
+            hint={material ? "材料标题" : "在这里写题目"} report={report} change={(text, caret) =>
+              edit.changeQuestions(questions.with(i, retitle(question, text, caret)), { typing: question.id })}/>
           <div className="sq-tools">
             {!material && <button className="sq-required" aria-label={`${title}必答`} aria-pressed={question.required}
               disabled={!!question.correct} title={question.correct ? "计分题必须为必答" : undefined}
@@ -306,14 +313,19 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
               aria-label={`${title}${material ? "设置" : "选项"}`} onClick={e => open("actions", i, e.currentTarget)}><Ellipsis size={20}/></button>
           </div>
         </div>
+        {!material && question.image && <AttachedImage image={question.image} open={() => showContent("title")}/>}
         {material ? <div className="sq-material-body">
           {double && <p>第一份正文</p>}
           <TextField field={`${question.id}:body`} label={`${title}正文`} hint="输入或粘贴材料正文，可分段" value={question.body!}
-            limit={materialLimit} change={body => update(i, { body }, `${question.id}:body`)} report={report}/>
+            limit={materialLimit} report={report} change={(text, caret) =>
+              edit.changeQuestions(questions.with(i, editBody(question, "body", text, caret)), { typing: `${question.id}:body` })}/>
+          {question.image && <AttachedImage image={question.image} open={() => showContent("body")}/>}
           {double && <>
             <p>第二份正文</p>
             <TextField field={`${question.id}:alternative`} label={`${title} 第二份正文`} hint="输入或粘贴另一份正文" value={question.alternative!}
-              limit={materialLimit} change={alternative => update(i, { alternative }, `${question.id}:alternative`)} report={report}/>
+              limit={materialLimit} report={report} change={(text, caret) =>
+                edit.changeQuestions(questions.with(i, editBody(question, "alternative", text, caret)), { typing: `${question.id}:alternative` })}/>
+            {question.alternativeImage && <AttachedImage image={question.alternativeImage} open={() => showContent("alternative")}/>}
             {page === 0 && <p className="workspace-error">发放前，请把这份材料移到第二页或之后。</p>}
           </>}
         </div> : question.options ? <>
@@ -327,6 +339,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
   }
 
   return <div className="sq-scroll" ref={scroll} onFocus={event => {
+    if (event.target.closest("dialog")) return;
     const q = event.target.closest<HTMLElement>(".sq-question");
     edit.select(q?.dataset.id ?? "");
     report("");
@@ -359,7 +372,12 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
       <button type="button" className="sq-tool" onClick={() => report("")} aria-label="关闭提示"><X size={17}/></button>
     </div>}
     {visible && panel && menu(panel)}
-    {visible && reuse && <ReuseQuestions {...reuse} code={draft?.code} revision={draft?.revision} definition={definition} edit={edit}
+    {content && <SurveyContentEditor key={`${edit.language}:${questions[content.index].id}`}
+      question={questions[content.index]} block={blockLabel(questions, content.index)} kind={content.kind} at={content.at}
+      otherImages={imageCount(questions) - imageCount([questions[content.index]])} visible={visible}
+      onUnauthorized={onUnauthorized} close={() => setContent(undefined)} apply={(question, report) =>
+        edit.changeQuestions(questions.with(content.index, question), { target: { field: question.id }, report })}/>}
+    {visible && reuse && <ReuseQuestions {...reuse} code={draft?.code} definition={definition} edit={edit}
       onUnauthorized={onUnauthorized} close={() => setReuse(undefined)}/>}
     {visible && remove && removeDialog(remove)}
   </div>;

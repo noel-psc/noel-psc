@@ -1,0 +1,34 @@
+.survey-bold { font-weight: 750; }
+.respondent-heading .survey-bold, .respondent-material :is(h2, h3) .survey-bold { font-weight: 900; }
+.survey-figure { display: block; min-width: 0; max-width: 100%; margin-block: .625rem 1rem; line-height: 1.5; }
+.survey-figure img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(65dvh, 32rem);
+  margin-inline: auto;
+  object-fit: contain;
+}
+.survey-figure .survey-caption, .survey-image-error {
+  display: block;
+  margin-top: .375rem;
+  text-align: center;
+  color: var(--ink-muted);
+  font: 450 .875rem/1.55 var(--font-sans, system-ui, sans-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.survey-image-error button { display: inline-flex; min-height: 44px; padding-inline: .625rem; color: var(--primary); cursor: pointer; }
+.survey-figure-choice { min-width: 0; }
+.survey-figure-choice > .survey-figure { margin: 0 0 1rem 1.875rem; }
+.survey-figure-choice .survey-figure > label {
+  display: block;
+  cursor: pointer;
+  padding: 0;
+  min-height: 0;
+}
+.survey-figure-choice img { max-height: min(42dvh, 17rem); margin-inline: 0; }
+.survey-figure-choice .survey-caption { text-align: start; }
+.survey-figure-choice .survey-figure :is(label, button)::before { content: none; }
+.respondent-levels .survey-figure-choice > .survey-figure { margin-left: 2.75rem; }
+.survey-figure-choice > label:has(:focus-visible) + .survey-figure img { outline: 2px solid var(--survey-focus); outline-offset: 3px; }

@@ -123,6 +123,9 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		if err := in.Definition.syncImages(ctx, q, code); err != nil {
+			return nil, err
+		}
 		return snapshot(ctx, q, store.Survey{Code: code, Revision: revision + 1, UpdatedAt: now, Definition: string(content)})
 	})
 }

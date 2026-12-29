@@ -471,6 +471,143 @@ describe("version 3 source labels and conditional single choices", () => {
   });
 });
 
+describe("version 3 text styles and private images", () => {
+  const image = { id: "abcdefghijkmnpqrstuvwxyz", alt: "从东门进入", caption: "路线 A" };
+  const other = { id: "234567892345678923456789", alt: "从西门进入" };
+  const marks = [{ start: 0, end: 2, style: "bold" }] as const;
+  const bold = `> marks ${JSON.stringify(marks)}`;
+  const picture = `> image ${JSON.stringify(image)}`;
+  const base = "# 参观\n> survey:3\n## 问卷\n### [short place] 𠮷野";
+
+  it("keeps the original text and attaches each directive to its own title or body", () => {
+    const source = [
+      "# 参观", "> survey:3", "", "## 到访经历", "", "### [rating rate] 满意吗？", "",
+      "### [matrix visit] 𠮷野 **展厅** <b>入口</b>", "> label Q2.", "> when rate <= 4", bold, picture,
+      "- yes: 到过", `  ${bold}`, `  ${picture}`, "- no: 没到过",
+      "+ east: 东厅", "  > when rate <= 2", `  ${bold}`, `  ${picture}`,
+      "  - skip 97: 记不清", `    ${bold}`, `    ${picture}`, "",
+      "## 阅读", "", "### [material guide] 导览", bold, picture,
+      '> bodyMarks [{"start":1,"end":3,"style":"italic"},{"start":3,"end":5,"style":"underline"}]',
+      '> alternativeMarks [{"start":0,"end":1,"style":"bold"}]', `> alternativeImage ${JSON.stringify(other)}`,
+      "|  𠮷野", "| 东", "> alternative", "| 西", "",
+      "### [single gate] 入口在哪里？", "- east: 东门", "  > when visit.east = yes", `  ${picture}`, "- west: 西门", "",
+      "> english", "# Visit", "", "## Guide", "", "### [long note] Notes", "> quote", bold, "",
+    ].join("\n");
+    const draft = parseSurveyFile(source.replaceAll("\n", "\r\n"));
+    const matrix = draft.pages[0].questions[1];
+    expect(matrix).toMatchObject({ title: "𠮷野 **展厅** <b>入口</b>", marks, image });
+    expect(matrix.options![0]).toMatchObject({ marks, image });
+    expect(matrix.rows![0]).toMatchObject({ marks, image, special: { marks, image } });
+    const [material, choice] = draft.pages[1].questions;
+    expect(material).toMatchObject({
+      title: "导览", marks, image, body: " 𠮷野\n东", alternative: "西", alternativeImage: other,
+      bodyMarks: [{ start: 1, end: 3, style: "italic" }, { start: 3, end: 5, style: "underline" }],
+      alternativeMarks: [{ start: 0, end: 1, style: "bold" }],
+    });
+    expect(choice.options![0]).toMatchObject({ image, when: { question: "visit.east" } });
+    expect(draft.english!.pages[0].questions[0].marks).toEqual(marks);
+    expect(publishIssue(draft)).toBeUndefined();
+    const json = parseSurveyFile(serializeSurvey(draft, "json"));
+    expect(json).toStrictEqual(draft);
+    expect(serializeSurvey(json, "md")).toBe(source);
+    delete material.image;
+    delete material.bodyMarks;
+    expect(parseSurveyFile(serializeSurvey(draft, "md"))).toStrictEqual(draft);
+  });
+
+  it("locates duplicate keys, syntax errors, unknown fields and misplaced directives on their physical lines", () => {
+    const grid = "# 问卷\n> survey:3\n## 页面\n### [matrix q] 到过吗？\n- y: 到过\n- n: 没到过\n+ east: 东厅\n  - skip: 记不清";
+    for (const [text, line] of [
+      [`${base}\n${bold}\n${picture}\n${bold}`, 7], [`${grid}\n    ${picture}\n    ${picture}`, 10],
+      [`${grid}\n  ${picture}`, 9], [`${base}\n  ${bold}`, 5], [`${base}\n${bold}\n> label A.`, 6],
+      [`${base}\n> image`, 5], [`${base}\n> image {\n}`, 5], [`${base}\n${picture} {}`, 5],
+      [`${base}\n${picture.replace('"alt":', '"\\u0061lt":"甲","alt":')}`, 5],
+      [`${grid}\n    ${bold.replace('"end":', '"e\\u006ed":1,"end":')}`, 9],
+      [`${base}\n${picture.replace("}", ",}")}`, 5], [`${base}\n${bold} /* 注 */`, 5],
+      [`${base}\n> style bold`, 5], [`${grid}\n    ${picture.replace('"caption"', '"url"')}`, 9],
+      [`${grid}\n    > bodyMarks ${JSON.stringify(marks)}`, 9], [`${base}\n${picture.replace(image.id, "https://example.org/a")}`, 5],
+      [`${base}\n> english\n# Visit\n## Page\n### [short name] A\n${bold}`, 9],
+      [`${base}\n## 导览\n### [material guide] 导览\n| 原文\n${picture}`, 8],
+      [`${base}\n## 导览\n### [material guide] 导览\n> alternativeMarks ${JSON.stringify(marks)}\n| 东门\n> alternative\n| 西`, 7],
+    ] as const) expect(issue(text.replaceAll("\n", "\r\n")).line, text).toBe(line);
+    const json = JSON.stringify(parseSurveyFile(`${grid}\n    ${picture}`));
+    expect(issue(json.replace('"alt":', '"alt":"甲",\n"\\u0061lt":'))).toMatchObject({
+      line: 2, path: "pages[0].questions[0].rows[0].special.image.alt",
+    });
+  });
+
+  it("validates Unicode boundaries, styles, image references and material-only fields before import, export and publication", () => {
+    const draft = parseSurveyFile(base);
+    const question = draft.pages[0].questions[0];
+    const mark = marks[0];
+    for (const [field, path] of [
+      [{ marks: null }, "marks"], [{ marks: [] }, "marks"], [{ marks: [null] }, "marks[0]"],
+      [{ marks: [{ ...mark, start: -1 }] }, "marks[0].start"], [{ marks: [{ ...mark, start: 0.5 }] }, "marks[0].start"],
+      [{ marks: [{ ...mark, end: 3 }] }, "marks[0].end"], [{ marks: [{ ...mark, end: 0 }] }, "marks[0].end"],
+      [{ marks: [{ ...mark, end: 1.5 }] }, "marks[0].end"], [{ marks: [{ ...mark, style: "link" }] }, "marks[0].style"],
+      [{ marks: [mark, { ...mark, start: 1 }] }, "marks[1].start"], [{ marks: [{ ...mark, color: "red" }] }, "marks[0].color"],
+      [{ marks: [{ ...mark, start: 1 }, { ...mark, end: 1 }] }, "marks[1].start"],
+      [{ image: null }, "image"], [{ image: { ...image, url: "https://example.org/a" } }, "image.url"],
+      [{ image: { ...image, id: "https://example.org/a" } }, "image.id"], [{ image: { ...image, id: "1".repeat(24) } }, "image.id"],
+      [{ image: { id: image.id } }, "image.alt"], [{ image: { ...image, alt: " 入口" } }, "image.alt"],
+      [{ image: { ...image, alt: "𠮷".repeat(161) } }, "image.alt"], [{ image: { ...image, alt: "图\n示" } }, "image.alt"],
+      [{ image: { ...image, caption: "" } }, "image.caption"], [{ image: { ...image, caption: "图 " } }, "image.caption"],
+      [{ image: { ...image, caption: "图\u2028注" } }, "image.caption"], [{ image: { ...image, caption: "图".repeat(241) } }, "image.caption"],
+      [{ bodyMarks: marks }, "bodyMarks"], [{ alternativeMarks: marks }, "alternativeMarks"], [{ alternativeImage: image }, "alternativeImage"],
+    ] as const) {
+      const invalid = { ...question, ...field } as SurveyQuestion;
+      draft.pages[0].questions = [invalid];
+      expect(issue(JSON.stringify(draft)).path, path).toBe(`pages[0].questions[0].${path}`);
+      expect(publishIssue(draft)).toContain("中文版第 1 页");
+      for (const format of ["json", "md"] as const) expect(() => serializeSurvey(draft, format)).toThrow(SurveyFileError);
+    }
+    const ranges = Array.from({ length: 49 }, (_, start) => ({ start, end: start + 1, style: "bold" as const }));
+    question.title = "𠮷".repeat(49);
+    question.marks = ranges;
+    question.image = { ...image, alt: "𠮷".repeat(160), caption: "𠮷".repeat(240) };
+    draft.pages[0].questions = [question];
+    expect(issue(JSON.stringify(draft)).path).toBe("pages[0].questions[0].marks");
+    ranges.pop();
+    expect(parseSurveyFile(serializeSurvey(draft, "md"))).toStrictEqual(draft);
+    const fixed = `${base}\n### [material guide] 路线`;
+    for (const key of ["alternativeMarks", "alternativeImage"]) {
+      expect(issue(`${fixed}\n> ${key} ${JSON.stringify(key === "alternativeMarks" ? marks : image)}\n| 东门`).line).toBe(6);
+    }
+  });
+
+  it("requires version 3 even on titles and options supported by earlier formats", () => {
+    for (const version of [1, 2] as const) {
+      for (const directive of [bold, picture]) {
+        const text = `${base}\n### [single gate] 入口\n- east: 东门\n  ${directive}\n- west: 西门`;
+        expect(issue(text.replace("survey:3", `survey:${version}`))).toMatchObject({ line: 7, message: expect.stringContaining("第 3 版") });
+        const legacy = parseSurveyFile(`${base}\n${directive}`);
+        legacy.format = `noel-survey/${version}`;
+        expect(issue(JSON.stringify(legacy)).message).toContain("第 3 版");
+        expect(() => serializeSurvey(legacy, "md")).toThrow(/第 3 版/);
+      }
+    }
+  });
+
+  it("counts every image placement independently across the pages of each edition", () => {
+    const options = [{ id: "yes", title: "到过", image }, { id: "no", title: "没到过", image }];
+    const rows = Array.from({ length: 18 }, (_, i) => ({ id: `r${i}`, title: `地点 ${i}`, image, special: { id: "na", title: "未知", image } }));
+    const pages = [
+      { title: "出发", questions: [{ type: "matrix" as const, id: "visit", title: "经历", required: false, options, rows }] },
+      { title: "导览", questions: [{ type: "material" as const, id: "guide", title: "入口", required: false, body: "东", alternative: "西", image, alternativeImage: image }] },
+    ];
+    const draft: SurveyDefinition = { format: "noel-survey/3", title: "展厅", pages, english: { title: "Visit", pages: structuredClone(pages) } };
+    const md = serializeSurvey(draft, "md");
+    expect(parseSurveyFile(md)).toStrictEqual(draft);
+    draft.english!.pages[0].questions[0].image = image;
+    const bad = md.replace(/(> english[\s\S]*?### .*?\n)/, `$1${picture}\n`);
+    const line = bad.slice(0, bad.lastIndexOf("> alternativeImage")).split("\n").length;
+    expect(issue(bad)).toMatchObject({ line, message: expect.stringContaining("40") });
+    expect(issue(JSON.stringify(draft)).path).toBe("english.pages[1].questions[0].alternativeImage");
+    expect(publishIssue(draft)).toContain("英文版第 2 页");
+    expect(() => serializeSurvey(draft, "json")).toThrow(/40/);
+  });
+});
+
 const libraryStudy = [
   "# 图书馆路线", "> survey:3", "## 到访经历", "> lock",
   "### [matrix visits required] 你去过哪些地方？", "- yes: 去过", "- no: 没去过", "- unsure 96: 不确定",

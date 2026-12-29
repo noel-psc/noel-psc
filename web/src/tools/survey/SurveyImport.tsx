@@ -6,6 +6,7 @@ import type { SurveyDefinition, SurveyEdition } from "./api";
 import { useSurveyCreation } from "./useSurveyCreation";
 import { SurveyFileError } from "./fileSource";
 import { QuestionReview } from "./QuestionReview";
+import { FormattedText } from "./SurveyContent";
 import { researchExample } from "./researchExample";
 import { studyExample } from "./studyExample";
 import { downloadSurvey, parseSurveyFile, readSurveyText, serializeSurvey } from "./surveyFiles";
@@ -29,6 +30,8 @@ function conversionGuide() {
 第 3 版只有不计分的普通单选题可按前答显示选项。在对应选项的下一行缩进两个半角空格写条件。例如在「- east: 东展厅」下一行写「  > when visits.east = yes」。整题条件满足且至少有一个选项可见时才显示该题。不要把选项条件写成整题条件，也不要为共用列或行内特殊选项写条件。
 > when rating_id <= 2 表示评分题不超过 2 分，阈值为 1–5 的整数。> when visits.river = once 表示单选题、单选矩阵行或量表行选中指定选项。> when visits.river in once,often 表示选中列出的任一项，也可用于多选。用 1–31 个不重复的选项标识，半角逗号分隔，不用题号、列序或文字。
 组合条件用 > when any: visits.river in once,often | visits.pier in once,often 表示满足任一，换成 all: 表示全部满足。写 2–8 条判断，用两侧各带一个空格的竖线分隔，不能嵌套。
+
+第 3 版的样式与图片用独立的单行 JSON 标记，放在已有的题号、条件和设置之后。> marks [{"start":0,"end":2,"style":"bold"}] 表示标题或选项开头两个 Unicode 码点加粗；其他样式是 italic、underline。区间左闭右开、按顺序、不重叠。材料正文分别使用 > bodyMarks 和 > alternativeMarks。> image 后跟含本站私图 id、替代文字 alt 和可选图注 caption 的 JSON 对象；第二份正文用 > alternativeImage。选项和行的标记缩进两格，行内特殊选项缩进四格。没有本站图片标识时请列出待插图位置，不伪造标识，不写图床地址。原文中的 HTML、网址和 Markdown 标点按字面保留。
 
 以下示例仅供对照格式，请勿将示例内容混入问卷。
 ${serializeSurvey(studyExample, "md")}`;
@@ -85,7 +88,7 @@ function EditionReview({ edition, language }: { edition: SurveyEdition; language
       {page.lockAfter && <p className="survey-file-rule">进入下一页后，不能返回修改本页和之前的回答。</p>}
       <ol>
         {page.questions.map(q => <li key={q.id}>
-          <p><bdi>{blockLabel(questions, questions.indexOf(q))}</bdi>　<bdi>{q.title}</bdi></p>
+          <p><bdi>{blockLabel(questions, questions.indexOf(q))}</bdi>　<bdi><FormattedText text={q.title} marks={q.marks}/></bdi></p>
           <QuestionReview question={q} questions={questions}/>
         </li>)}
       </ol>

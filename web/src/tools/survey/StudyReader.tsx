@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type StudyInvitation, type SurveyProgress, type SurveyProgressRequest, type SurveyReceipt } from "./api";
 import type { AnswerPath } from "./core/answers";
@@ -91,6 +91,12 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
   const [stage, setStage] = useState(() => initialStage(source));
   const english = study.language === "en";
   const transfer = pending(stage);
+  const imagesReady = useRef(false);
+  const scheduleDisplay = useRef<(() => void) | null>(null);
+  const imagesChanged = useCallback((ready: boolean) => {
+    imagesReady.current = ready;
+    if (ready) scheduleDisplay.current?.();
+  }, []);
 
   function persist(next: Stage) {
     // Save an immutable operation before dispatch, even for the initial start.
@@ -125,18 +131,21 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
       cancelAnimationFrame(frame);
       if (document.visibilityState !== "visible") return;
       frame = requestAnimationFrame(() => {
-        if (document.visibilityState !== "visible") return;
+        if (!imagesReady.current || document.visibilityState !== "visible") return;
         document.removeEventListener("visibilitychange", visible);
+        scheduleDisplay.current = null;
         send();
       });
     }
     if (attempt.request.action === "shown") {
-      // Wait for the actual passage to mount in a foreground tab.
+      // Recheck at paint: a local answer can reveal more images while we wait.
+      scheduleDisplay.current = visible;
       document.addEventListener("visibilitychange", visible);
       visible();
     } else send();
     return () => {
       active = false;
+      scheduleDisplay.current = null;
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visible);
     };
@@ -168,6 +177,7 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
     errors={stage.errors} offline={offline} error={stage.rejected ? english ? "Check your answers and try again." : "请检查本页答案后重试。" : undefined}
     pages={{
       pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status,
+      onImagesChange: display ? imagesChanged : undefined,
       onBack: step.canBack ? () => issue(pageRequest(sessionId, step, "back", path.answers, crypto.randomUUID())) : undefined,
       quoteTitles: step.quoteTitles, quote, onQuote: choice => edit(path, choice),
       storage: <div className="respondent-notice respondent-storage">

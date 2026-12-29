@@ -25,6 +25,8 @@ func NewHandler(db *sql.DB) *Handler {
 func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 	const path = "/api/v1/workspace/surveys"
 	const batchPath = path + "/{code}/batches"
+	mux.HandleFunc("POST /api/v1/workspace/survey-images", h.uploadImage)
+	mux.HandleFunc("GET /api/v1/workspace/survey-images/{image}", h.ownerImage)
 	mux.HandleFunc("GET "+path, h.list)
 	mux.HandleFunc("GET "+path+"/{code}", h.get)
 	mux.HandleFunc("GET "+path+"/{code}/source", h.source)
@@ -41,6 +43,7 @@ func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 }
 
 func (h *Handler) RegisterPublicRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/forms/images/{image}", h.stepImage)
 	mux.HandleFunc("GET /api/v1/forms/{batch}", h.form)
 	mux.HandleFunc("POST /api/v1/forms/{batch}/responses", h.submit)
 	mux.HandleFunc("POST /api/v1/forms/{batch}/progress", h.progress)
@@ -87,13 +90,19 @@ func (h *Handler) transaction(ctx context.Context, run operation) (any, error) {
 	return result, tx.Commit()
 }
 
-// A slow request body must not occupy SQLite's single connection. Recheck the
-// session after upload, in the same snapshot as the protected operation.
-func (h *Handler) owner(w http.ResponseWriter, r *http.Request, body any, run operation) {
+// Apply the same origin policy to private GET and HEAD requests as to writes.
+func (h *Handler) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 	check := *r
 	check.Method = http.MethodPost
 	if h.origins.Check(&check) != nil {
 		httpx.WriteError(w, r, 403, "CROSS_ORIGIN", "请从本站发起操作")
+		return false
+	}
+	return true
+}
+
+func (h *Handler) owner(w http.ResponseWriter, r *http.Request, body any, run operation) {
+	if !h.sameOrigin(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -107,13 +116,19 @@ func (h *Handler) owner(w http.ResponseWriter, r *http.Request, body any, run op
 			return
 		}
 	}
-	result, err := h.transaction(ctx, func(q *store.Queries) (any, error) {
+	result, err := h.runAsOwner(ctx, run)
+	respond(w, r, result, err)
+}
+
+// A slow request body must not occupy SQLite's single connection. Recheck the
+// session after upload, in the same snapshot as the protected operation.
+func (h *Handler) runAsOwner(ctx context.Context, run operation) (any, error) {
+	return h.transaction(ctx, func(q *store.Queries) (any, error) {
 		if err := access.RequireOwner(ctx, q); err != nil {
 			return nil, err
 		}
 		return run(q)
 	})
-	respond(w, r, result, err)
 }
 
 func (h *Handler) DeleteExpired(ctx context.Context) (int64, error) {

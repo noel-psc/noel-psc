@@ -94,7 +94,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     requestLock: () => void; theme: ThemeMode; toggleTheme: () => void;
   }>();
   const { concealed, error } = useWorkspace();
-  const author = useSurveyEditing(definition, edit);
+  const author = useSurveyEditing(definition, edit, draft?.revision);
   const { wide, split, toggle } = useWidePreview();
   const [view, setView] = useState<View>("design");
   const [preview, setPreview] = useState(false);

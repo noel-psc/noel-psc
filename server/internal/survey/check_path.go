@@ -31,6 +31,7 @@ type checkItem struct {
 	Score       *int   `json:"score,omitempty"`
 	LockAfter   int    `json:"lockAfter,omitempty"`
 	BodyHash    string `json:"bodyHash,omitempty"`
+	ContentHash string `json:"contentHash,omitempty"`
 	Assigned    bool   `json:"assigned,omitempty"`
 }
 
@@ -52,17 +53,48 @@ func capturePath(d definition, variant string, input map[string]any) (checkExpec
 	return path, nil
 }
 
-func (q *question) checkOptions(answers map[string]string) string {
-	var ids [maxOptions]string
+// Keep plain paths byte-compatible with stored checks. Bind each illustration
+// and styled text to its location, retaining only a digest of what was shown.
+func checkContent(previous, location, text string, styles marks, image optional[illustration]) string {
+	if len(styles) == 0 && !image.set {
+		return previous
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s:%s:%q", previous, location, text)
+	for _, m := range styles {
+		fmt.Fprintf(&b, ":%d:%d:%s", m.Start, m.End, m.Style)
+	}
+	if image.set {
+		img := &image.value
+		fmt.Fprintf(&b, ":%s:%q:%q", img.ID, img.Alt, img.Caption.value)
+	}
+	return httpx.HashToken(b.String())
+}
+
+func (q *question) checkQuestion(answers map[string]string) (optionsHash, contentHash string) {
+	contentHash = checkContent("", "question.title", *q.Title, q.Marks, q.Image)
+	if len(q.Options) == 0 {
+		return "", contentHash
+	}
+	var available [maxOptions]*option
 	n := 0
 	for i := range q.Options {
 		if opt := &q.Options[i]; opt.When.matches(answers) {
-			ids[n] = opt.ID
+			available[n] = opt
 			n++
 		}
 	}
-	slices.Sort(ids[:n])
-	return httpx.HashToken(strings.Join(ids[:n], ","))
+	slices.SortFunc(available[:n], func(a, b *option) int { return strings.Compare(a.ID, b.ID) })
+	var ids strings.Builder
+	for i, opt := range available[:n] {
+		if i > 0 {
+			ids.WriteByte(',')
+		}
+		ids.WriteString(opt.ID)
+		// Option IDs cannot contain a dot, unlike the other locations.
+		contentHash = checkContent(contentHash, opt.ID, *opt.Title, opt.Marks, opt.Image)
+	}
+	return httpx.HashToken(ids.String()), contentHash
 }
 
 func (q *question) checkMaterial(visible bool, variant string) checkItem {
@@ -70,19 +102,23 @@ func (q *question) checkMaterial(visible bool, variant string) checkItem {
 		return checkItem{Key: q.ID, State: "skipped"}
 	}
 	item := checkItem{Key: q.ID, Type: q.Type, State: "shown", Assigned: q.Alternative.set}
-	switch {
-	case !item.Assigned || variant == "A":
-		item.BodyHash = httpx.HashToken(q.Body.value)
-	case variant == "B":
-		item.BodyHash = httpx.HashToken(q.Alternative.value)
+	if !item.Assigned || variant != "" {
+		body, styles, image := q.materialContent(variant)
+		item.BodyHash = httpx.HashToken(body.value)
+		item.ContentHash = checkContent("", "material.title", *q.Title, q.Marks, optional[illustration]{})
+		item.ContentHash = checkContent(item.ContentHash, "material.body", "", styles, image)
 	}
 	return item
 }
 
-func (f answerField) checkItem(number int, optionsHash string, input map[string]any, answers map[string]string) (checkItem, error) {
-	item := checkItem{Key: f.key, Type: f.Type, Required: f.required(), OptionsHash: optionsHash}
+func (f answerField) checkItem(number int, optionsHash, contentHash string, input map[string]any, answers map[string]string) (checkItem, error) {
+	item := checkItem{Key: f.key, Type: f.Type, Required: f.required(), OptionsHash: optionsHash, ContentHash: contentHash}
+	if r := f.row; r != nil {
+		item.ContentHash = checkContent(item.ContentHash, "row.title", *r.Title, r.Marks, r.Image)
+	}
 	if special := f.special(); special != nil {
 		item.Special = special.ID
+		item.ContentHash = checkContent(item.ContentHash, "row.special", *special.Title, special.Marks, special.Image)
 	}
 	raw, supplied := input[f.key]
 	if !supplied {
@@ -137,9 +173,9 @@ func tracePath(d definition, variant string, input map[string]any) (checkExpecta
 				continue
 			}
 			number++
-			var optionsHash string
-			if visible && len(q.Options) != 0 {
-				optionsHash = q.checkOptions(answers)
+			var optionsHash, contentHash string
+			if visible {
+				optionsHash, contentHash = q.checkQuestion(answers)
 			}
 			for j := range q.fieldCount() {
 				f := q.field(j)
@@ -151,7 +187,7 @@ func tracePath(d definition, variant string, input map[string]any) (checkExpecta
 					items = append(items, item)
 					continue
 				}
-				item, err := f.checkItem(number, optionsHash, input, answers)
+				item, err := f.checkItem(number, optionsHash, contentHash, input, answers)
 				if issue == nil {
 					issue = err
 				}
@@ -247,8 +283,13 @@ func comparePath(d definition, variant string, input map[string]any, expected ch
 				add("材料已改为 A/B 两版，原检查未指定版本")
 			} else if old.BodyHash != item.BodyHash {
 				add("本次阅读的材料正文已改变")
+			} else if old.ContentHash != item.ContentHash {
+				add("本次阅读的材料插图或文字样式已改变")
 			}
 			continue
+		}
+		if old.ContentHash != item.ContentHash {
+			add("题目、行或选项的图文已改变")
 		}
 		if old.OptionsHash != item.OptionsHash || old.Special != item.Special {
 			add("可选项已改变")

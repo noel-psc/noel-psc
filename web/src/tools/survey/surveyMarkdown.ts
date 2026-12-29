@@ -1,10 +1,13 @@
 import type { SurveyCondition, SurveyDefinition, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError, type FileSource } from "./fileSource";
+import { readSurveyMetadata } from "./surveyJson";
 import { materialLimit, maxPages, maxRows, maxScale } from "./surveyModel";
 
 type MarkdownQuestion = Omit<SurveyQuestion, "type"> & { type: string };
 type MarkdownPage = Omit<SurveyPage, "questions"> & { questions: MarkdownQuestion[] };
+
+const contentKeys = ["marks", "image", "bodyMarks", "alternativeMarks", "alternativeImage"] as const;
 
 function readPredicate(text: string, path: string, line: number): SurveyPredicate {
   const match = /^(\S+) (=|<=|in) (\S+)$/.exec(text);
@@ -45,6 +48,7 @@ function unexpected(text: string, line: number): never {
   else if (text.startsWith("> lock")) hint = "锁答标记只写一行 > lock，紧跟在非末页页名的下一行。";
   else if (text.startsWith("> english") || text.startsWith("#")) hint = "英文版只能写一次，用 > english 开始，下一行紧接 # 英文卷名。";
   else if (text.startsWith("> correct") || text.startsWith("> quote")) hint = "计分或摘引设置只能写一次，请在题干和条件后、选项前写 > correct 选项标识 或 > quote。";
+  else if (contentKeys.some(key => text.trimStart().startsWith(`> ${key}`))) hint = "图文设置请写在题号、条件和其他设置后，选项或正文前。选项和行的设置缩进两个空格，行内特殊选项缩进四个空格。";
   else if (text.startsWith("> alternative")) hint = "两份材料正文之间单独写一行 > alternative，正文每行都以竖线和空格开头。";
   else if (text.trimStart().startsWith("> label")) hint = "原卷题号只能写一次，请在题干下一行顶格写「> label P2(b).」，放在显示条件和其他设置前。";
   else if (text.trimStart().startsWith("> when")) hint = "每题、每行或每个单选项只能有一条显示条件。整题条件写在题干和题号后，行或选项的条件紧跟对应行或选项，缩进两个空格。";
@@ -77,6 +81,21 @@ export function readSurveyMarkdown(text: string): FileSource {
   lines.set("format", row);
   const study = version === "> survey:3";
   let line = nextLine();
+
+  function readContent(item: Record<string, unknown>, path: string, indent = "") {
+    const prefix = `${indent}> `;
+    while (line?.startsWith(prefix)) {
+      const end = line.indexOf(" ", prefix.length);
+      const key = line.slice(prefix.length, end === -1 ? undefined : end);
+      if (!contentKeys.some(field => field === key)) break;
+      const at = `${path}.${key}`;
+      if (Object.hasOwn(item, key)) throw new SurveyFileError(`图文设置 ${key} 重复，请只保留一行。`, at, row);
+      if (end === -1 || !line.slice(end + 1).trim()) throw new SurveyFileError(`请在 ${key} 后填写单行 JSON。`, at, row);
+      lines.set(at, row);
+      item[key] = readSurveyMetadata(line.slice(end + 1), at, row);
+      line = nextLine();
+    }
+  }
 
   function readBody(path: string) {
     const body: string[] = [];
@@ -131,6 +150,7 @@ export function readSurveyMarkdown(text: string): FileSource {
       q.quote = true;
       line = nextLine();
     }
+    readContent(q, path);
     if (line?.startsWith("-")) {
       const limit = type === "scale" ? maxScale : optionLimit;
       const options: SurveyOption[] = [];
@@ -145,8 +165,9 @@ export function readSurveyMarkdown(text: string): FileSource {
           lines.set(`${at}.when`, row);
           option.when = readCondition(condition.slice(2), `${at}.when`, row);
         }
-        options.push(option);
         line = nextLine();
+        readContent(option, at, "  ");
+        options.push(option);
       }
       q.options = options;
     }
@@ -168,10 +189,12 @@ export function readSurveyMarkdown(text: string): FileSource {
           entry.when = readCondition(line.slice(2), `${at}.when`, row);
           line = nextLine();
         }
+        readContent(entry, at, "  ");
         if (line?.startsWith("  -")) {
           lines.set(`${at}.special`, row);
           entry.special = readOption(line.slice(2), `${at}.special`, row);
           line = nextLine();
+          readContent(entry.special, `${at}.special`, "    ");
         }
       }
       q.rows = entries;
@@ -247,6 +270,12 @@ function writeOption(option: SurveyOption) {
   return `- ${option.id}${setting}: ${option.title}`;
 }
 
+function writeContent(lines: string[], item: Pick<SurveyQuestion, typeof contentKeys[number]>, indent = "") {
+  for (const key of contentKeys) {
+    if (item[key] !== undefined) lines.push(`${indent}> ${key} ${JSON.stringify(item[key])}`);
+  }
+}
+
 function writePage(lines: string[], page: SurveyPage) {
   lines.push("", `## ${page.title}`);
   if (page.lockAfter) lines.push("> lock");
@@ -257,10 +286,12 @@ function writePage(lines: string[], page: SurveyPage) {
     if (q.maxSelections !== undefined) lines.push(`> max ${q.maxSelections}`);
     if (q.correct) lines.push(`> correct ${q.correct}`);
     if (q.quote) lines.push("> quote");
+    writeContent(lines, q);
     if (q.options) {
       for (const option of q.options) {
         lines.push(writeOption(option));
         if (option.when) lines.push(`  ${writeCondition(option.when)}`);
+        writeContent(lines, option, "  ");
       }
     }
     if (q.rows) {
@@ -268,7 +299,11 @@ function writePage(lines: string[], page: SurveyPage) {
         const setting = row.required === undefined ? "" : row.required ? " required" : " optional";
         lines.push(`+ ${row.id}${setting}: ${row.title}`);
         if (row.when) lines.push(`  ${writeCondition(row.when)}`);
-        if (row.special) lines.push(`  ${writeOption(row.special)}`);
+        writeContent(lines, row, "  ");
+        if (row.special) {
+          lines.push(`  ${writeOption(row.special)}`);
+          writeContent(lines, row.special, "    ");
+        }
       }
     }
     if (q.body !== undefined) lines.push(`| ${q.body.replaceAll("\n", "\n| ")}`);

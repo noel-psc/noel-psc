@@ -4,7 +4,7 @@ import { SurveyFileError } from "./fileSource";
 import { typeNames } from "./questionLabels";
 import { isGridType, isMultipleType } from "./core/fields";
 import {
-  materialLimit, maxFields, maxPages, maxRows, maxScale,
+  materialLimit, maxFields, maxImages, maxPages, maxRows, maxScale,
   optionTitleLimit, questionLabelLimit, questionTitleLimit,
 } from "./surveyModel";
 
@@ -19,6 +19,7 @@ type Context = {
   previous: Map<string, Source>;
   ids: Set<string>;
   materials: number;
+  images: number;
   hasAlternative: boolean;
 };
 
@@ -62,6 +63,56 @@ function checkBody(value: unknown, path: string, label: string) {
   return text;
 }
 
+function checkMarks(value: unknown, text: unknown, path: string, label: string, ctx: Context) {
+  if (value === undefined) return;
+  if (ctx.version !== 3) throw new SurveyFileError(`${label}的文字样式需要第 3 版问卷。`, path);
+  if (typeof text !== "string") throw new SurveyFileError(`${label}缺少对应的正文，请补全正文或删除样式。`, path);
+  if (!Array.isArray(value) || !value.length || value.length > 48) {
+    throw new SurveyFileError(`${label}的文字样式需要 1 至 48 个区间，不设样式时请省略。`, path);
+  }
+  // Offsets refer to the original text, including whitespace and material line breaks.
+  let length = 0;
+  for (let i = 0; i < text.length; i++, length++) if (text.codePointAt(i)! > 0xffff) i++;
+  let previousEnd = 0;
+  for (const [i, raw] of value.entries()) {
+    const at = `${path}[${i}]`;
+    const { start, end, style } = fields(raw, at, ["start", "end", "style"]);
+    const name = `${label}的第 ${i + 1} 个样式区间`;
+    if (typeof start !== "number" || !Number.isInteger(start) || start < 0 || start >= length) {
+      throw new SurveyFileError(`${name}的起点应为 0 至 ${length - 1} 的整数。`, `${at}.start`);
+    }
+    if (start < previousEnd) throw new SurveyFileError(`${name}与前面的区间重叠或顺序有误，请按原文顺序填写。`, `${at}.start`);
+    if (typeof end !== "number" || !Number.isInteger(end) || end <= start || end > length) {
+      throw new SurveyFileError(`${name}的终点须为大于起点且不超过 ${length} 的整数。`, `${at}.end`);
+    }
+    if (style !== "bold" && style !== "italic" && style !== "underline") {
+      throw new SurveyFileError(`${name}的样式只能填 bold、italic 或 underline。`, `${at}.style`);
+    }
+    previousEnd = end;
+  }
+}
+
+function checkImage(value: unknown, path: string, label: string, ctx: Context) {
+  if (value === undefined) return;
+  if (ctx.version !== 3) throw new SurveyFileError(`${label}的插图需要第 3 版问卷。`, path);
+  if (++ctx.images > maxImages) throw new SurveyFileError(`每个语言版本最多 ${maxImages} 处插图，同一张图重复使用也计数。`, path);
+  const { id, alt, caption } = fields(value, path, ["id", "alt", "caption"]);
+  if (typeof id !== "string" || !/^[a-z2-9]{24}$/.test(id)) {
+    throw new SurveyFileError(`${label}请填写本站问卷插图的 24 位标识，不能使用图片网址。`, `${path}.id`);
+  }
+  if (checkText(alt, `${path}.alt`, `${label}的插图替代文字`, 160, true) !== alt) {
+    throw new SurveyFileError(`${label}的插图替代文字首尾不能有空白。`, `${path}.alt`);
+  }
+  if (caption !== undefined && checkText(caption, `${path}.caption`, `${label}的图注`, 240, true) !== caption) {
+    throw new SurveyFileError(`${label}的图注首尾不能有空白。`, `${path}.caption`);
+  }
+}
+
+function checkContent(item: Record<string, unknown>, path: string, label: string, ctx: Context) {
+  checkMarks(item.marks, item.title, `${path}.marks`, label, ctx);
+  checkImage(item.image, `${path}.image`, label, ctx);
+}
+
 function checkCode(value: unknown, path: string, label: string, allowed: boolean): 96 | 97 | undefined {
   if (value === undefined) return;
   if (!allowed || (value !== 96 && value !== 97)) {
@@ -79,12 +130,13 @@ function checkOptions(value: unknown, path: string, label: string, type: string,
   const titles = new Map<string, number>();
   for (const [i, raw] of value.entries()) {
     const at = `${path}[${i}]`;
-    const option = fields(raw, at, ["id", "title", "exclusive", "code", "when"]);
+    const option = fields(raw, at, ["id", "title", "exclusive", "code", "when", "marks", "image"]);
     const name = `${label}第 ${i + 1} 个选项`;
     checkId(option.id, `${at}.id`, name);
     if (codeById.has(option.id)) throw new SurveyFileError(`${name}的标识重复，请在同一题内使用不同标识。`, `${at}.id`);
     codeById.set(option.id, checkCode(option.code, `${at}.code`, name, ctx.version === 3 && (type === "single" || type === "matrix")));
     const title = checkText(option.title, `${at}.title`, name, optionTitleLimit, ctx.file);
+    checkContent(option, at, name, ctx);
     const first = titles.get(title);
     if (first !== undefined) throw new SurveyFileError(`${name}和第 ${first} 个选项文字重复，请修改其中一项。`, `${at}.title`);
     titles.set(title, i + 1);
@@ -158,11 +210,12 @@ function checkRows(value: unknown, path: string, label: string, type: string, op
   for (const [i, raw] of value.entries()) {
     const at = `${path}[${i}]`;
     const name = `${label}第 ${i + 1} 行`;
-    const row = fields(raw, at, ["id", "title", "required", "when", "special"]);
+    const row = fields(raw, at, ["id", "title", "required", "when", "special", "marks", "image"]);
     checkId(row.id, `${at}.id`, name);
     if (ids.has(row.id)) throw new SurveyFileError(`${name}的标识重复，请为每行使用不同标识。`, `${at}.id`);
     ids.add(row.id);
     const title = checkText(row.title, `${at}.title`, `${name}的标题`, 300, ctx.file);
+    checkContent(row, at, name, ctx);
     if (titles.has(title)) throw new SurveyFileError(`${name}的标题重复，请为每行填写不同的标题。`, `${at}.title`);
     titles.add(title);
     if (row.required !== undefined && typeof row.required !== "boolean") {
@@ -171,18 +224,22 @@ function checkRows(value: unknown, path: string, label: string, type: string, op
     if (row.when !== undefined) checkCondition(row.when, `${at}.when`, name, ctx);
     if (row.special !== undefined) {
       if (type === "matrix_multiple") throw new SurveyFileError(`${name}不支持特殊选项，请移除或改用单选矩阵。`, `${at}.special`);
-      const special = fields(row.special, `${at}.special`, ["id", "title", "code"]);
+      const special = fields(row.special, `${at}.special`, ["id", "title", "code", "marks", "image"]);
       checkId(special.id, `${at}.special.id`, `${name}特殊选项`);
       checkCode(special.code, `${at}.special.code`, `${name}特殊选项`, ctx.version === 3);
       if (options.codeById.has(special.id)) throw new SurveyFileError(`${name}的特殊选项标识与共用选项重复，请另取标识。`, `${at}.special.id`);
       const text = checkText(special.title, `${at}.special.title`, `${name}的特殊选项`, optionTitleLimit, ctx.file);
+      checkContent(special, `${at}.special`, `${name}的特殊选项`, ctx);
       if (options.titles.has(text)) throw new SurveyFileError(`${name}的特殊选项文字与共用选项重复，请修改文字。`, `${at}.special.title`);
     }
   }
 }
 
 function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Context) {
-  const q = fields(raw, path, ["id", "type", "title", "label", "required", "options", "when", "rows", "body", "maxSelections", "alternative", "correct", "quote"]);
+  const q = fields(raw, path, [
+    "id", "type", "title", "label", "required", "options", "when", "rows", "body", "maxSelections", "alternative", "correct", "quote",
+    "marks", "image", "bodyMarks", "alternativeMarks", "alternativeImage",
+  ]);
   const type = q.type;
   let label = type === "material" ? `材料 ${++ctx.materials}` : `第 ${ctx.ids.size + 1 - ctx.materials} 题`;
   if (q.label !== undefined) {
@@ -202,6 +259,7 @@ function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Conte
   const grid = isGridType(type);
   if (ctx.version === 1 && (grid || type === "material")) throw new SurveyFileError(`${label}需要第 2 版或第 3 版问卷，请修改文稿版本。`, `${path}.type`);
   checkText(q.title, `${path}.title`, type === "material" ? `${label}的标题` : `${label}的题干`, questionTitleLimit, ctx.file);
+  checkContent(q, path, label, ctx);
   if (typeof q.required !== "boolean") throw new SurveyFileError(`${label}的 required 请填写 true 或 false。`, `${path}.required`);
   if (q.when !== undefined) checkCondition(q.when, `${path}.when`, label, ctx);
   if (!grid && q.rows !== undefined) throw new SurveyFileError(`${label}不支持行，请改用矩阵或量表。`, `${path}.rows`);
@@ -226,6 +284,14 @@ function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Conte
   }
   if (q.alternative !== undefined && (ctx.version !== 3 || type !== "material" || q.when !== undefined || !pageIndex || ctx.hasAlternative)) {
     throw new SurveyFileError(`${label}不能设置第二份正文。第 3 版每个语言版本限一份随机材料，须放在第二页或之后，且不能有显示条件。`, `${path}.alternative`);
+  }
+  checkMarks(q.bodyMarks, q.body, `${path}.bodyMarks`, `${label}的第一份正文`, ctx);
+  checkMarks(q.alternativeMarks, q.alternative, `${path}.alternativeMarks`, `${label}的第二份正文`, ctx);
+  if (q.alternativeImage !== undefined) {
+    if (ctx.version !== 3 || q.alternative === undefined) {
+      throw new SurveyFileError(`${label}仅在第 3 版材料含有第二份正文时可设置 alternativeImage。`, `${path}.alternativeImage`);
+    }
+    checkImage(q.alternativeImage, `${path}.alternativeImage`, `${label}的第二份正文`, ctx);
   }
   if (type === "material") {
     if (q.required) throw new SurveyFileError(`${label}不收答案，请将 required 设为 false。`, `${path}.required`);
@@ -255,7 +321,7 @@ function checkEdition(edition: Record<string, unknown>, prefix: string, version:
   if (!Array.isArray(pages) || !pages.length || pages.length > (version === 3 ? maxPages : 1)) {
     throw new SurveyFileError(version === 3 ? `每版需要 1 至 ${maxPages} 页。` : "第 1、2 版只支持单页问卷。", `${prefix}pages`);
   }
-  const ctx: Context = { file, version, previous: new Map(), ids: new Set(), materials: 0, hasAlternative: false };
+  const ctx: Context = { file, version, previous: new Map(), ids: new Set(), materials: 0, images: 0, hasAlternative: false };
   for (const [index, raw] of pages.entries()) {
     const path = `${prefix}pages[${index}]`;
     const page = fields(raw, path, ["title", "questions", "lockAfter"]);

@@ -12,7 +12,9 @@ export function previewEdition(definition: SurveyDefinition, language: SurveyLan
   if (index === -1) return edition;
   const pages = edition.pages.slice();
   const page = pages[index];
-  pages[index] = { ...page, questions: page.questions.map(q => q.alternative === undefined ? q : { ...q, body: q.alternative }) };
+  pages[index] = { ...page, questions: page.questions.map(q => q.alternative === undefined ? q : {
+    ...q, body: q.alternative, bodyMarks: q.alternativeMarks, image: q.alternativeImage,
+  }) };
   return { title: edition.title, pages };
 }
 

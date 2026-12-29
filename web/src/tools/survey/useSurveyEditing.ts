@@ -4,7 +4,9 @@ import { emptyPreview, type PreviewState } from "./Respondent";
 import { answerPath } from "./core/answers";
 import { replaceEdition } from "./choiceEditing";
 import { groupQuestions, type PageTransfer } from "./questionOrder";
-import { allQuestions, answerFieldCount, editionFor, maxFields } from "./surveyModel";
+import { SurveyFileError } from "./fileSource";
+import { checkSaveSize } from "./surveyFiles";
+import { allQuestions, answerFieldCount, editionFor, materialLimit, maxFields } from "./surveyModel";
 import { useToast } from "../../components/ToastContext";
 
 export type FocusTarget = { field: string; page?: number; grip?: boolean; append?: boolean };
@@ -13,7 +15,12 @@ type History = { past: Snapshot[]; future: Snapshot[] };
 interface EditOptions {
   typing?: string;
   target?: FocusTarget;
+  report?: (message: string) => void;
 }
+
+// At most one field can grow within a typing group. Allow six bytes for an
+// escaped character and room for shifted mark offsets, a label and revision.
+const typingRoom = materialLimit * 6 + 1024;
 
 export function restoreEdit({ past, future }: History, current: Snapshot, redo: boolean) {
   const next = (redo ? future : past).at(-1);
@@ -42,12 +49,13 @@ export function revisedPreview(current: PreviewState, next: SurveyDefinition, sw
 
 // An edit and any conditions it invalidates form one undo step. The remote
 // revision belongs to useSurveyDraft, never to the history we can roll back.
-export function useSurveyEditing(definition: SurveyDefinition, edit: (value: SurveyDefinition) => void) {
+export function useSurveyEditing(definition: SurveyDefinition, edit: (value: SurveyDefinition) => void, revision = 0) {
   const { notify } = useToast();
   const [preview, setPreview] = useState(emptyPreview);
   const [selection, select] = useState("");
   const [target, focus] = useState<FocusTarget>();
   const group = useRef<string | undefined>(undefined);
+  const room = useRef(0);
   const [history, setHistory] = useState<History>({ past: [], future: [] });
   const [language, setLanguage] = useState<SurveyLanguage>("zh");
   const edition = editionFor(definition, language);
@@ -72,24 +80,37 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
     }
   }
 
-  function change(next: SurveyDefinition, { typing, target }: EditOptions = {}, version = language) {
-    if (!typing || group.current !== typing) {
+  function change(next: SurveyDefinition, { typing, target, report }: EditOptions = {}, version = language) {
+    const startsGroup = !typing || group.current !== typing;
+    if (startsGroup || room.current < typingRoom) {
+      try {
+        room.current = checkSaveSize(next, revision);
+      } catch (cause) {
+        if (!(cause instanceof SurveyFileError)) throw cause;
+        const message = "问卷超过 1 MiB，本次修改未写入。请缩短题目、选项或材料正文。";
+        if (report) report(message);
+        else notify(message, "error");
+        return false;
+      }
+    }
+    if (startsGroup) {
       setHistory({ past: [...history.past.slice(-79), { definition, language, field: selection }], future: [] });
     }
     group.current = typing;
     apply(next, target, version);
+    return true;
   }
 
   function changeEdition(value: SurveyEdition, options?: EditOptions) {
-    change(replaceEdition(definition, language, value), options);
+    return change(replaceEdition(definition, language, value), options);
   }
 
   function changeQuestions(items: SurveyQuestion[], options?: EditOptions & PageTransfer) {
     if (answerFieldCount(items) > maxFields) {
       notify(`每个语言版本最多 ${maxFields} 个作答项，矩阵和量表每行各算一项。`, "error");
-      return;
+      return false;
     }
-    changeEdition({ title: edition.title, pages: groupQuestions(edition.pages, items, options) }, options);
+    return changeEdition({ title: edition.title, pages: groupQuestions(edition.pages, items, options) }, options);
   }
 
   function switchLanguage(version: SurveyLanguage) {
@@ -139,9 +160,9 @@ export interface SurveyEditing {
   target?: FocusTarget;
   select: (id: string) => void;
   focus: (target: FocusTarget) => void;
-  change: (value: SurveyDefinition, options?: EditOptions) => void;
-  changeEdition: (value: SurveyEdition, options?: EditOptions) => void;
-  changeQuestions: (items: SurveyQuestion[], options?: EditOptions & PageTransfer) => void;
+  change: (value: SurveyDefinition, options?: EditOptions) => boolean;
+  changeEdition: (value: SurveyEdition, options?: EditOptions) => boolean;
+  changeQuestions: (items: SurveyQuestion[], options?: EditOptions & PageTransfer) => boolean;
 }
 
 export function useWidePreview() {

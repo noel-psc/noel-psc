@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ScaleProgress, ScaleTrack, type Level } from "./ScaleAnswers";
+import { FormattedText, SurveyFigure, SurveyPresentation } from "./SurveyContent";
 import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveySubmission } from "./api";
 import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
 import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
@@ -85,6 +86,7 @@ interface Pagination {
   quote?: Quote;
   onQuote: (choice: Quote) => void;
   confirming?: boolean;
+  onImagesChange?: (ready: boolean) => void;
   status?: ReactNode;
   storage?: ReactNode;
 }
@@ -139,7 +141,16 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
   const english = language === "en";
   const last = !pages || pages.pageIndex === pages.pageCount - 1;
   const askQuote = last && !!pages?.quoteTitles?.length;
-  const disabled = offline || pages?.confirming;
+  const [loading, setLoading] = useState(0);
+  const waitForImage = useCallback(() => {
+    setLoading(n => n + 1);
+    return () => setLoading(n => n - 1);
+  }, []);
+  const pendingImages = loading > 0;
+  const onImagesChange = pages?.onImagesChange;
+  useLayoutEffect(() => onImagesChange?.(!pendingImages), [pendingImages, onImagesChange]);
+  const locked = offline || pages?.confirming;
+  const disabled = locked || pendingImages;
   const [consented, setConsented] = useState(live?.draft?.consented ?? false);
   const [serverError, setServerError] = useState(error);
   const rejection = useRef<HTMLParagraphElement>(null);
@@ -174,7 +185,7 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
   }
 
   function proceed(back = false) {
-    if ((!pages && !eligible) || disabled) return;
+    if ((!pages && !eligible) || (back ? locked : disabled)) return;
     // Back may save a partial page, but cannot save overlong text.
     const first = visible.find(item => item.error && (!back || item.fields.some(field => field.tooLong)))?.fields.find(field => field.error);
     const target = live && !consented ? consentId : first && controlId(first.key);
@@ -196,6 +207,7 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
   }
 
   return (
+    <SurveyPresentation value={{ respondent: !preview, english, waitForImage }}>
     <form className="respondent" lang={english ? "en" : "zh-CN"} data-grid={wide || undefined} onSubmit={submit} noValidate autoComplete="off">
       <div className="respondent-body">
         <Title ref={heading} tabIndex={pages ? -1 : undefined} className="respondent-title">{title.trim() || (english ? "Untitled survey" : "未命名问卷")}</Title>
@@ -220,8 +232,8 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
           const { question } = block;
           if (question.type === "material") {
             return <section key={question.id} className="respondent-material" data-question={question.id}>
-              <PageTitle tabIndex={-1} id={controlId(question.id)}>{question.title.trim() || (english ? "Reading passage" : "阅读材料")}</PageTitle>
-              <p>{question.body}</p>
+              <PageTitle tabIndex={-1} id={controlId(question.id)}><FormattedText text={question.title || (english ? "Reading passage" : "阅读材料")} marks={question.marks}/></PageTitle>
+              <MaterialContents material={question}/>
             </section>;
           }
           const next = visible[index + 1];
@@ -231,14 +243,14 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
         })}
         {pages && !visible.length && <p className="respondent-empty">{english ? "No questions apply on this page." : "本页没有需要回答的问题。"}</p>}
         {askQuote && pages && <QuotePermission english={english} pages={pages} id={quoteId} />}
-        {pages?.status}
+        {pendingImages ? <p className="respondent-empty" role="status">{english ? "Waiting for the images on this page." : "请等待本页插图加载完成。"}</p> : pages?.status}
         {offline && <p role="alert">{english ? "You are offline. Reconnect to continue." : "网络已断开，答案尚未提交。请联网后继续。"}</p>}
         {!last && page.lockAfter && <p className="respondent-lock" id={`${prefix}-lock`}>{english
           ? "After you continue, you cannot go back to change answers on this page or earlier pages."
           : "继续后不能返回修改本页及之前的答案。"}</p>}
         {pages || eligible ? (
           <div className="respondent-progress">
-            {pages?.onBack && <button type="button" className="respondent-clear" disabled={disabled}
+            {pages?.onBack && <button type="button" className="respondent-clear" disabled={locked}
               onClick={() => proceed(true)}>{english ? "Previous page" : "上一页"}</button>}
             <button className="respondent-submit" type="submit" id={submitId} disabled={disabled}
               aria-describedby={!last && page.lockAfter ? `${prefix}-lock` : undefined}>{submitLabel}</button>
@@ -248,7 +260,15 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
         {pages?.storage}
       </div>
     </form>
+    </SurveyPresentation>
   );
+}
+
+function MaterialContents({ material, review }: { material: SurveyQuestion; review?: boolean }) {
+  return <>
+    <p><FormattedText text={material.body!} marks={material.bodyMarks}/></p>
+    {material.image && <SurveyFigure image={material.image} review={review}/>}
+  </>;
 }
 
 function MaterialReview({ material, anchor, english, close }: {
@@ -270,8 +290,8 @@ function MaterialReview({ material, anchor, english, close }: {
     onClick={event => { if (event.target === dialog.current) close(); }}>
     <div>
       <article className="respondent-material" tabIndex={0}>
-        <h2 id={title}>{material.title.trim() || (english ? "Reading passage" : "阅读材料")}</h2>
-        <p>{material.body}</p>
+        <h2 id={title}><FormattedText text={material.title || (english ? "Reading passage" : "阅读材料")} marks={material.marks}/></h2>
+        <MaterialContents material={material} review/>
       </article>
       <footer><button type="button" className="respondent-clear" onClick={close}>{english ? "Continue answering" : "继续作答"}</button></footer>
     </div>
@@ -291,7 +311,7 @@ interface QuestionProps {
 }
 
 function optionLabel(option: SurveyOption, index: number, english: boolean) {
-  return option.title.trim() || (english ? `Option ${index + 1}` : `选项 ${index + 1}`);
+  return (option.marks ? option.title : option.title.trim()) || (english ? `Option ${index + 1}` : `选项 ${index + 1}`);
 }
 
 function points(n: number, english: boolean) {
@@ -308,7 +328,8 @@ function scalePresentation(question: SurveyQuestion, english: boolean): ScalePre
     const score = index + 1;
     const label = optionLabel(option, index, english);
     const description = label === String(score) ? "" : label;
-    return { id: option.id, score, description, name: description ? `${points(score, english)} ${label}` : label };
+    return { id: option.id, score, description, marks: option.marks, image: option.image,
+      name: description ? `${points(score, english)} ${label}` : label };
   });
   return { levels, compact: compactScale(question) };
 }
@@ -320,7 +341,8 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
   const control = controlId(id);
   const grid = isGridType(type);
   const scale = type === "scale" ? scalePresentation(block.question, english) : undefined;
-  const compact = grid && !scale && block.question.options!.every(option => option.title.length <= 28 && !option.title.includes("\n"));
+  const compact = grid && !scale && block.question.options!.every(option => !option.image && option.title.length <= 28 && !option.title.includes("\n"))
+    && !block.fields.some(field => field.row?.special?.image);
   const multiple = isMultipleType(type);
   const selection = maxSelections ? `最多选 ${maxSelections} 项` : "可多选";
   const englishSelection = maxSelections ? `Choose up to ${maxSelections}` : "Choose all that apply";
@@ -338,7 +360,7 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
         <span>
           <span id={`${control}-label`}>
             <span className="respondent-number" aria-hidden={!label}>{label ?? `${number}.`}</span>{" "}
-            <span>{title.trim() || (!label && (english ? `Question ${number}` : `第 ${number} 题`))}</span>
+            <span>{title.trim() ? <FormattedText text={title} marks={block.question.marks}/> : !label && (english ? `Question ${number}` : `第 ${number} 题`)}</span>
           </span>
           {hint && <span id={`${control}-hint`} className="respondent-required">{hint}</span>}
         </span>
@@ -346,6 +368,7 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
           onClick={event => setReview(event.currentTarget)}>{english ? "Review passage" : "回看材料"}</button>}
       </span>
     </legend>
+    {block.question.image && <SurveyFigure image={block.question.image}/>}
     {scale?.compact && <ScaleProgress fields={block.fields} answers={answers} english={english} />}
     {block.fields.map((field, index) => <AnswerField key={field.key} english={english} question={block.question} field={field} scale={scale}
       rowNumber={index + 1} number={number} control={controlId(field.key)} next={next} value={answers[field.key] ?? ""}
@@ -376,26 +399,29 @@ type ScaleProps = Pick<FieldProps, "english" | "field" | "control" | "value" | "
 function ScaleChoices({ english, field, control, value, onChange, scale, errorId }: ScaleProps) {
   const { levels, compact } = scale;
   const special = field.row?.special;
-  const extra = special && { id: special.id, title: optionLabel(special, levels.length, english) };
+  const extra = special && { ...special, title: optionLabel(special, levels.length, english) };
+  const optionControl = (id: string) => id === levels[0].id ? control : `${control}-option-${id}`;
 
   function radio(id: string, name: string) {
-    return <input type="radio" id={id === levels[0].id ? control : undefined} name={control} value={id}
+    return <input type="radio" id={optionControl(id)} name={control} value={id}
       aria-label={name} aria-invalid={!!errorId} aria-describedby={errorId} required={field.required}
       checked={value === id} onChange={() => onChange(id)} />;
   }
 
   if (compact) return <ScaleTrack levels={levels} extra={extra} radio={radio} />;
-  return <div className="respondent-levels">
-    {levels.map(level => <label key={level.id}>
+  function levelChoice(level: Level) {
+    const label = <label key={level.id}>
       {radio(level.id, level.name)}
-      <span className="respondent-mark">{level.score}</span>
-      {level.description && <span className="respondent-definition">{level.description}</span>}
-    </label>)}
-    {extra && <label>
-      {radio(extra.id, extra.title)}
-      <span className="respondent-mark" aria-hidden="true">—</span>
-      <span className="respondent-definition">{extra.title}</span>
-    </label>}
+      <span className="respondent-mark" aria-hidden={level.score === undefined}>{level.score === undefined ? "—" :
+        !level.description && level.marks ? <FormattedText text={String(level.score)} marks={level.marks}/> : level.score}</span>
+      {level.description && <span className="respondent-definition"><FormattedText text={level.description} marks={level.marks}/></span>}
+    </label>;
+    return level.image ? <div className="survey-figure-choice" key={level.id}>{label}
+      <SurveyFigure image={level.image} control={optionControl(level.id)}/></div> : label;
+  }
+  return <div className="respondent-levels">
+    {levels.map(levelChoice)}
+    {extra && levelChoice({ ...extra, name: extra.title, description: extra.title })}
   </div>;
 }
 
@@ -410,7 +436,7 @@ function AnswerField({ english, question, field, scale, number, rowNumber, contr
   const validation = { "aria-invalid": invalid, "aria-describedby": invalid ? errorId : undefined };
   const multiple = isMultipleType(type);
   const clear = english ? type === "rating" ? "rating" : "selection" : type === "rating" ? "评分" : "选择";
-  const rowTitle = row && (row.title.trim() || (english ? `Row ${rowNumber}` : `第 ${rowNumber} 行`));
+  const rowTitle = row && (row.title.trim() ? row.title : english ? `Row ${rowNumber}` : `第 ${rowNumber} 行`);
   const placeholder = english ? `Up to ${limit} characters` : `最多 ${limit} 字`;
   const clearButton = !required && !multiple && !limit && value && (
     <button type="button" className="respondent-clear" aria-label={english
@@ -439,15 +465,18 @@ function AnswerField({ english, question, field, scale, number, rowNumber, contr
         const note = warning ? english ? `Choose up to ${maxSelections}. Deselect one first.` : `最多选 ${maxSelections} 项，请先取消一项。`
           : option.exclusive ? english ? "Select on its own" : "单独选择" : "";
         const noteId = note ? `${control}-note-${option.id}` : undefined;
-        return <label key={option.id} data-special={option.id === row?.special?.id || undefined}>
-          <input type={multiple ? "checkbox" : "radio"} id={index === 0 ? control : undefined}
+        const optionControl = index === 0 ? control : `${control}-option-${option.id}`;
+        const choice = <label key={option.id} data-special={option.id === row?.special?.id || undefined}>
+          <input type={multiple ? "checkbox" : "radio"} id={optionControl}
             aria-label={label} aria-invalid={invalid}
             aria-describedby={invalid && noteId ? `${errorId} ${noteId}` : noteId ?? validation["aria-describedby"]}
             name={control} value={option.id} required={required && !multiple}
             checked={Array.isArray(value) ? value.includes(option.id) : value === option.id}
             onChange={() => choose(option)} />
-          <span>{label}{note && <small id={noteId} role={warning ? "alert" : undefined}>{note}</small>}</span>
+          <span><FormattedText text={label} marks={option.marks}/>{note && <small id={noteId} role={warning ? "alert" : undefined}>{note}</small>}</span>
         </label>;
+        return option.image ? <div key={option.id} className="survey-figure-choice">{choice}
+          <SurveyFigure image={option.image} control={optionControl}/></div> : choice;
       })}
       {!row && clearButton}
     </div>;
@@ -456,20 +485,22 @@ function AnswerField({ english, question, field, scale, number, rowNumber, contr
       aria-labelledby={labelId} aria-describedby={`${control}-hint`}>
       <div className="scale-prompt">
         <span className="scale-index" aria-hidden="true">{String(rowNumber).padStart(2, "0")}</span>
-        <div><span id={labelId}>{rowTitle}</span>
+        <div><span id={labelId}><FormattedText text={rowTitle!} marks={row.marks}/></span>
           <span className="respondent-required" id={`${control}-hint`}>{english ? required ? "Required" : "Optional" : required ? "必答" : "选答"}</span>
           {message}
         </div>
         {!required && <span className="scale-clear">{clearButton}</span>}
       </div>
+      {row.image && <SurveyFigure image={row.image}/>}
       {choices}
     </div>;
     return <fieldset className="respondent-row" data-row={row.id} aria-labelledby={labelId} aria-describedby={`${control}-hint`}>
       <legend>
-        <span id={labelId}>{rowTitle}</span>
+        <span id={labelId}><FormattedText text={rowTitle!} marks={row.marks}/></span>
         <span className="respondent-required" id={`${control}-hint`}>{english ? required ? "Required" : "Optional" : required ? "必答" : "选答"}</span>
       </legend>
       {message}
+      {row.image && <SurveyFigure image={row.image}/>}
       {choices}
       {clearButton}
     </fieldset>;

@@ -1,6 +1,6 @@
 import type { SurveyCondition, SurveyPredicate, SurveyQuestion } from "./api";
 import { makeQuestion, questionLimit } from "./choiceEditing";
-import { answerFieldCount, maxFields, predicates } from "./surveyModel";
+import { answerFieldCount, imageCount, maxFields, maxImages, predicates } from "./surveyModel";
 
 function dependencies(source: SurveyQuestion[], selected: ReadonlySet<string>) {
   const needed = new Set(selected);
@@ -48,6 +48,8 @@ export function planReuse(source: SurveyQuestion[], selected: ReadonlySet<string
     issue = `本版还可插入 ${questionLimit - destination.length} 个题块。`;
   } else if (answerFieldCount(destination) + answerFieldCount(items) > maxFields) {
     issue = `本版还可插入 ${maxFields - answerFieldCount(destination)} 个作答项，矩阵和量表每行各算一项。`;
+  } else if (imageCount(destination) + imageCount(items) > maxImages) {
+    issue = `插入后图片超过 ${maxImages} 处，请减少所选内容。`;
   } else if (items.some(q => q.alternative !== undefined)) {
     if (destination.some(q => q.alternative !== undefined)) issue = "本版已有双正文材料，不能再插入一份。";
     else if (!page) issue = "双正文材料只能插在第二页或之后。请从目标页添加。";

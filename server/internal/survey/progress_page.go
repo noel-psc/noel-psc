@@ -45,10 +45,10 @@ func (d definition) quoteTitles() []string {
 	return titles
 }
 
-// Share the frozen options until one needs redaction or condition folding.
+// Only share options that need no redaction, condition folding or per-step image tickets.
 func (o options) onPage(local localFields, answers map[string]string) options {
 	for i := range o {
-		if !o[i].Code.set && o[i].When.Op == "" {
+		if !o[i].Image.set && !o[i].Code.set && o[i].When.Op == "" {
 			continue
 		}
 		kept := make(options, i, len(o))
@@ -121,10 +121,10 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string) surve
 			}
 		}
 		if item.Alternative.set {
-			if a.Variant == "B" {
-				item.Body = item.Alternative
-			}
+			item.Body, item.BodyMarks, item.Image = item.materialContent(a.Variant)
 			item.Alternative = optional[string]{}
+			item.AlternativeMarks = nil
+			item.AlternativeImage = optional[illustration]{}
 			step.ConfirmDisplay = a.ShownAt == 0
 		}
 		item.Quote = optional[bool]{}

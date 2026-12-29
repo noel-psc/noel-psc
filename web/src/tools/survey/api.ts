@@ -16,6 +16,8 @@ export type SurveyAnalysis = Schemas["SurveyAnalysis"];
 export type SurveyRecord = Schemas["SurveyRecord"];
 export type SurveyStudyStats = Schemas["SurveyStudyStats"];
 export type SurveyQuestion = Schemas["SurveyQuestion"];
+export type SurveyImage = Schemas["SurveyImage"];
+export type SurveyMark = Schemas["SurveyMark"];
 export type SurveyOption = Schemas["SurveyOption"];
 export type SurveyRow = Schemas["SurveyRow"];
 export type SurveyPredicate = Schemas["SurveyPredicate"];
@@ -50,6 +52,7 @@ export function surveyUrl(id: string) {
 
 export const surveyApi = {
   list: () => requestJSON<SurveySummary[]>(catalogue),
+  uploadImage: (file: File) => requestJSON<{ id: string }>("/api/v1/workspace/survey-images", { method: "POST", body: file }),
   get: (code: string) => requestJSON<SurveyDraft>(survey(code)),
   source: (code: string) => requestJSON<Schemas["SurveySource"]>(`${survey(code)}/source`),
   save: (code: string, body: Schemas["SaveSurvey"]) =>

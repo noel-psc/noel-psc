@@ -21,6 +21,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/survey-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a private static illustration, up to 8 MiB, 8192 pixels per side and 16 megapixels */
+        post: operations["uploadSurveyImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/survey-images/{image}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image: components["schemas"]["SurveyImageKey"];
+            };
+            cookie?: never;
+        };
+        /** Author preview of a private survey image */
+        get: operations["getSurveyImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/images/{image}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image: components["schemas"]["SurveyImageKey"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one displayed illustration by a page-only image key, never by an author key
+         * @description The opaque read key is valid only during its current step in an active batch. It cannot read progress or other pictures.
+         */
+        get: operations["getSurveyStepImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/surveys": {
         parameters: {
             query?: never;
@@ -1403,11 +1461,28 @@ export interface components {
         };
         /** Format: uuid */
         SurveyKey: string;
+        SurveyImageKey: string;
+        /** @description Version 3 only. Private immutable ID in documents; per-step key on the respondent origin. No URLs or external content. Alt and caption are trimmed single lines. */
+        SurveyImage: {
+            id: components["schemas"]["SurveyImageKey"];
+            alt: string;
+            caption?: string;
+        };
+        SurveyMark: {
+            start: number;
+            end: number;
+            /** @enum {string} */
+            style: "bold" | "italic" | "underline";
+        };
+        /** @description Version 3 only. Sorted non-overlapping ranges in Unicode code points of the original text. Zero-based start inclusive and end exclusive; end must exceed start and not exceed the text length. */
+        SurveyMarks: components["schemas"]["SurveyMark"][];
         SurveyOption: {
             /** @description Unique within a question. Stable when renamed or moved. */
             id: string;
             /** @description Must be nonempty and unique after trimming when publishing. */
             title: string;
+            marks?: components["schemas"]["SurveyMarks"];
+            image?: components["schemas"]["SurveyImage"];
             /** @description Version 3 non-scored single choices only. Evaluate against earlier fields. If no option is available the field is skipped, even if required. */
             when?: components["schemas"]["SurveyCondition"];
             /**
@@ -1453,6 +1528,8 @@ export interface components {
             /** @description Stable ID unique within the parent block. */
             id: string;
             title: string;
+            marks?: components["schemas"]["SurveyMarks"];
+            image?: components["schemas"]["SurveyImage"];
             /** @description Overrides the block setting when present. */
             required?: boolean;
             when?: components["schemas"]["SurveyCondition"];
@@ -1460,6 +1537,8 @@ export interface components {
             special?: {
                 id: string;
                 title: string;
+                marks?: components["schemas"]["SurveyMarks"];
+                image?: components["schemas"]["SurveyImage"];
                 /**
                  * @description Optional version 3 analysis code.
                  * @enum {integer}
@@ -1472,6 +1551,11 @@ export interface components {
             /** @enum {string} */
             type: "single" | "multiple" | "rating" | "short" | "long" | "matrix" | "matrix_multiple" | "scale" | "material";
             title: string;
+            marks?: components["schemas"]["SurveyMarks"];
+            image?: components["schemas"]["SurveyImage"];
+            bodyMarks?: components["schemas"]["SurveyMarks"];
+            alternativeMarks?: components["schemas"]["SurveyMarks"];
+            alternativeImage?: components["schemas"]["SurveyImage"];
             /** @description Optional v3 source number shown as supplied instead of sequential position. Single line */
             label?: string;
             required: boolean;
@@ -1509,6 +1593,11 @@ export interface components {
             /** @enum {string} */
             type: "single" | "multiple" | "rating" | "short" | "long" | "matrix" | "matrix_multiple" | "scale" | "material";
             title: string;
+            marks?: components["schemas"]["SurveyMarks"];
+            image?: components["schemas"]["SurveyImage"];
+            bodyMarks?: components["schemas"]["SurveyMarks"];
+            alternativeMarks?: components["schemas"]["SurveyMarks"];
+            alternativeImage?: components["schemas"]["SurveyImage"];
             /** @description Optional v3 source number shown as supplied instead of sequential position. Single line */
             label?: string;
             required: boolean;
@@ -1535,7 +1624,7 @@ export interface components {
             title: string;
             pages: components["schemas"]["SurveyPage"][];
         };
-        /** @description Up to 40 blocks and 200 fields per edition. V1 and v2 have one page. V3 adds independent English content, sequential pages, private scoring and allocation. IDs and earlier-field references span pages within one edition. */
+        /** @description Up to 40 blocks, 200 answer fields and 40 image placements per edition. V1 and v2 have one plain-text page. V3 adds independent English content, sequential pages, private scoring, allocation, controlled text marks and illustrations. A material's image and bodyMarks go with its first body only. Independent alternativeImage and alternativeMarks require the second body. IDs and earlier-field references span pages within one edition. */
         SurveyDefinition: {
             /** @enum {string} */
             format: "noel-survey/1" | "noel-survey/2" | "noel-survey/3";
@@ -2261,6 +2350,98 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    uploadSurveyImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Immutable private image, re-encoded without source file metadata */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: components["schemas"]["SurveyImageKey"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Image exceeds 8 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getSurveyImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image: components["schemas"]["SurveyImageKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A static illustration, never cached */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getSurveyStepImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image: components["schemas"]["SurveyImageKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A static illustration, never cached */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     listSurveys: {

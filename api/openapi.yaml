@@ -36,6 +36,72 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/workspace/survey-images:
+    post:
+      operationId: uploadSurveyImage
+      tags: [surveys]
+      summary: Upload a private static illustration, up to 8 MiB, 8192 pixels per side and 16 megapixels
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          image/png: &surveyBinary
+            schema: { type: string, format: binary }
+          image/jpeg: *surveyBinary
+          image/webp: *surveyBinary
+      responses:
+        '201':
+          description: Immutable private image, re-encoded without source file metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { $ref: '#/components/schemas/SurveyImageKey' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: Image exceeds 8 MiB }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/survey-images/{image}:
+    parameters: &surveyImagePath
+      - name: image
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/SurveyImageKey' }
+    get:
+      operationId: getSurveyImage
+      tags: [surveys]
+      summary: Author preview of a private survey image
+      security: [{ Workspace: [] }]
+      responses:
+        '200': &surveyPicture
+          description: A static illustration, never cached
+          content:
+            image/png: *surveyBinary
+            image/jpeg: *surveyBinary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/forms/images/{image}:
+    servers:
+      - url: https://q.noel-psc.cn
+    parameters: *surveyImagePath
+    get:
+      operationId: getSurveyStepImage
+      tags: [surveys]
+      summary: Read one displayed illustration by a page-only image key, never by an author key
+      description: The opaque read key is valid only during its current step in an active batch. It cannot read progress or other pictures.
+      responses:
+        '200': *surveyPicture
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /api/v1/workspace/surveys:
     get:
       operationId: listSurveys
@@ -2033,6 +2099,32 @@ components:
       type: string
       format: uuid
       pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    SurveyImageKey:
+      type: string
+      pattern: '^[a-z2-9]{24}$'
+    SurveyImage:
+      type: object
+      additionalProperties: false
+      required: [id, alt]
+      description: Version 3 only. Private immutable ID in documents; per-step key on the respondent origin. No URLs or external content. Alt and caption are trimmed single lines.
+      properties:
+        id: { $ref: '#/components/schemas/SurveyImageKey' }
+        alt: { type: string, minLength: 1, maxLength: 160 }
+        caption: { type: string, minLength: 1, maxLength: 240 }
+    SurveyMark:
+      type: object
+      additionalProperties: false
+      required: [start, end, style]
+      properties:
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, minimum: 1 }
+        style: { type: string, enum: [bold, italic, underline] }
+    SurveyMarks:
+      type: array
+      minItems: 1
+      maxItems: 48
+      description: Version 3 only. Sorted non-overlapping ranges in Unicode code points of the original text. Zero-based start inclusive and end exclusive; end must exceed start and not exceed the text length.
+      items: { $ref: '#/components/schemas/SurveyMark' }
     SurveyOption:
       type: object
       additionalProperties: false
@@ -2040,6 +2132,8 @@ components:
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Unique within a question. Stable when renamed or moved. }
         title: { type: string, maxLength: 240, description: Must be nonempty and unique after trimming when publishing. }
+        marks: { $ref: '#/components/schemas/SurveyMarks' }
+        image: { $ref: '#/components/schemas/SurveyImage' }
         when:
           description: Version 3 non-scored single choices only. Evaluate against earlier fields. If no option is available the field is skipped, even if required.
           allOf:
@@ -2097,6 +2191,8 @@ components:
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Stable ID unique within the parent block. }
         title: { type: string, maxLength: 300 }
+        marks: { $ref: '#/components/schemas/SurveyMarks' }
+        image: { $ref: '#/components/schemas/SurveyImage' }
         required: { type: boolean, description: Overrides the block setting when present. }
         when: { $ref: '#/components/schemas/SurveyCondition' }
         special:
@@ -2107,6 +2203,8 @@ components:
           properties:
             id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
             title: { type: string, maxLength: 240 }
+            marks: { $ref: '#/components/schemas/SurveyMarks' }
+            image: { $ref: '#/components/schemas/SurveyImage' }
             code: { type: integer, enum: [96, 97], description: Optional version 3 analysis code. }
     SurveyQuestion: &surveyQuestion
       type: object
@@ -2116,6 +2214,11 @@ components:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
         type: { type: string, enum: [single, multiple, rating, short, long, matrix, matrix_multiple, scale, material] }
         title: { type: string, maxLength: 600 }
+        marks: { $ref: '#/components/schemas/SurveyMarks' }
+        image: { $ref: '#/components/schemas/SurveyImage' }
+        bodyMarks: { $ref: '#/components/schemas/SurveyMarks' }
+        alternativeMarks: { $ref: '#/components/schemas/SurveyMarks' }
+        alternativeImage: { $ref: '#/components/schemas/SurveyImage' }
         label: { type: string, minLength: 1, maxLength: 24, description: Optional v3 source number shown as supplied instead of sequential position. Single line, no surrounding whitespace. Not an ID. Not allowed on materials. }
         required: { type: boolean }
         options: &surveyOptions
@@ -2160,6 +2263,8 @@ components:
         anyOf:
           - required: [correct]
           - required: [alternative]
+          - required: [alternativeMarks]
+          - required: [alternativeImage]
           - required: [quote]
     SurveyEdition:
       type: object
@@ -2176,7 +2281,7 @@ components:
       type: object
       additionalProperties: false
       required: [format, title, pages]
-      description: Up to 40 blocks and 200 fields per edition. V1 and v2 have one page. V3 adds independent English content, sequential pages, private scoring and allocation. IDs and earlier-field references span pages within one edition.
+      description: Up to 40 blocks, 200 answer fields and 40 image placements per edition. V1 and v2 have one plain-text page. V3 adds independent English content, sequential pages, private scoring, allocation, controlled text marks and illustrations. A material's image and bodyMarks go with its first body only. Independent alternativeImage and alternativeMarks require the second body. IDs and earlier-field references span pages within one edition.
       properties:
         format: { type: string, enum: [noel-survey/1, noel-survey/2, noel-survey/3] }
         title: { type: string, maxLength: 100 }

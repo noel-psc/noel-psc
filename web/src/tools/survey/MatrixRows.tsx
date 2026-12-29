@@ -2,11 +2,13 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, EllipsisVertical, GitBranch, Minus, Plus, Trash2 } from "lucide-react";
 import type { SurveyRow } from "./api";
 import { makeOption, makeRow, pasteRows, rowIssue } from "./choiceEditing";
+import { retitle } from "./contentEditing";
+import { AttachedImage } from "./SurveyContentEditor";
 import { AnalysisCode, type ChoiceMenu, type ChoiceProps, TextField } from "./QuestionFields";
 import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import { optionTitleLimit } from "./surveyModel";
 
-export function MatrixRows({ index, block, edit, visible, remove, report, remaining }: ChoiceProps & { remaining: number }) {
+export function MatrixRows({ index, block, edit, visible, showContent, remove, report, remaining }: ChoiceProps & { remaining: number }) {
   const question = edit.questions[index];
   const rows = question.rows!;
   const limit = rowIssue(rows.length, remaining);
@@ -88,7 +90,7 @@ export function MatrixRows({ index, block, edit, visible, remove, report, remain
         <div className="sq-option">
           <span className="sq-value" aria-hidden>{at + 1}</span>
           <TextField field={key} label={`${label}标题`} hint={`第 ${at + 1} 行`} value={row.title} limit={300}
-            change={title => update(rows.with(at, { ...row, title }), key, true)} report={report}
+            change={(title, caret) => update(rows.with(at, retitle(row, title, caret)), key, true)} report={report}
             enter={() => insert(at)} pasteLines={(text, start, end) => {
               const result = pasteRows(rows, at, text, start, end, remaining);
               if (typeof result === "string") report(result);
@@ -99,13 +101,15 @@ export function MatrixRows({ index, block, edit, visible, remove, report, remain
             <button type="button" className="sq-tool" aria-label={`${label}设置`} aria-haspopup="dialog" title="行设置"
               onClick={event => setMenu({ at, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
           </div>
+          {row.image && <AttachedImage image={row.image} open={() => showContent("row", at)}/>}
         </div>
         {row.when && <DisplayRule questions={edit.questions} when={row.when} label={label}
           open={anchor => setMenu({ at, anchor, condition: true })}/>}
         {special && <div className="sq-special">
           <span>特殊选项{special.code && ` ${special.code}`}</span>
           <TextField field={`${key}:special`} label={`${label}特殊选项`} hint="例如，无法判断" value={special.title} limit={optionTitleLimit}
-            change={title => update(rows.with(at, { ...row, special: { ...special, title } }), `${key}:special`, true)} report={report}/>
+            change={(title, caret) => update(rows.with(at, { ...row, special: retitle(special, title, caret) }), `${key}:special`, true)} report={report}/>
+          {special.image && <AttachedImage image={special.image} open={() => showContent("special", at)}/>}
         </div>}
       </div>;
     })}

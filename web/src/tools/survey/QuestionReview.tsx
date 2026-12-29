@@ -1,5 +1,20 @@
+import { useState } from "react";
 import type { SurveyQuestion } from "./api";
 import { conditionText, typeNames } from "./questionLabels";
+import { FormattedText, SurveyFigure } from "./SurveyContent";
+
+function MaterialReview({ question: q }: { question: SurveyQuestion }) {
+  const [second, setSecond] = useState(false);
+  const image = second ? q.alternativeImage : q.image;
+  return <div className="survey-file-body">
+    {q.alternative !== undefined && <div className="site-segmented" role="group" aria-label="核对材料正文">
+      <button type="button" aria-pressed={!second} onClick={() => setSecond(false)}>正文 A</button>
+      <button type="button" aria-pressed={second} onClick={() => setSecond(true)}>正文 B</button>
+    </div>}
+    <p><bdi><FormattedText text={second ? q.alternative! : q.body!} marks={second ? q.alternativeMarks : q.bodyMarks}/></bdi></p>
+    {image && <SurveyFigure image={image}/>}
+  </div>;
+}
 
 export function QuestionReview({ question: q, questions }: { question: SurveyQuestion; questions: SurveyQuestion[] }) {
   return <>
@@ -9,18 +24,24 @@ export function QuestionReview({ question: q, questions }: { question: SurveyQue
       {q.quote && "，提交时征求匿名摘引许可"}
     </small>}
     {q.when && <p className="survey-file-rule"><bdi>{conditionText(q.when, questions)}</bdi></p>}
-    {q.body !== undefined && <p className="survey-file-body">{q.alternative !== undefined && <strong>正文 A</strong>}<bdi>{q.body}</bdi></p>}
-    {q.alternative !== undefined && <p className="survey-file-body"><strong>正文 B</strong><bdi>{q.alternative}</bdi></p>}
+    {q.type === "material" ? <MaterialReview question={q}/> : q.image && <SurveyFigure image={q.image}/>}
     {q.options && <ul>{q.options.map((o, column) => <li key={o.id}>
-      {q.type === "scale" && o.title.trim() !== String(column + 1) && `${column + 1} 分　`}<bdi>{o.title}</bdi>{o.exclusive && "（互斥，只能单独选）"}
+      {q.type === "scale" && o.title.trim() !== String(column + 1) && `${column + 1} 分　`}
+      <bdi><FormattedText text={o.title} marks={o.marks}/></bdi>{o.exclusive && "（互斥，只能单独选）"}
       {o.code && `（分析码 ${o.code}）`}{q.correct === o.id && "（正确答案，1 分）"}
+      {o.image && <SurveyFigure image={o.image}/>}
       {o.when && <p className="survey-file-rule"><bdi>{conditionText(o.when, questions)}</bdi></p>}
     </li>)}</ul>}
     {q.rows && <dl>{q.rows.map((row, index) => <div key={row.id}>
       <dt>第 {index + 1} 行</dt>
-      <dd><bdi>{row.title}</bdi>{row.required !== undefined && (row.required ? "（必答）" : "（选答）")}</dd>
+      <dd><bdi><FormattedText text={row.title} marks={row.marks}/></bdi>{row.required !== undefined && (row.required ? "（必答）" : "（选答）")}
+        {row.image && <SurveyFigure image={row.image}/>}
+      </dd>
       {row.when && <dd className="survey-file-rule"><bdi>{conditionText(row.when, questions)}</bdi></dd>}
-      {row.special && <dd>特殊选项「<bdi>{row.special.title}</bdi>」{row.special.code && `，分析码 ${row.special.code}`}{q.type === "scale" && "，不计入均分"}</dd>}
+      {row.special && <dd>特殊选项「<bdi><FormattedText text={row.special.title} marks={row.special.marks}/></bdi>」
+        {row.special.code && `，分析码 ${row.special.code}`}{q.type === "scale" && "，不计入均分"}
+        {row.special.image && <SurveyFigure image={row.special.image}/>}
+      </dd>}
     </div>)}</dl>}
   </>;
 }

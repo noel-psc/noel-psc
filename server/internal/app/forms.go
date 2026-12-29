@@ -37,7 +37,8 @@ func siteHosts(main, forms http.Handler) http.Handler {
 				return
 			}
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/v1/workspace/surveys") || strings.HasPrefix(r.URL.Path, "/api/v1/forms/") || strings.HasPrefix(r.URL.Path, "/tools/survey") {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/workspace/surveys") || strings.HasPrefix(r.URL.Path, "/api/v1/workspace/survey-images") ||
+			strings.HasPrefix(r.URL.Path, "/api/v1/forms/") || strings.HasPrefix(r.URL.Path, "/tools/survey") {
 			r = httpx.PrivateRoute(r, "survey")
 		}
 		main.ServeHTTP(w, r)

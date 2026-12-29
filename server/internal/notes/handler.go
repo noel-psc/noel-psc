@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"sync"
 
 	"github.com/noel-psc/noel-psc/server/internal/access"
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
@@ -24,7 +23,6 @@ type Handler struct {
 	configured bool
 	limiter    *httpx.RateLimiter
 	origins    http.CrossOriginProtection
-	upload     sync.Mutex
 }
 
 func NewHandler(db *sql.DB, configured bool, limiter *httpx.RateLimiter) *Handler {

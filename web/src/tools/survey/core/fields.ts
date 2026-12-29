@@ -19,7 +19,8 @@ export function fieldOptions(q: SurveyQuestion, row?: SurveyRow): SurveyOption[]
   return row?.special ? [...options, row.special] : options;
 }
 
-export function compactScale({ type, options }: SurveyQuestion): boolean {
+export function compactScale({ type, options, rows }: SurveyQuestion): boolean {
   return type === "scale" && !!options && options.length >= 2 && options.length <= 6 &&
-    options.every(option => /^[^\r\n\v\f\u0085\u2028\u2029]{0,28}$/u.test(option.title));
+    !rows?.some(row => row.special?.image) &&
+    options.every(option => !option.image && /^[^\r\n\v\f\u0085\u2028\u2029]{0,28}$/u.test(option.title));
 }

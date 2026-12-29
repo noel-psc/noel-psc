@@ -29,15 +29,14 @@ function fieldPath(segments: JSONPath) {
   return path;
 }
 
-export function readSurveyJson(text: string): FileSource {
-  const lines = new Map<string, number>();
+function readJson(text: string, lines?: Map<string, number>): unknown {
   const objects: Set<string>[] = [];
   // Bound repeated long prefixes in the diagnostic index. Duplicate checks always run.
-  let remainingPathChars = 1024 * 1024;
+  let remainingPathChars = lines ? 1024 * 1024 : 0;
   let commaLine = 0;
 
   function record(path: string, line: number) {
-    lines.set(path, line + 1);
+    lines?.set(path, line + 1);
     remainingPathChars -= path.length + 1;
   }
 
@@ -84,7 +83,7 @@ export function readSurveyJson(text: string): FileSource {
       if (commaLine && (text[offset] === "}" || text[offset] === "]")) {
         throw new SurveyFileError("请删除 JSON 对象或数组末尾的尾随逗号。", "", commaLine);
       }
-      if (!lines.size && offset === text.length) {
+      if (lines?.size === 0 && offset === text.length) {
         throw new SurveyFileError("JSON 内容为空，请填写问卷定义。", "", line + 1);
       }
       const hint = syntaxHints[printParseErrorCode(code)] ?? "请检查 JSON 语法，删除注释和多余的符号。";
@@ -92,5 +91,21 @@ export function readSurveyJson(text: string): FileSource {
     },
   }, { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false });
 
-  return { value: JSON.parse(text), lines };
+  return JSON.parse(text);
+}
+
+export function readSurveyJson(text: string): FileSource {
+  const lines = new Map<string, number>();
+  return { value: readJson(text, lines), lines };
+}
+
+// A Markdown directive occupies one physical line, including nested JSON fields.
+export function readSurveyMetadata(text: string, path: string, line: number) {
+  try {
+    return readJson(text);
+  } catch (error) {
+    if (!(error instanceof SurveyFileError)) throw error;
+    const separator = error.path && !error.path.startsWith("[") ? "." : "";
+    throw new SurveyFileError(error.message, path + separator + error.path, line);
+  }
 }

@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, Circle, EllipsisVertical, GitBranch, Minus, Plus, S
 import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import type { SurveyOption, SurveyRow } from "./api";
 import { makeOption, optionIssue, pasteOptions } from "./choiceEditing";
+import { retitle, type ContentKind } from "./contentEditing";
+import { AttachedImage } from "./SurveyContentEditor";
 import { isGridType, isMultipleType } from "./core/fields";
 import { maxScale, optionTitleLimit } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
@@ -13,7 +15,7 @@ interface TextProps {
   hint: string;
   value: string;
   limit: number;
-  change: (value: string) => void;
+  change: (value: string, caret: number) => void;
   report: (issue: string) => void;
   enter?: () => void;
   pasteLines?: (text: string, start: number, end: number) => void;
@@ -59,7 +61,7 @@ export function TextField({ field, label, hint, value, limit, change, report, en
         report(`${label}最多 ${limit} 字，本次输入未写入。`);
         return;
       }
-      change(text);
+      change(text, event.currentTarget.selectionStart);
     }} />;
 }
 
@@ -70,6 +72,7 @@ export interface ChoiceProps {
   block: string;
   edit: SurveyEditing;
   visible: boolean;
+  showContent: (kind: ContentKind, at: number) => void;
   remove: (option?: SurveyOption, row?: SurveyRow) => void;
   report: (message: string) => void;
 }
@@ -99,7 +102,7 @@ export function AnalysisCode({ option, correct, special, change }: {
   </>;
 }
 
-export function OptionFields({ index, block, edit, visible, remove, report }: ChoiceProps) {
+export function OptionFields({ index, block, edit, visible, showContent, remove, report }: ChoiceProps) {
   const question = edit.questions[index];
   const options = question.options!;
   const grid = isGridType(question.type);
@@ -190,7 +193,7 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
       return <div className="sq-option" data-score={scale} key={option.id}>
         {scale ? <span className="sq-value">{i + 1} 分</span> : <Mark size={16} aria-hidden/>}
         <TextField label={label} field={field(option.id)} hint={scale ? `${i + 1} 分的含义` : `选项 ${i + 1}`}
-          value={option.title} limit={optionTitleLimit} change={title => update(options.with(i, { ...option, title }), option.id, true)}
+          value={option.title} limit={optionTitleLimit} change={(title, caret) => update(options.with(i, retitle(option, title, caret)), option.id, true)}
           report={report} enter={() => insert(i)} pasteLines={(text, start, end) => {
             const result = pasteOptions(options, i, text, start, end, question.type);
             if (typeof result === "string") report(result);
@@ -205,6 +208,7 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
             title={multiple ? "设置互斥或调整选项" : scale ? "调整列" : `设置分析码或调整${noun}`} aria-haspopup="dialog"
             onClick={event => setMenu({ at: i, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
         </div>
+        {option.image && <AttachedImage image={option.image} open={() => showContent("option", i)}/>}
         {option.when && <DisplayRule questions={edit.questions} when={option.when} label={label}
           open={anchor => setMenu({ at: i, anchor, condition: true })}/>}
       </div>;

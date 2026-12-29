@@ -45,7 +45,7 @@
 .survey-file-review > section + section { margin-top: 36px; }
 .survey-file-review h4 { margin-top: 24px; color: var(--primary); font-size: 1.0625rem; font-weight: 600; }
 .survey-file-review bdi { white-space: pre-wrap; }
-.survey-file-review small, .survey-file-body strong { display: block; margin-top: 4px; color: var(--ink-muted); font-size: .875rem; }
+.survey-file-review small { display: block; margin-top: 4px; color: var(--ink-muted); font-size: .875rem; }
 .survey-file-review ol { list-style: none; padding: 0; }
 .survey-file-review ol > li { border-top: 1px solid var(--border-subtle); margin-top: 16px; padding-top: 14px; }
 .survey-file-review ol > li > p:first-child { font-size: 1rem; font-weight: 600; }

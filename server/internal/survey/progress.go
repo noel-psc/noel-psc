@@ -92,7 +92,11 @@ func (h *Handler) progress(w http.ResponseWriter, r *http.Request) {
 		if inv.study.Format != studyFormat {
 			return nil, invalid("这份问卷不支持分页填写")
 		}
-		return inv.advance(ctx, q, in, move, now)
+		result, err := inv.advance(ctx, q, in, move, now)
+		if step, ok := result.(surveyStep); ok && err == nil {
+			err = step.grantImages(ctx, q, move.SessionHash)
+		}
+		return result, err
 	})
 	respond(w, r, result, err)
 }

@@ -114,7 +114,7 @@ func (a *App) Handler() http.Handler {
 	return a.handler
 }
 
-// RunCleanupOnce deletes expired tool data, viewing sessions and unused note images.
+// RunCleanupOnce deletes expired tool data, viewing sessions and unused images.
 func (a *App) RunCleanupOnce(ctx context.Context) error {
 	drawDeleted, err := a.drawSvc.DeleteExpired(ctx)
 	if err != nil {
@@ -140,7 +140,11 @@ func (a *App) RunCleanupOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if drawDeleted > 0 || scheduleDeleted > 0 || ganttDeleted > 0 || sessionsDeleted > 0 || imagesDeleted > 0 || batchesDeleted > 0 {
+	surveyImagesDeleted, err := a.surveys.DeleteUnusedImages(ctx)
+	if err != nil {
+		return err
+	}
+	if drawDeleted > 0 || scheduleDeleted > 0 || ganttDeleted > 0 || sessionsDeleted > 0 || imagesDeleted > 0 || batchesDeleted > 0 || surveyImagesDeleted > 0 {
 		a.logger.Info("ttl_cleanup_completed",
 			"draw_rooms_deleted", drawDeleted,
 			"schedule_polls_deleted", scheduleDeleted,
@@ -148,6 +152,7 @@ func (a *App) RunCleanupOnce(ctx context.Context) error {
 			"access_sessions_deleted", sessionsDeleted,
 			"note_images_deleted", imagesDeleted,
 			"survey_batches_deleted", batchesDeleted,
+			"survey_images_deleted", surveyImagesDeleted,
 		)
 	}
 	return nil

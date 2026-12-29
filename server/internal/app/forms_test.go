@@ -41,6 +41,8 @@ func TestSurveyHostsAndPrivateLogs(t *testing.T) {
 		{origin + "/index.html", 404},
 		{origin + "/theme-init.js", 200},
 		{siteOrigin + "/api/v1/workspace/surveys/" + invitation, 401},
+		{siteOrigin + "/api/v1/workspace/survey-images/" + invitation + "abcdefgh", 401},
+		{origin + "/api/v1/forms/images/" + invitation + "abcdefgh", 404},
 		{siteOrigin + "/api/v1/forms/" + invitation, 404},
 		{"https://q.noel-psc.cn.invalid/" + invitation, 421},
 	} {

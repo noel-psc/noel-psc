@@ -51,11 +51,14 @@ export function parseSurveyFile(text: string, format?: SurveyFormat): SurveyDefi
   return value;
 }
 
-// A compact Markdown document can exceed the HTTP limit after conversion.
+// A compact source can exceed the HTTP limit after conversion. Underestimate
+// the remaining bytes on small documents to avoid encoding every keystroke.
 export function checkSaveSize(definition: SurveyDefinition, revision = 0) {
-  if (exceedsLimit(JSON.stringify({ revision, definition }))) {
-    throw new SurveyFileError("转换后的问卷超过 1 MiB，无法保存，请缩短题目、选项或材料正文。");
-  }
+  const text = JSON.stringify({ revision, definition });
+  if (text.length * 3 < limit) return limit - text.length * 3;
+  const size = text.length > limit ? text.length : new Blob([text]).size;
+  if (size > limit) throw new SurveyFileError("转换后的问卷超过 1 MiB，无法保存，请缩短题目、选项或材料正文。");
+  return limit - size;
 }
 
 export function serializeSurvey(definition: SurveyDefinition, format: SurveyFormat): string {

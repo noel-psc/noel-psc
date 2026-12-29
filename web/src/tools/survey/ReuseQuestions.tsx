@@ -2,11 +2,10 @@ import { useCallback, useState } from "react";
 import { Modal } from "../../components/Modal";
 import { surveyApi, type SurveyDefinition, type SurveyLanguage, type SurveyQuestion } from "./api";
 import { replaceEdition } from "./choiceEditing";
-import { SurveyFileError } from "./fileSource";
+import { FormattedText } from "./SurveyContent";
 import { QuestionReview } from "./QuestionReview";
 import { typeNames } from "./questionLabels";
 import { planReuse } from "./questionReuse";
-import { checkSaveSize } from "./surveyFiles";
 import { allQuestions, blockLabel, editionFor } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 import { useSurveyReport } from "./useSurveyReport";
@@ -15,14 +14,13 @@ import "./survey-reuse.css";
 
 interface Destination {
   definition: SurveyDefinition;
-  revision?: number;
   edit: SurveyEditing;
   page: number;
   offset: number;
   close: () => void;
 }
 
-function Selection({ source, definition, edit, page, offset, revision, close }: Destination & { source: SurveyDefinition }) {
+function Selection({ source, definition, edit, page, offset, close }: Destination & { source: SurveyDefinition }) {
   const [language, setLanguage] = useState<SurveyLanguage>(source.english ? edit.language : "zh");
   const [selected, select] = useState<Set<string>>(() => new Set());
   const [failure, setFailure] = useState("");
@@ -46,15 +44,7 @@ function Selection({ source, definition, edit, page, offset, revision, close }: 
     const into = edit.edition.pages[page];
     const pages = edit.edition.pages.with(page, { ...into, questions: into.questions.toSpliced(offset, 0, ...added) });
     const updated = replaceEdition(definition, edit.language, { title: edit.edition.title, pages });
-    try {
-      checkSaveSize(updated, revision);
-    } catch (cause) {
-      if (!(cause instanceof SurveyFileError)) throw cause;
-      setFailure("插入后问卷超过 1 MiB，请减少所选内容。原稿未改动。");
-      return;
-    }
-    edit.change(updated, { target: { field: added[0].id } });
-    close();
+    if (edit.change(updated, { target: { field: added[0].id }, report: setFailure })) close();
   }
 
   return <>
@@ -79,11 +69,10 @@ function Selection({ source, definition, edit, page, offset, revision, close }: 
           {edition.pages.length > 1 && p.title && <p className="survey-file-note"><bdi>{p.title}</bdi></p>}
           <ol>{p.questions.map(q => {
             const label = blockLabel(questions, questions.indexOf(q));
-            const title = q.title.trim() || "未填标题";
             return <li key={q.id}>
               <label>
                 <input type="checkbox" checked={selected.has(q.id)} onChange={event => toggle([q], event.target.checked)}/>
-                <span><small>{label}　{typeNames[q.type]}</small><bdi>{title}</bdi></span>
+                <span><small>{label}　{typeNames[q.type]}</small><bdi>{q.title.trim() ? <FormattedText text={q.title} marks={q.marks}/> : "未填标题"}</bdi></span>
               </label>
               <details><summary aria-label={`核对${label}的内容`}>核对内容</summary>
                 <QuestionReview question={q} questions={questions}/>

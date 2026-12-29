@@ -3,6 +3,7 @@ import { isGridType } from "./core/fields";
 
 export const maxRows = 20;
 export const maxFields = 200;
+export const maxImages = 40;
 export const maxScale = 10;
 export const materialLimit = 8000;
 export const maxPages = 12;
@@ -23,6 +24,20 @@ export function answerFieldCount(questions: SurveyQuestion[]) {
   let count = 0;
   for (const q of questions) if (q.type !== "material") count += q.rows?.length ?? 1;
   return count;
+}
+
+export function imageCount(questions: SurveyQuestion[]) {
+  let total = 0;
+  for (const q of questions) {
+    if (q.image) total++;
+    if (q.alternativeImage) total++;
+    for (const option of q.options ?? []) if (option.image) total++;
+    for (const row of q.rows ?? []) {
+      if (row.image) total++;
+      if (row.special?.image) total++;
+    }
+  }
+  return total;
 }
 
 export function predicates(when?: SurveyCondition): SurveyPredicate[] {
