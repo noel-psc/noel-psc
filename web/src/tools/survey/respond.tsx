@@ -3,10 +3,10 @@ import { createRoot } from "react-dom/client";
 import "../../styles/theme.css";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type PublicSurvey, type StudyInvitation, type SurveyLanguage, type SurveyReceipt, type SurveySubmission } from "./api";
-import { decodeResponse, submission, type ResponseDraft, type SavedResponse } from "./answers";
+import { decodeResponse, submission, type ResponseDraft, type SavedResponse } from "./core/answers";
 import { Respondent } from "./ResponseForm";
 import { StudyReader } from "./StudyReader";
-import { decodeStudy, type SavedStudy } from "./studyProgress";
+import { decodeStudy, type SavedStudy } from "./core/progress";
 
 const batchId = location.pathname.slice(1);
 const key = `noel_psc:survey:${batchId}`;
@@ -214,7 +214,7 @@ function Invitation() {
       notice, expiresAt, draft: screen.draft, error: screen.error, remember, storageError, offline,
       save: draft => save(draft ? { expiresAt, response: draft } : "off"),
       submit: answers => {
-        const body = submission(answers);
+        const body = submission(answers, crypto.randomUUID());
         if (remember && !save({ expiresAt, response: body })) return;
         void send(body, expiresAt);
       },

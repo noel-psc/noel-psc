@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyQuestion } from "./api";
 import { emptyPreview, type PreviewState } from "./Respondent";
-import { answerPath } from "./answers";
+import { answerPath } from "./core/answers";
 import { replaceEdition } from "./choiceEditing";
 import { groupQuestions, type PageTransfer } from "./questionOrder";
 import { allQuestions, answerFieldCount, editionFor, maxFields } from "./surveyModel";

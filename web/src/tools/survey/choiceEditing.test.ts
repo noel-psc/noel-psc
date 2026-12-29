@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { SurveyDefinition, SurveyQuestion, SurveyRow } from "./api";
 import { insertionIssue, makeQuestion, pasteOptions, pasteRows, replaceEdition, rowIssue } from "./choiceEditing";
-import { answerFieldCount, answerKey, blockPosition } from "./surveyModel";
+import { answerKey } from "./core/fields";
+import { answerFieldCount, blockPosition } from "./surveyModel";
 
 const options = [
   { id: "entry", title: "线上场" },

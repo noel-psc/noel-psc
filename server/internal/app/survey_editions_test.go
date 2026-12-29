@@ -40,6 +40,35 @@ func TestSurveyUpgradeRetainsPublishedFeedback(t *testing.T) {
 	}
 }
 
+func TestSurveyUnattributedAttemptSurvivesClientMigration(t *testing.T) {
+	database, provider := migrationDatabase(t, 14)
+	insert := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(`INSERT INTO surveys VALUES ('walk', ?, 1, 100, 100)`, coastStudy)
+	insert(`INSERT INTO survey_batches (id, survey_code, revision, request_id, definition, notice, created_at, expires_at, purpose)
+		VALUES ('primary', 'walk', 1, 'initial', ?, 'test', 100, 200, 'pilot')`, coastStudy)
+	insert(`INSERT INTO survey_attempts (session_hash, batch_id, language, record_id, started_at, revision, page_index, variant, assigned_at)
+		VALUES ('old', 'primary', 'zh', 'previous', 101, 3, 2, 'B', 140)`)
+	if _, err := provider.UpTo(t.Context(), 15); err != nil {
+		t.Fatal(err)
+	}
+	var client, variant string
+	var revision int
+	if err := database.QueryRow(`SELECT client, variant, revision FROM survey_attempts WHERE record_id = 'previous'`).Scan(&client, &variant, &revision); err != nil || client != "unknown" || variant != "B" || revision != 3 {
+		t.Fatalf("upgrade changed the source or previous assignment: %q %q %d %v", client, variant, revision, err)
+	}
+	if _, err := provider.Down(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.QueryRow(`SELECT variant, revision FROM survey_attempts WHERE record_id = 'previous'`).Scan(&variant, &revision); err != nil || variant != "B" || revision != 3 {
+		t.Fatalf("rollback lost progress: %q %d %v", variant, revision, err)
+	}
+}
+
 func TestSurveyRollbackProtectsStudyDefinitions(t *testing.T) {
 	database, provider := migrationDatabase(t, 14)
 	if _, err := provider.Down(t.Context()); err != nil {

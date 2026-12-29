@@ -1,5 +1,6 @@
 import type { SurveyCondition, SurveyPage, SurveyQuestion } from "./api";
-import { answerKey, blockLabel, maxPages, predicates } from "./surveyModel";
+import { answerKey } from "./core/fields";
+import { blockLabel, maxPages, predicates } from "./surveyModel";
 
 // A lock belongs to the break after the last block. Splitting a page keeps
 // that boundary in place, and merging keeps the trailing page's boundary.

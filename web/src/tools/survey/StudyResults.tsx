@@ -82,11 +82,13 @@ export function StudyResults({ stats, total, askQuote, ...props }: ExportProps &
   const { concealed, error } = useWorkspace();
   const max = Object.keys(stats.correctCounts).length;
   const { allow, deny, unset } = stats.quoteCounts;
+  const { web, wechat, unknown } = stats.clientCounts;
   return <section aria-label="研究进度" className="survey-study">
     <div className="survey-batch-row">
       <div>开始 {stats.started} 份，未交回 {stats.started - total} 份</div>
       <button className="site-btn-secondary" type="button" onClick={() => setDownloading(true)}>导出研究数据</button>
     </div>
+    {total > 0 && <p className="survey-batch-note">已交回：网页 {web} 份，微信小程序 {wechat} 份{unknown > 0 && `，未记录载体 ${unknown} 份`}。</p>}
     {stats.variants.length > 0 && <div>
       <table className="study-variants" aria-label="材料分配与呈现">
         <thead><tr><th scope="col">材料</th><th scope="col">已分配</th><th scope="col">已呈现</th><th scope="col">已交回</th></tr></thead>

@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveySubmission } from "./api";
-import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./answers";
-import { fieldOptions, isGridType, isMultipleType } from "./surveyModel";
+import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
+import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
 import "./survey-theme.css";
 import "./respondent.css";
 
@@ -283,24 +283,67 @@ interface QuestionProps {
   onChange: (key: string, value: Answers[string]) => void;
 }
 
+function optionLabel(option: SurveyOption, index: number, english: boolean) {
+  return option.title.trim() || (english ? `Option ${index + 1}` : `选项 ${index + 1}`);
+}
+
+function points(n: number, english: boolean) {
+  return english ? `${n} ${n === 1 ? "point" : "points"}` : `${n} 分`;
+}
+
+interface ScalePresentation {
+  levels: { id: string; score: number; description: string; name: string }[];
+  compact: boolean;
+  labelled: boolean;
+}
+
+function scalePresentation(question: SurveyQuestion, english: boolean): ScalePresentation {
+  const levels = question.options!.map((option, index) => {
+    const score = index + 1;
+    const label = optionLabel(option, index, english);
+    const description = label === String(score) ? "" : label;
+    return { id: option.id, score, description, name: description ? `${points(score, english)} ${label}` : label };
+  });
+  const compact = compactScale(question);
+  return { levels, compact, labelled: compact && levels.some(level => level.description) };
+}
+
+function ScaleGuide({ scale, english }: { scale: ScalePresentation; english: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const keyId = useId();
+  const { levels } = scale;
+  return <div className="respondent-scale-guide">
+    <div className="respondent-ends">
+      <span>{levels[0].description || 1}</span>
+      {levels.length > 2 && <button type="button" aria-expanded={expanded} aria-controls={keyId}
+        onClick={() => setExpanded(!expanded)}>{expanded ? english ? "Hide labels" : "收起说明" : english ? "Scale labels" : "各档含义"}</button>}
+      <span>{levels[levels.length - 1].description || levels.length}</span>
+    </div>
+    {levels.length > 2 && <ol id={keyId} hidden={!expanded}>
+      {expanded && levels.map(level => <li key={level.id}>{level.name}</li>)}
+    </ol>}
+  </div>;
+}
+
 function Question({ english, block, controlId, next, answers, errors, onChange }: QuestionProps) {
   const [review, setReview] = useState<HTMLButtonElement>();
   const { number, material } = block;
   const { id, label, title, type, required, maxSelections } = block.question;
   const control = controlId(id);
   const grid = isGridType(type);
-  // Keep a single reading order for the whole block, even if just one
-  // descriptor is a sentence. Short labels have room for about three lines.
-  const compact = grid && block.question.options!.every(option => option.title.length <= 28 && !option.title.includes("\n"));
+  const scale = type === "scale" ? scalePresentation(block.question, english) : undefined;
+  const compact = grid && !scale && block.question.options!.every(option => option.title.length <= 28 && !option.title.includes("\n"));
   const multiple = isMultipleType(type);
   const selection = maxSelections ? `最多选 ${maxSelections} 项` : "可多选";
   const englishSelection = maxSelections ? `Choose up to ${maxSelections}` : "Choose all that apply";
-  const hint = english ? grid ? multiple ? `${englishSelection} per row` : "Choose one per row"
+  const uniform = scale && block.fields.every(field => field.required === required);
+  const hint = uniform ? english ? required ? "All rows required" : "Optional" : required ? "各行必答" : "选答"
+    : english ? grid ? multiple ? `${englishSelection} per row` : "Choose one per row"
     : multiple ? `${englishSelection}${required ? " (required)" : ""}` : required ? "Required" : ""
     : grid ? multiple ? `每行${selection}` : "每行单选"
     : multiple ? `${selection}${required ? "，必答" : ""}` : required ? "必答" : "";
 
-  return <fieldset className="respondent-question" data-question={id} data-compact={compact || undefined} aria-labelledby={`${control}-label`}
+  return <fieldset className="respondent-question" data-question={id} data-compact={compact || undefined} data-uniform={uniform || undefined} aria-labelledby={`${control}-label`}
     aria-describedby={hint ? `${control}-hint` : undefined}>
     <legend>
       <span className="respondent-heading">
@@ -315,7 +358,8 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
           onClick={event => setReview(event.currentTarget)}>{english ? "Review passage" : "回看材料"}</button>}
       </span>
     </legend>
-    {block.fields.map((field, index) => <AnswerField key={field.key} english={english} question={block.question} field={field}
+    {scale?.labelled && <ScaleGuide scale={scale} english={english} />}
+    {block.fields.map((field, index) => <AnswerField key={field.key} english={english} question={block.question} field={field} scale={scale}
       rowNumber={index + 1} number={number} control={controlId(field.key)} next={next} value={answers[field.key] ?? ""}
       errors={errors} onChange={value => onChange(field.key, value)} />)}
     {review && material && <MaterialReview material={material} english={english} anchor={review} close={() => setReview(undefined)} />}
@@ -326,6 +370,7 @@ interface FieldProps {
   english: boolean;
   question: SurveyQuestion;
   field: Block["fields"][number];
+  scale?: ScalePresentation;
   number: number;
   rowNumber: number;
   control: string;
@@ -335,7 +380,39 @@ interface FieldProps {
   onChange: (value: Answers[string]) => void;
 }
 
-function AnswerField({ english, question, field, number, rowNumber, control, next, value, errors, onChange }: FieldProps) {
+type ScaleProps = Pick<FieldProps, "english" | "field" | "control" | "value" | "onChange"> & {
+  scale: ScalePresentation;
+  errorId?: string;
+};
+
+function ScaleChoices({ english, field, control, value, onChange, scale, errorId }: ScaleProps) {
+  const { levels, compact, labelled } = scale;
+  const special = field.row?.special;
+  const selected = labelled && value ? levels.find(level => level.id === value) : undefined;
+  const specialLabel = special && optionLabel(special, levels.length, english);
+
+  function radio(id: string, name: string) {
+    return <input type="radio" id={id === levels[0].id ? control : undefined} name={control} value={id}
+      aria-label={name} aria-invalid={!!errorId} aria-describedby={errorId} required={field.required}
+      checked={value === id} onChange={() => onChange(id)} />;
+  }
+
+  return <div className="respondent-scale" data-axis={compact || undefined}>
+    <div className="respondent-levels">
+      {levels.map(level => <label key={level.id}>
+        {radio(level.id, level.name)}
+        <span className="respondent-mark">{level.score}</span>
+        {level.description && <span className="respondent-definition">{level.description}</span>}
+      </label>)}
+    </div>
+    {labelled && <div className="respondent-meaning" aria-hidden="true">{selected?.name}</div>}
+    {special && specialLabel && <div className="respondent-choices">
+      <label data-special>{radio(special.id, specialLabel)}<span>{specialLabel}</span></label>
+    </div>}
+  </div>;
+}
+
+function AnswerField({ english, question, field, scale, number, rowNumber, control, next, value, errors, onChange }: FieldProps) {
   const [blocked, setBlocked] = useState<string>();
   const { type, maxSelections } = question;
   const { row, required, error } = field;
@@ -347,7 +424,6 @@ function AnswerField({ english, question, field, number, rowNumber, control, nex
   const multiple = isMultipleType(type);
   const clear = english ? type === "rating" ? "rating" : "selection" : type === "rating" ? "评分" : "选择";
   const rowTitle = row && (row.title.trim() || (english ? `Row ${rowNumber}` : `第 ${rowNumber} 行`));
-  const points = (n: number) => english ? `${n} ${n === 1 ? "point" : "points"}` : `${n} 分`;
   const placeholder = english ? `Up to ${limit} characters` : `最多 ${limit} 字`;
   const clearButton = !required && !multiple && !limit && value && (
     <button type="button" className="respondent-clear" aria-label={english
@@ -366,22 +442,21 @@ function AnswerField({ english, question, field, number, rowNumber, control, nex
   }
 
   if (row || multiple || type === "single") {
-    const choices = <div className="respondent-choices">
+    const choices = scale ? <ScaleChoices english={english} field={field} scale={scale} control={control}
+      value={value} onChange={onChange} errorId={validation["aria-describedby"]} /> : <div className="respondent-choices">
       {fieldOptions(question, row).map((option, index) => {
-        const label = option.title.trim() || (english ? `Option ${index + 1}` : `选项 ${index + 1}`);
-        const score = type === "scale" && option.id !== row?.special?.id && label !== String(index + 1) ? points(index + 1) : "";
+        const label = optionLabel(option, index, english);
         const warning = blocked === option.id && value.length === maxSelections;
         const note = warning ? english ? `Choose up to ${maxSelections}. Deselect one first.` : `最多选 ${maxSelections} 项，请先取消一项。`
           : option.exclusive ? english ? "Select on its own" : "单独选择" : "";
         const noteId = note ? `${control}-note-${option.id}` : undefined;
         return <label key={option.id} data-special={option.id === row?.special?.id || undefined}>
           <input type={multiple ? "checkbox" : "radio"} id={index === 0 ? control : undefined}
-            aria-label={score ? `${score} ${label}` : label} aria-invalid={invalid}
+            aria-label={label} aria-invalid={invalid}
             aria-describedby={invalid && noteId ? `${errorId} ${noteId}` : noteId ?? validation["aria-describedby"]}
             name={control} value={option.id} required={required && !multiple}
             checked={Array.isArray(value) ? value.includes(option.id) : value === option.id}
             onChange={() => choose(option)} />
-          {score && <span className="respondent-score">{score}</span>}
           <span>{label}{note && <small id={noteId} role={warning ? "alert" : undefined}>{note}</small>}</span>
         </label>;
       })}
@@ -406,7 +481,7 @@ function AnswerField({ english, question, field, number, rowNumber, control, nex
           {[1, 2, 3, 4, 5].map(score => (
             <label key={score}>
               <input {...validation} type="radio" id={score === 1 ? control : undefined} name={control}
-                required={required} aria-label={points(score)} value={score}
+                required={required} aria-label={points(score, english)} value={score}
                 checked={value === String(score)} onChange={() => onChange(String(score))} />
               <span>{score}</span>
             </label>

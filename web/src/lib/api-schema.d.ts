@@ -1550,11 +1550,18 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        /**
+         * @description Self-declared interface
+         * @enum {string}
+         */
+        SurveyClient: "web" | "wechat";
         /** @description Client-generated secret sessionId binds one invitation. Start requires consented=true. Resume has no extras. Shown only supplies revision. Next, back and submit require revision, requestId and answers limited to this page. Only submit may include the optional quote decision when offered. */
         SurveyProgressRequest: {
             sessionId: components["schemas"]["SurveyKey"];
             /** @enum {string} */
             action: "start" | "resume" | "shown" | "next" | "back" | "submit";
+            /** @description Optional on start only. A repeated start never replaces the original source. Not supplied by older clients. */
+            client?: components["schemas"]["SurveyClient"];
             /** @enum {boolean} */
             consented?: true;
             requestId?: components["schemas"]["SurveyKey"];
@@ -1605,6 +1612,12 @@ export interface components {
         };
         SurveyStudyStats: {
             started: number;
+            /** @description Completed responses by original client within the requested language. */
+            clientCounts: {
+                web: number;
+                wechat: number;
+                unknown: number;
+            };
             variants: {
                 /** @enum {string} */
                 variant: "A" | "B";
@@ -1630,6 +1643,11 @@ export interface components {
         SurveyRecord: {
             /** @description Stable opaque analysis ID unrelated to the receipt or session. */
             id: string;
+            /**
+             * @description Interface used to start this response. Unknown for an unattributed response.
+             * @enum {string}
+             */
+            client: "web" | "wechat" | "unknown";
             language: components["schemas"]["SurveyLanguage"];
             durationMs: number;
             /** @enum {string} */

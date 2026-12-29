@@ -5,7 +5,7 @@ import { studyFile } from "./studyData";
 
 const batch = { id: "not-an-invitation", revision: 7, purpose: "pilot" as const, createdAt: "2026-01-01T17:05:00Z" };
 const zh: SurveyRecord = {
-  id: "local_record", language: "zh", variant: "A", quote: "unset", durationMs: 54321, assignedMs: 2587, shownMs: 2600,
+  id: "local_record", language: "zh", client: "wechat", variant: "A", quote: "unset", durationMs: 54321, assignedMs: 2587, shownMs: 2600,
   scores: { stop: 0, fare: 1, shelter: 0 }, score: 1,
   fields: {
     travel: { status: "answered", value: "rail" },
@@ -15,7 +15,7 @@ const zh: SurveyRecord = {
     expectation: { status: "answered" }, suggestion: { status: "blank", code: 99 },
   },
 };
-const en: SurveyRecord = { ...zh, id: "second_record", language: "en", variant: "B", quote: "allow",
+const en: SurveyRecord = { ...zh, id: "second_record", language: "en", client: "web", variant: "B", quote: "allow",
   fields: { map_use: { status: "answered", value: "map" }, ferry: { status: "answered", value: "yes" } } };
 
 it("keeps equivalent variables together, different ones separate, and zero scores distinct from absence", () => {
@@ -24,6 +24,8 @@ it("keeps equivalent variables together, different ones separate, and zero score
   file.append([en]);
   const [header, first, second] = file.finish().join("").trim().split("\r\n").map(line => line.split(","));
   const at = (row: string[], name: string) => row[header.indexOf(name)];
+  expect(at(first, "client")).toBe("wechat");
+  expect(at(second, "client")).toBe("web");
   expect(at(first, "value.travel")).toBe("rail");
   expect(at(second, "value.travel")).toBe("");
   expect(at(first, "value.map_use")).toBe("");

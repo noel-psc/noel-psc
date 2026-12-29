@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { SurveyOption, SurveyQuestion } from "./api";
-import { answerPath, decodeResponse, submission, toggleChoice } from "./answers";
-import { restorePage } from "./studyProgress";
+import { answerPath, decodeResponse, submission, submittedAnswers, toggleChoice } from "./core/answers";
+import { compactScale } from "./core/fields";
+import { restorePage } from "./core/progress";
+
+const submissionId = "0f18a846-5f67-4f3f-a79a-a31361641f77";
 
 const questions: SurveyQuestion[] = [
   { id: "constructor", title: "整体体验", type: "rating", required: true },
@@ -76,10 +79,10 @@ describe("respondent answers", () => {
     expect(path.answers.activities).toEqual(["z", "constructor", "a"]);
     const edited = answerPath([{ ...events, options: [options[2], options[0]] }], path.answers);
     expect(edited.answers.activities).toEqual(["a", "z"]);
-    const body = submission(edited.answers);
+    const body = submission(edited.answers, submissionId);
     const raw = JSON.stringify({ expiresAt: "2027-01-01T00:00:00Z", response: body });
     expect(decodeResponse(raw, 0)?.response).toEqual({
-      submissionId: body.submissionId, consented: true, answers: { activities: ["a", "z"] },
+      submissionId, consented: true, answers: { activities: ["a", "z"] },
     });
     for (const activities of [[], ["removed"], "a"]) {
       const cleared = answerPath([events], { activities });
@@ -97,17 +100,17 @@ describe("respondent answers", () => {
     for (const invalid of ["前\r\n后", "前\u2028后", "前\u0085后", "   ", ["a"]]) {
       const path = answerPath(form, { note: invalid });
       expect(path.visible[0].error).toBeTruthy();
-      expect(submission(path.answers).answers).toEqual({});
+      expect(submittedAnswers(path.answers)).toEqual({});
     }
   });
 
   it("keeps the exact pending submission across reloads, omitting blanks and expired data", () => {
     const path = answerPath(questions, { constructor: "4", detail: "已隐藏", note: "\n " });
-    const body = submission(path.answers);
+    const body = submission(path.answers, submissionId);
     const expiresAt = "2027-01-01T00:00:00Z";
     const raw = JSON.stringify({ expiresAt, response: body });
     expect(decodeResponse(raw, Date.parse(expiresAt) - 1)?.response).toEqual({
-      submissionId: body.submissionId, consented: true, answers: { constructor: "4" },
+      submissionId, consented: true, answers: { constructor: "4" },
     });
     expect(decodeResponse(raw, Date.parse(expiresAt))).toBeNull();
   });
@@ -129,6 +132,18 @@ describe("row answers and reading material", () => {
     when: { op: "all", rules: [river, { question: "light.park", op: "eq", value: "unsure" }] } };
   const form = [visits, material, scale, reason];
 
+  it("uses an axis only for two to six short scale levels, independent of special row options", () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({ id: `level${i}`, title: `${i + 1}` }));
+    const scaleWith = (title: string): SurveyQuestion => ({ ...scale, options: [six[0], { id: "final", title }] });
+    const full = "𠮷".repeat(28);
+    expect(compactScale(scaleWith(full))).toBe(true);
+    expect(compactScale({ ...scale, options: six, rows: [{ id: "bridge", title: "桥", special: { id: "na", title: full + "字" } }] })).toBe(true);
+    expect(compactScale(visits)).toBe(false);
+    expect(compactScale({ ...scale, options: [six[0]] })).toBe(false);
+    expect(compactScale({ ...scale, options: [...six, { id: "seventh", title: "7" }] })).toBe(false);
+    for (const title of [full + "字", "长\n描述", "多\r行", "分\u2028段"]) expect(compactScale(scaleWith(title))).toBe(false);
+  });
+
   it("counts active rows, honors both required overrides and accepts a special choice only on its own row", () => {
     const initial = answerPath(form, {});
     expect(initial.eligible).toBe(2);
@@ -143,7 +158,7 @@ describe("row answers and reading material", () => {
     const complete = answerPath(form, { ...path.answers, "light.park": "unsure", reason: "天还没亮" });
     expect(complete.eligible).toBe(5);
     expect(complete.answered).toBe(4);
-    expect(submission(complete.answers).answers).toEqual({ ...path.answers, "light.park": "unsure", reason: "天还没亮" });
+    expect(submittedAnswers(complete.answers)).toEqual({ ...path.answers, "light.park": "unsure", reason: "天还没亮" });
   });
 
   it("clears only ineligible rows, then the whole empty matrix, its material and dependent answers", () => {

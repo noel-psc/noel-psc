@@ -1,5 +1,6 @@
 import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
-import { isGridType, maxFields, maxRows, maxScale, needsVersionTwo, optionTitleLimit } from "./surveyModel";
+import { isGridType } from "./core/fields";
+import { maxFields, maxRows, maxScale, needsVersionTwo, optionTitleLimit } from "./surveyModel";
 
 export const optionLimit = 30;
 export const questionLimit = 40;

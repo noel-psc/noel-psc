@@ -1,4 +1,5 @@
-import type { SurveyCondition, SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyOption, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
+import type { SurveyCondition, SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyPredicate, SurveyQuestion } from "./api";
+import { isGridType } from "./core/fields";
 
 export const maxRows = 20;
 export const maxFields = 200;
@@ -16,25 +17,6 @@ export function editionFor(definition: SurveyDefinition, language: SurveyLanguag
 
 export function allQuestions({ pages }: SurveyEdition): SurveyQuestion[] {
   return pages.length === 1 ? pages[0].questions : pages.flatMap(page => page.questions);
-}
-
-export function isGridType(type: string): type is "matrix" | "matrix_multiple" | "scale" {
-  return type === "matrix" || type === "matrix_multiple" || type === "scale";
-}
-
-export function isMultipleType(type: string): type is "multiple" | "matrix_multiple" {
-  return type === "multiple" || type === "matrix_multiple";
-}
-
-// A dot cannot occur in either ID. The same key names a condition source,
-// a response field and its frozen statistic; the block itself has no answer.
-export function answerKey(q: SurveyQuestion, row?: SurveyRow) {
-  return row ? `${q.id}.${row.id}` : q.id;
-}
-
-export function fieldOptions(q: SurveyQuestion, row?: SurveyRow): SurveyOption[] {
-  const options = q.options ?? [];
-  return row?.special ? [...options, row.special] : options;
 }
 
 export function answerFieldCount(questions: SurveyQuestion[]) {

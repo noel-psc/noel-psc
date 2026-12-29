@@ -1,5 +1,5 @@
 import type { SurveyBatch, SurveyDefinition, SurveyEdition, SurveyPurpose, SurveyRecord } from "./api";
-import { answerKey } from "./surveyModel";
+import { answerKey } from "./core/fields";
 
 export const purposeNames: Record<SurveyPurpose, string> = { pilot: "预调查", live: "正式调查", demo: "演示" };
 export type StudyFileFormat = "json" | "csv" | "quotes";
@@ -31,14 +31,14 @@ function variables(definition: SurveyDefinition) {
 // Neither respondent prose nor author-supplied labels enter spreadsheet cells.
 function table(batch: StudyBatch, definition: SurveyDefinition) {
   const { fields, scores, prose } = variables(definition);
-  const header = ["record", "purpose", "revision", "language", "variant", "duration_ms", "assigned_ms", "shown_ms", "quote", "score"];
+  const header = ["record", "purpose", "revision", "language", "client", "variant", "duration_ms", "assigned_ms", "shown_ms", "quote", "score"];
   for (const key of scores) header.push(`score.${key}`);
   for (const key of fields) header.push(`value.${key}`, `status.${key}`, `code.${key}`);
   const lines = [`\ufeff${header.join(",")}\r\n`];
   return {
     append(records: SurveyRecord[]) {
       for (const record of records) {
-        const row: (string | number | undefined)[] = [record.id, batch.purpose, batch.revision, record.language,
+        const row: (string | number | undefined)[] = [record.id, batch.purpose, batch.revision, record.language, record.client,
           record.variant, record.durationMs, record.assignedMs, record.shownMs, record.quote, record.score];
         for (const key of scores) row.push(Object.hasOwn(record.scores, key) ? record.scores[key] : undefined);
         for (const key of fields) {

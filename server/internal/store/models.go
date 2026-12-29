@@ -214,6 +214,7 @@ type SurveyAttempt struct {
 	ResponseID  sql.NullInt64
 	QuoteChoice string
 	Scores      string
+	Client      string
 }
 
 type SurveyBatch struct {

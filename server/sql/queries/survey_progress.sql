@@ -3,7 +3,7 @@ SELECT * FROM survey_batches WHERE expires_at > sqlc.arg(now_ms)
     AND (id = sqlc.arg(invitation) OR (english_id <> '' AND english_id = sqlc.arg(invitation)));
 
 -- name: CreateSurveyAttempt :exec
-INSERT INTO survey_attempts(session_hash, batch_id, language, record_id, started_at) VALUES (?, ?, ?, ?, ?);
+INSERT INTO survey_attempts(session_hash, batch_id, language, record_id, started_at, client) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: GetSurveyAttempt :one
 SELECT * FROM survey_attempts WHERE session_hash = ?;
@@ -31,10 +31,10 @@ SELECT variant, count(*) AS started, count(nullif(shown_at, 0)) AS shown, count(
 FROM survey_attempts WHERE batch_id = ? AND language = ? GROUP BY variant;
 
 -- name: SurveyStudyScores :many
-SELECT scores, quote_choice FROM survey_attempts WHERE batch_id = ? AND language = ? AND response_id IS NOT NULL;
+SELECT scores, quote_choice, client FROM survey_attempts WHERE batch_id = ? AND language = ? AND response_id IS NOT NULL;
 
 -- name: SurveyStudyRecords :many
-SELECT r.id, s.record_id, s.language, s.started_at, s.variant, s.assigned_at, s.shown_at, r.submitted_at, s.quote_choice, s.scores
+SELECT r.id, s.record_id, s.language, s.client, s.started_at, s.variant, s.assigned_at, s.shown_at, r.submitted_at, s.quote_choice, s.scores
 FROM survey_attempts s JOIN survey_responses r ON r.id = s.response_id
 WHERE s.batch_id = ? AND s.response_id < sqlc.arg(before_id) ORDER BY s.response_id DESC LIMIT 51;
 

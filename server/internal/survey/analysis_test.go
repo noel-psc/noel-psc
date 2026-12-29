@@ -21,9 +21,9 @@ func TestSurveyStudyDenominators(t *testing.T) {
 		{Variant: "A", Started: 3, Shown: 3, Submitted: 2},
 	}
 	submissions := []store.SurveyStudyScoresRow{
-		{Scores: `{"first":1,"second":0}`, QuoteChoice: "allow"},
-		{Scores: `{"first":0,"second":0}`, QuoteChoice: "deny"},
-		{Scores: `{"first":1,"second":0}`, QuoteChoice: "unset"},
+		{Scores: `{"first":1,"second":0}`, QuoteChoice: "allow", Client: "wechat"},
+		{Scores: `{"first":0,"second":0}`, QuoteChoice: "deny", Client: "web"},
+		{Scores: `{"first":1,"second":0}`, QuoteChoice: "unset", Client: "wechat"},
 	}
 	got, err := summarizeStudy(items, groups, submissions)
 	if err != nil {
@@ -36,6 +36,7 @@ func TestSurveyStudyDenominators(t *testing.T) {
 		t.Fatalf("lost attempts before assignment or display: %+v", got)
 	}
 	if got.ScoreTotal != 2 || !maps.Equal(got.CorrectCounts, map[string]int{"first": 2, "second": 0}) ||
+		!maps.Equal(got.ClientCounts, map[string]int{"web": 1, "wechat": 2, "unknown": 0}) ||
 		!maps.Equal(got.QuoteCounts, map[string]int{"allow": 1, "deny": 1, "unset": 1}) {
 		t.Fatalf("completion totals must include only submitted answers: %+v", got)
 	}

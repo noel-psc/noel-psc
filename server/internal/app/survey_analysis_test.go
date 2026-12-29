@@ -38,6 +38,7 @@ type reportResults struct {
 	feedbackResults
 	Study struct {
 		Started       int            `json:"started"`
+		ClientCounts  map[string]int `json:"clientCounts"`
 		CorrectCounts map[string]int `json:"correctCounts"`
 		ScoreTotal    int            `json:"scoreTotal"`
 		QuoteCounts   map[string]int `json:"quoteCounts"`
@@ -60,6 +61,7 @@ type reportPage struct {
 	Items      []struct {
 		ID         string         `json:"id"`
 		Language   string         `json:"language"`
+		Client     string         `json:"client"`
 		DurationMs *int64         `json:"durationMs"`
 		Variant    string         `json:"variant"`
 		AssignedMs *int64         `json:"assignedMs"`
@@ -103,6 +105,47 @@ func reportAttempt(w *workspaceTest, respondent map[string]string, invitation st
 	return step
 }
 
+func TestSurveyClientAttribution(t *testing.T) {
+	w, owner, web := feedbackWorkspace(t)
+	w.request("PUT", feedbackPath, map[string]any{"revision": 1, "definition": jsontext.Value(lanternSurvey)}, owner, 200)
+	publish := feedbackPublication(2, 1)
+	publish["purpose"], publish["englishNotice"] = "demo", "Follow the lanterns."
+	b := noteRequest[reportBatch](w, "POST", feedbackBatches, publish, owner, 200)
+	path := "/api/v1/forms/" + b.EnglishID + "/progress"
+	private := feedbackBatches + "/" + b.ID
+	// A native POST has neither a workspace cookie nor a browser Origin.
+	native := map[string]string{"Host": "q.localhost", "Referer": "https://servicewechat.com/test/page-frame.html"}
+	start := progressInput(81, "start")
+	for _, bad := range []any{"other", "unknown", "", nil} {
+		start["client"] = bad
+		w.request("POST", path, start, native, 400)
+	}
+	start["client"] = "wechat"
+	w.request("POST", path, start, map[string]string{"Host": "q.localhost", "Origin": "https://other.invalid"}, 403)
+	w.request("POST", path, start, native, 200)
+	start["client"] = "web"
+	w.request("POST", path, start, web, 200)
+	modify := progressMove(81, "submit", 1, 91, map[string]any{"gate": "left"})
+	modify["client"] = "web"
+	w.request("POST", path, modify, native, 400)
+	delete(modify, "client")
+	w.request("POST", path, modify, native, 200)
+	w.request("POST", path, modify, native, 200)
+	second := progressInput(82, "start")
+	second["client"] = "web"
+	w.request("POST", path, second, web, 200)
+	w.request("POST", path, progressMove(82, "submit", 1, 92, map[string]any{"gate": "right"}), web, 200)
+	w.request("POST", path, progressInput(83, "start"), web, 200)
+	stats := noteRequest[reportResults](w, "GET", private+"/results?language=en", nil, owner, 200)
+	if stats.Total != 2 || stats.Study.Started != 3 || !maps.Equal(stats.Study.ClientCounts, map[string]int{"wechat": 1, "web": 1, "unknown": 0}) {
+		t.Fatalf("replay, language or unfinished response changed client counts: %+v", stats.Study)
+	}
+	page := noteRequest[reportPage](w, "GET", private+"/analysis", nil, owner, 200)
+	if len(page.Items) != 2 || page.Items[0].Client != "web" || page.Items[0].Score != 1 || page.Items[1].Client != "wechat" || page.Items[1].Score != 0 {
+		t.Fatalf("client substituted on retry or joined to the wrong answer: %+v", page)
+	}
+}
+
 func TestSurveyAnalysisEditionsAndQuotes(t *testing.T) {
 	w, owner, respondent := feedbackWorkspace(t)
 	w.request("PUT", feedbackPath, map[string]any{"revision": 1, "definition": jsontext.Value(lanternSurvey)}, owner, 200)
@@ -131,7 +174,7 @@ func TestSurveyAnalysisEditionsAndQuotes(t *testing.T) {
 	for _, got := range []reportResults{zh, en} {
 		expectDocument(t, got.Definition, jsontext.Value(lanternSurvey))
 	}
-	if zh.Total != 3 || zh.Study.Started != 5 || len(zh.Study.Variants) != 2 || zh.Study.ScoreTotal != 3 ||
+	if zh.Total != 3 || zh.Study.Started != 5 || zh.Study.ClientCounts["unknown"] != 3 || len(zh.Study.Variants) != 2 || zh.Study.ScoreTotal != 3 ||
 		!maps.Equal(zh.Study.CorrectCounts, map[string]int{"gate": 2, "sign": 1}) || !maps.Equal(zh.Study.QuoteCounts, map[string]int{"allow": 1, "deny": 1, "unset": 1}) {
 		t.Fatalf("mixed started, assigned and completed attempts: %+v", zh)
 	}

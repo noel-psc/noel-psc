@@ -1,0 +1,28 @@
+{
+  "format": "noel-survey/3",
+  "title": "夜航导览",
+  "pages": [
+    {"title":"出发前","lockAfter":true,"questions":[
+      {"type":"single","id":"walk","title":"你沿着河边散过步吗？","required":true,"options":[{"id":"yes","title":"走过"},{"id":"no","title":"没走过"}]},
+      {"type":"short","id":"landmark","title":"记得沿途的哪个地方？","required":false,"when":{"question":"walk","op":"eq","value":"yes"}}
+    ]},
+    {"title":"读一段夜航导览","questions":[
+      {"type":"material","id":"notice","title":"灯塔渡口 · 晚班船","required":false,"body":"从钟楼沿河往东走，过了第二座桥，蓝门旁就是候船室。\n\n末班船每晚八点开往白鹭岛，航程十五分钟。退潮时，请从候船室北侧的浮桥登船。","alternative":"末班船每晚八点开往白鹭岛，航程十五分钟。退潮时，请从候船室北侧的浮桥登船。\n\n从钟楼沿河往东走，过了第二座桥，蓝门旁就是候船室。"},
+      {"type":"scale","id":"guide","title":"你有多同意下面的说法？","required":true,"options":[{"id":"s1","title":"完全不同意"},{"id":"s2","title":"不太同意"},{"id":"s3","title":"一般"},{"id":"s4","title":"比较同意"},{"id":"s5","title":"完全同意"}],"rows":[
+        {"id":"route","title":"我能按这段话找到候船室。"},
+        {"id":"time","title":"末班船的时间很好找。"},
+        {"id":"match","title":"这和我在渡口见过的指引一致。","special":{"id":"unknown","title":"没见过，无法判断","code":97}},
+        {"id":"tide","title":"退潮时，我知道该从哪里登船。"},
+        {"id":"length","title":"我能估出到岛上的时间。"},
+        {"id":"order","title":"这段介绍读起来顺畅。"},
+        {"id":"alone","title":"只看这段话，我愿意独自去坐船。"},
+        {"id":"share","title":"我愿意把这段导览发给同行的朋友。"}
+      ]},
+      {"type":"short","id":"clarify","title":"哪一步最难找？","required":false,"when":{"question":"guide.route","op":"in","value":["s1","s2"]}}
+    ]},
+    {"title":"到岸以后","questions":[
+      {"type":"single","id":"destination","title":"晚班船开往哪里？","required":true,"correct":"island","options":[{"id":"island","title":"白鹭岛"},{"id":"bridge","title":"第二座桥"},{"id":"unsure","title":"不确定"}]},
+      {"type":"long","id":"advice","title":"你还想补充什么？","required":false,"quote":true}
+    ]}
+  ]
+}

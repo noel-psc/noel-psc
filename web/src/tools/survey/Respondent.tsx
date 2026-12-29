@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SurveyAnswers, SurveyDefinition, SurveyLanguage, SurveyProgressRequest } from "./api";
-import { answerPath } from "./answers";
+import { answerPath } from "./core/answers";
 import { previewEdition } from "./previewAnswers";
 import { ResponseForm } from "./ResponseForm";
-import { allQuestions, answerFieldCount, isGridType } from "./surveyModel";
+import { isGridType } from "./core/fields";
+import { allQuestions, answerFieldCount } from "./surveyModel";
 import "./surveyPreview.css";
 
 export type PreviewState = {

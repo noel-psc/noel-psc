@@ -55,8 +55,10 @@
 .survey-batch-row { justify-content: space-between; }
 .survey-batch-picker select { flex: 0 1 21rem; padding-inline: 0.5rem; }
 .survey-invitation input { flex: 1 1 21rem; min-width: 0; }
-.survey-invitation strong { font-weight: 550; }
-.survey-invitation + p { margin-top: -0.5rem; }
+.survey-access { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
+.survey-access strong { font-weight: 550; }
+.survey-access .site-segmented button { min-height: 44px; }
+.survey-access + p { margin-top: -0.5rem; }
 .survey-edition-summary strong { color: var(--primary); }
 .survey-edition-summary + .survey-edition-summary { border-top: 1px solid var(--border-subtle); padding-top: 0.875rem; }
 .survey-edition-summary p + p { margin-top: 0.25rem; }

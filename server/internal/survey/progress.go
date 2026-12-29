@@ -20,6 +20,7 @@ type progressRequest struct {
 	SessionID string                   `json:"sessionId"`
 	Action    string                   `json:"action"`
 	Consented optional[bool]           `json:"consented"`
+	Client    optional[string]         `json:"client"`
 	Revision  optional[int64]          `json:"revision"`
 	RequestID optional[string]         `json:"requestId"`
 	Answers   optional[map[string]any] `json:"answers"`
@@ -40,6 +41,9 @@ func (in progressRequest) prepare() (store.RecordSurveyMoveParams, error) {
 	}
 	if !keyPattern.MatchString(in.SessionID) {
 		return move, invalid("无效的续填凭证")
+	}
+	if in.Client.set && (in.Action != "start" || in.Client.value != "web" && in.Client.value != "wechat") {
+		return move, invalid("仅在开始作答时标明网页或小程序")
 	}
 	if in.Consented.set != (in.Action == "start") || in.Consented.set && !in.Consented.value {
 		return move, invalid("请在开始填写时确认参与")
@@ -107,8 +111,12 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 		if err != nil {
 			return nil, err
 		}
+		client := "unknown"
+		if in.Client.set {
+			client = in.Client.value
+		}
 		if err := q.CreateSurveyAttempt(ctx, store.CreateSurveyAttemptParams{
-			SessionHash: move.SessionHash, BatchID: b.ID, Language: inv.language, RecordID: "r_" + id, StartedAt: now,
+			SessionHash: move.SessionHash, BatchID: b.ID, Language: inv.language, RecordID: "r_" + id, StartedAt: now, Client: client,
 		}); err != nil {
 			return nil, err
 		}

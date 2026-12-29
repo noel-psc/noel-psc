@@ -2,8 +2,9 @@ import type { SurveyDefinition, SurveyRow } from "./api";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError } from "./fileSource";
 import { typeNames } from "./questionLabels";
+import { isGridType, isMultipleType } from "./core/fields";
 import {
-  isGridType, isMultipleType, materialLimit, maxFields, maxPages, maxRows, maxScale,
+  materialLimit, maxFields, maxPages, maxRows, maxScale,
   optionTitleLimit, questionLabelLimit, questionTitleLimit,
 } from "./surveyModel";
 

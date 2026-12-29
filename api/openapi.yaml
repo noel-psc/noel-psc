@@ -2178,6 +2178,7 @@ components:
         pageCount: { type: integer, minimum: 1 }
         notice: { type: string }
         expiresAt: { type: string, format: date-time }
+    SurveyClient: { type: string, enum: [web, wechat], description: Self-declared interface, never a credential, identifier or allocation stratum. }
     SurveyProgressRequest:
       type: object
       additionalProperties: false
@@ -2186,6 +2187,10 @@ components:
       properties:
         sessionId: { $ref: '#/components/schemas/SurveyKey' }
         action: { type: string, enum: [start, resume, shown, next, back, submit] }
+        client:
+          description: Optional on start only. A repeated start never replaces the original source. Not supplied by older clients.
+          allOf:
+            - $ref: '#/components/schemas/SurveyClient'
         consented: { type: boolean, enum: [true] }
         requestId: { $ref: '#/components/schemas/SurveyKey' }
         revision: { type: integer, minimum: 1 }
@@ -2245,9 +2250,17 @@ components:
         submittedAt: { type: string, format: date-time }
     SurveyStudyStats:
       type: object
-      required: [started, variants, correctCounts, scoreTotal, quoteCounts]
+      required: [started, variants, correctCounts, scoreTotal, quoteCounts, clientCounts]
       properties:
         started: { type: integer }
+        clientCounts:
+          type: object
+          description: Completed responses by original client within the requested language.
+          required: [web, wechat, unknown]
+          properties:
+            web: { type: integer }
+            wechat: { type: integer }
+            unknown: { type: integer }
         variants:
           type: array
           items:
@@ -2277,9 +2290,10 @@ components:
         nextBefore: { type: integer }
     SurveyRecord:
       type: object
-      required: [id, language, durationMs, quote, fields, scores, score]
+      required: [id, language, client, durationMs, quote, fields, scores, score]
       properties:
         id: { type: string, description: Stable opaque analysis ID unrelated to the receipt or session. }
+        client: { type: string, enum: [web, wechat, unknown], description: Interface used to start this response. Unknown for an unattributed response. }
         language: { $ref: '#/components/schemas/SurveyLanguage' }
         durationMs: { type: integer }
         variant: { type: string, enum: [A, B] }

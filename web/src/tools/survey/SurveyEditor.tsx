@@ -13,8 +13,9 @@ import { conditionText, typeNames } from "./questionLabels";
 import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import { OptionFields, TextField } from "./QuestionFields";
 import { EditionTitle, PageHeading, PageLock, QuestionLabel, StudySettings } from "./StudyControls";
+import { isGridType, isMultipleType } from "./core/fields";
 import {
-  answerFieldCount, blockLabel, blockPosition, isGridType, isMultipleType, materialLimit, maxFields, maxPages,
+  answerFieldCount, blockLabel, blockPosition, materialLimit, maxFields, maxPages,
   maxScale, questionTitleLimit, surveySize,
 } from "./surveyModel";
 import { useQuestionDrag } from "./useQuestionDrag";

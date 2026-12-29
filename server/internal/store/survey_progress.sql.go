@@ -58,7 +58,7 @@ func (q *Queries) ConfirmSurveyDisplay(ctx context.Context, arg ConfirmSurveyDis
 }
 
 const createSurveyAttempt = `-- name: CreateSurveyAttempt :exec
-INSERT INTO survey_attempts(session_hash, batch_id, language, record_id, started_at) VALUES (?, ?, ?, ?, ?)
+INSERT INTO survey_attempts(session_hash, batch_id, language, record_id, started_at, client) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type CreateSurveyAttemptParams struct {
@@ -67,6 +67,7 @@ type CreateSurveyAttemptParams struct {
 	Language    string
 	RecordID    string
 	StartedAt   int64
+	Client      string
 }
 
 func (q *Queries) CreateSurveyAttempt(ctx context.Context, arg CreateSurveyAttemptParams) error {
@@ -76,12 +77,13 @@ func (q *Queries) CreateSurveyAttempt(ctx context.Context, arg CreateSurveyAttem
 		arg.Language,
 		arg.RecordID,
 		arg.StartedAt,
+		arg.Client,
 	)
 	return err
 }
 
 const getSurveyAttempt = `-- name: GetSurveyAttempt :one
-SELECT session_hash, batch_id, language, record_id, started_at, revision, page_index, answers, variant, assigned_at, shown_at, response_id, quote_choice, scores FROM survey_attempts WHERE session_hash = ?
+SELECT session_hash, batch_id, language, record_id, started_at, revision, page_index, answers, variant, assigned_at, shown_at, response_id, quote_choice, scores, client FROM survey_attempts WHERE session_hash = ?
 `
 
 func (q *Queries) GetSurveyAttempt(ctx context.Context, sessionHash string) (SurveyAttempt, error) {
@@ -102,6 +104,7 @@ func (q *Queries) GetSurveyAttempt(ctx context.Context, sessionHash string) (Sur
 		&i.ResponseID,
 		&i.QuoteChoice,
 		&i.Scores,
+		&i.Client,
 	)
 	return i, err
 }
@@ -280,7 +283,7 @@ func (q *Queries) SurveyStudyGroups(ctx context.Context, arg SurveyStudyGroupsPa
 }
 
 const surveyStudyRecords = `-- name: SurveyStudyRecords :many
-SELECT r.id, s.record_id, s.language, s.started_at, s.variant, s.assigned_at, s.shown_at, r.submitted_at, s.quote_choice, s.scores
+SELECT r.id, s.record_id, s.language, s.client, s.started_at, s.variant, s.assigned_at, s.shown_at, r.submitted_at, s.quote_choice, s.scores
 FROM survey_attempts s JOIN survey_responses r ON r.id = s.response_id
 WHERE s.batch_id = ? AND s.response_id < ?2 ORDER BY s.response_id DESC LIMIT 51
 `
@@ -294,6 +297,7 @@ type SurveyStudyRecordsRow struct {
 	ID          int64
 	RecordID    string
 	Language    string
+	Client      string
 	StartedAt   int64
 	Variant     string
 	AssignedAt  int64
@@ -316,6 +320,7 @@ func (q *Queries) SurveyStudyRecords(ctx context.Context, arg SurveyStudyRecords
 			&i.ID,
 			&i.RecordID,
 			&i.Language,
+			&i.Client,
 			&i.StartedAt,
 			&i.Variant,
 			&i.AssignedAt,
@@ -338,7 +343,7 @@ func (q *Queries) SurveyStudyRecords(ctx context.Context, arg SurveyStudyRecords
 }
 
 const surveyStudyScores = `-- name: SurveyStudyScores :many
-SELECT scores, quote_choice FROM survey_attempts WHERE batch_id = ? AND language = ? AND response_id IS NOT NULL
+SELECT scores, quote_choice, client FROM survey_attempts WHERE batch_id = ? AND language = ? AND response_id IS NOT NULL
 `
 
 type SurveyStudyScoresParams struct {
@@ -349,6 +354,7 @@ type SurveyStudyScoresParams struct {
 type SurveyStudyScoresRow struct {
 	Scores      string
 	QuoteChoice string
+	Client      string
 }
 
 func (q *Queries) SurveyStudyScores(ctx context.Context, arg SurveyStudyScoresParams) ([]SurveyStudyScoresRow, error) {
@@ -360,7 +366,7 @@ func (q *Queries) SurveyStudyScores(ctx context.Context, arg SurveyStudyScoresPa
 	items := []SurveyStudyScoresRow{}
 	for rows.Next() {
 		var i SurveyStudyScoresRow
-		if err := rows.Scan(&i.Scores, &i.QuoteChoice); err != nil {
+		if err := rows.Scan(&i.Scores, &i.QuoteChoice, &i.Client); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

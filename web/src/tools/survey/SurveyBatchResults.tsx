@@ -5,7 +5,8 @@ import { useWorkspace } from "../../access/WorkspaceSession";
 import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion, type SurveyResults, type SurveyRow } from "./api";
 import { StudyResults } from "./StudyResults";
 import { conditionText, typeNames } from "./questionLabels";
-import { allQuestions, answerKey, blockLabel, editionFor, isMultipleType } from "./surveyModel";
+import { answerKey, isMultipleType } from "./core/fields";
+import { allQuestions, blockLabel, editionFor } from "./surveyModel";
 
 interface BatchProps {
   code: string;

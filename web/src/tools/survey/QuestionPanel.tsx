@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Check, ChevronDown, GitBranch, Plus, X } from "lucide-react";
 import type { SurveyCondition, SurveyPredicate, SurveyQuestion } from "./api";
 import { conditionText, triggerLabel } from "./questionLabels";
-import { answerKey, blockLabel, fieldOptions, isGridType, isMultipleType, predicates } from "./surveyModel";
+import { answerKey, fieldOptions, isGridType, isMultipleType } from "./core/fields";
+import { blockLabel, predicates } from "./surveyModel";
 import "./survey-condition.css";
 
 // The picker opens against the actual gap, so it never needs a position field.

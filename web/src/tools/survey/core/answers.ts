@@ -1,5 +1,5 @@
-import type { SurveyCondition, SurveyLanguage, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow, SurveySubmission } from "./api";
-import { answerKey, fieldOptions, isGridType, isMultipleType } from "./surveyModel";
+import type { SurveyCondition, SurveyLanguage, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow, SurveySubmission } from "../api";
+import { answerKey, fieldOptions, isGridType, isMultipleType } from "./fields";
 
 type Answers = SurveySubmission["answers"];
 export type ResponseDraft = { answers: Answers; consented: boolean };
@@ -115,7 +115,7 @@ export function answerPath(questions: SurveyQuestion[], input: Answers, language
     const limit = type === "short" || type === "long" ? textLimits[type] : 0;
     for (const field of fields) {
       const { key, row } = field;
-      const value = Object.hasOwn(input, key) ? currentAnswer(question, row, input[key]) : "";
+      const value = Object.prototype.hasOwnProperty.call(input, key) ? currentAnswer(question, row, input[key]) : "";
       if (value.length) {
         answers[key] = value;
         if (type === "rating") sources[key] = Number(value);
@@ -144,7 +144,7 @@ export function answerPath(questions: SurveyQuestion[], input: Answers, language
 export function submittedAnswers(answers: Answers): Answers {
   const result: Answers = {};
   for (const id in answers) {
-    if (!Object.hasOwn(answers, id)) continue;
+    if (!Object.prototype.hasOwnProperty.call(answers, id)) continue;
     const answer = answers[id];
     const value = typeof answer === "string" ? answer.trim() : answer;
     if (value.length) result[id] = value;
@@ -152,8 +152,8 @@ export function submittedAnswers(answers: Answers): Answers {
   return result;
 }
 
-export function submission(answers: Answers): SurveySubmission {
-  return { submissionId: crypto.randomUUID(), consented: true, answers: submittedAnswers(answers) };
+export function submission(answers: Answers, submissionId: string): SurveySubmission {
+  return { submissionId, consented: true, answers: submittedAnswers(answers) };
 }
 
 export type SavedResponse = { expiresAt: string; response: ResponseDraft | SurveySubmission };

@@ -17,6 +17,7 @@ type analysisField struct {
 type analysisRecord struct {
 	ID         string                   `json:"id"`
 	Language   string                   `json:"language"`
+	Client     string                   `json:"client"`
 	DurationMs int64                    `json:"durationMs"`
 	Variant    string                   `json:"variant,omitempty"`
 	AssignedMs *int64                   `json:"assignedMs,omitempty"`
@@ -77,6 +78,7 @@ func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers [
 		r := &records[i]
 		byResponse[row.ID] = r
 		r.ID, r.Language, r.Variant, r.Quote = row.RecordID, row.Language, row.Variant, row.QuoteChoice
+		r.Client = row.Client
 		r.DurationMs = row.SubmittedAt - row.StartedAt
 		if row.AssignedAt != 0 {
 			r.AssignedMs = new(row.AssignedAt - row.StartedAt)

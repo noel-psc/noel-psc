@@ -144,6 +144,12 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
   test.setTimeout(130_000);
   const definition = await importStudy(page);
   const links = await release(page);
+  const english = page.getByRole("group", { name: "英文填写载体" });
+  await english.getByRole("button", { name: "心纹小程序" }).click();
+  await expect(field(page, "英文小程序路径")).toHaveValue(`pages/survey/index?batch=${new URL(links.en).pathname.slice(1)}`);
+  await expect(field(page, "中文填写链接")).toHaveValue(links.zh);
+  await english.getByRole("button", { name: "网页" }).click();
+  await expect(field(page, "英文填写链接")).toHaveValue(links.en);
   await action(page, "查看结果");
   await expect(page.getByText("已回收 0 份")).toBeVisible();
   const variants = new Map<string, string>();
@@ -157,6 +163,7 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
   await action(page, "刷新结果");
   const summary = page.getByRole("region", { name: "研究进度" });
   await expect(summary).toContainText("开始 2 份");
+  await expect(summary).toContainText("已交回：网页 2 份，微信小程序 0 份");
   await expect(summary).toContainText("2.00");
   await expect(summary).toContainText("允许 1 份，拒绝 0 份，未选 1 份");
   for (const v of ["A", "B"]) {
@@ -190,6 +197,7 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
   for (const record of analysis.records) {
     const index = record.quote === "allow" ? 0 : 1;
     expect(record.variant).toBe(variants.get(`${record.language}-${index}`));
+    expect(record.client).toBe("web");
     expect(record.score).toBe(index === 0 ? 3 : 1);
     expect(record.scores.stop).toBe(index === 0 ? 1 : 0);
     expect(record.fields["clarity.familiar"]).toEqual({ value: "unknown", status: "answered", code: 97 });

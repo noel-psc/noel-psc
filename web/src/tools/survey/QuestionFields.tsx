@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Circle, EllipsisVertical, GitBranch, Minus, Plus, S
 import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import type { SurveyOption, SurveyRow } from "./api";
 import { makeOption, optionIssue, pasteOptions } from "./choiceEditing";
-import { isGridType, isMultipleType, maxScale, optionTitleLimit } from "./surveyModel";
+import { isGridType, isMultipleType } from "./core/fields";
+import { maxScale, optionTitleLimit } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 
 interface TextProps {

@@ -1,20 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../lib/api";
-import { surveyApi, type StudyInvitation, type SurveyProgressRequest, type SurveyReceipt, type SurveyStep } from "./api";
-import type { AnswerPath } from "./answers";
+import { surveyApi, type StudyInvitation, type SurveyProgress, type SurveyProgressRequest, type SurveyReceipt } from "./api";
+import type { AnswerPath } from "./core/answers";
+import {
+  failed, initialStage, pageRequest, pending, received, retry, savedStage, savePage, startRequest, studyHeader,
+  type Quote, type SavedStudy, type Stage, type Transfer,
+} from "./core/progress";
 import { Consent, Remember, ResponseForm } from "./ResponseForm";
-import { pageRequest, restorePage, savePage, type PageDraft, type Quote, type SavedStudy, type StudyHeader } from "./studyProgress";
-
-type Transfer = {
-  request: SurveyProgressRequest;
-  draft?: PageDraft;
-  failure?: "unknown" | "limit" | "stale";
-  rejected?: boolean;
-};
-type Stage =
-  | { kind: "invitation"; invitation: StudyInvitation }
-  | { kind: "waiting"; transfer: Transfer }
-  | { kind: "page"; step: SurveyStep; sessionId: string; path: AnswerPath; quote?: Quote; errors: boolean; rejected?: boolean; display?: Transfer };
 
 interface Props {
   batchId: string;
@@ -24,12 +16,6 @@ interface Props {
   offline: boolean;
   save: (value: SavedStudy | "off" | null) => boolean;
   finish: (result: SurveyReceipt | 400 | 403 | 404 | 410) => void;
-}
-
-function initialStage(source: Props["source"]): Stage {
-  if (!("study" in source)) return { kind: "invitation", invitation: source };
-  const { request, draft } = source;
-  return { kind: "waiting", transfer: { request, draft, failure: request.action === "resume" ? undefined : "unknown" } };
 }
 
 function Introduction({ invitation, remember, storageError, offline, save, begin }: Pick<Props, "remember" | "storageError" | "offline" | "save"> & {
@@ -101,63 +87,51 @@ function Waiting({ transfer, english, offline, remember, retry, forget }: {
 }
 
 export function StudyReader({ batchId, source, offline, remember, storageError, save, finish }: Props) {
-  const [study] = useState<StudyHeader>(() => {
-    if ("study" in source) return source.study;
-    const { title, language, expiresAt, pageCount } = source;
-    return { title, language, expiresAt, pageCount };
-  });
+  const [study] = useState(() => studyHeader(source));
   const [stage, setStage] = useState(() => initialStage(source));
   const english = study.language === "en";
-  const transfer = stage.kind === "waiting" ? stage.transfer : stage.kind === "page" ? stage.display : undefined;
-  // Editing a visible passage or changing the storage preference must not
-  // reissue its display confirmation or replace newer edits with its reply.
-  const saveResult = remember && transfer?.request.action !== "shown";
+  const transfer = pending(stage);
+
+  function persist(next: Stage) {
+    // Save an immutable operation before dispatch, even for the initial start.
+    if (remember && !save(savedStage(study, next))) return;
+    setStage(next);
+  }
+
+  // Read the latest edits and storage preference without resending a display
+  // confirmation each time either one changes.
+  const settle = useEffectEvent((attempt: Transfer, result: SurveyProgress | number) => {
+    const next = typeof result === "number" ? failed(stage, attempt, result) : received(study, stage, attempt, result);
+    if (next === stage) return;
+    if (next.kind === "finish") return finish(next.result);
+    if ((next.kind === "waiting" && next.transfer.request === attempt.request) ||
+      (stage.kind === "page" && next.kind === "page" && next.step === stage.step)) setStage(next);
+    else persist(next);
+  });
+
   useEffect(() => {
     if (!transfer || transfer.failure) return;
-    const { request, draft, rejected } = transfer;
-    const { sessionId, action } = request;
+    const attempt = transfer;
     let active = true;
     let frame = 0;
     function send() {
-      surveyApi.progress(batchId, request).then(result => {
-        if (!active) return;
-        if ("receipt" in result) return finish(result);
-        if (action === "shown" && result.revision === request.revision) {
-          setStage(current => current.kind === "page" ? { ...current, display: undefined } : current);
-          return;
-        }
-        const { path, quote } = restorePage(study, result, draft);
-        if (saveResult && !save(savePage(study, sessionId, result.revision, path.answers, quote))) return;
-        const display: Transfer | undefined = result.confirmDisplay && path.visible.some(block => block.question.type === "material")
-          ? { request: { sessionId, action: "shown", revision: result.revision } } : undefined;
-        const correct = rejected && draft?.revision === result.revision;
-        setStage({ kind: "page", step: result, sessionId, path, quote, errors: !!correct, rejected: correct, display });
+      surveyApi.progress(batchId, attempt.request).then(result => {
+        if (active) settle(attempt, result);
       }, error => {
-        if (!active) return;
-        const status = error instanceof ApiError ? error.status : 0;
-        if (status === 403 || status === 404 || status === 410) return finish(status);
-        if (status === 409 || (status === 400 && request.answers && request.revision)) {
-          // A rejected page can be corrected only while its revision is current.
-          // A stale page must never overlay the server's latest answers.
-          const resume: SurveyProgressRequest = { action: "resume", sessionId };
-          const recovery = status === 400 ? { revision: request.revision!, answers: request.answers!, quote: request.quote } : undefined;
-          if (saveResult && !save({ study, request: resume, draft: recovery })) return;
-          setStage({ kind: "waiting", transfer: { request: resume, draft: recovery, rejected: !!recovery, failure: recovery ? undefined : "stale" } });
-          return;
-        }
-        if (status === 400 && action !== "shown") return finish(400);
-        const failed: Transfer = { request, draft, rejected, failure: status === 429 ? "limit" : "unknown" };
-        setStage(current => current.kind === "page" ? { ...current, display: failed } : { kind: "waiting", transfer: failed });
+        if (active) settle(attempt, error instanceof ApiError ? error.status : 0);
       });
     }
     function visible() {
+      cancelAnimationFrame(frame);
       if (document.visibilityState !== "visible") return;
-      document.removeEventListener("visibilitychange", visible);
-      frame = requestAnimationFrame(send);
+      frame = requestAnimationFrame(() => {
+        if (document.visibilityState !== "visible") return;
+        document.removeEventListener("visibilitychange", visible);
+        send();
+      });
     }
-    if (action === "shown") {
-      // This effect runs after the actual material has mounted. A background
-      // tab that has not yet painted the passage must not count as displayed.
+    if (attempt.request.action === "shown") {
+      // Wait for the actual passage to mount in a foreground tab.
       document.addEventListener("visibilitychange", visible);
       visible();
     } else send();
@@ -166,41 +140,41 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [batchId, transfer, study, saveResult, save, finish]);
+  }, [batchId, transfer]);
 
   function issue(request: SurveyProgressRequest) {
-    // Persist the immutable request before dispatch, including a pending start.
-    if (remember && !save({ study, request })) return;
-    setStage({ kind: "waiting", transfer: { request } });
+    persist({ kind: "waiting", transfer: { request } });
   }
   if (stage.kind === "invitation") return <Introduction invitation={stage.invitation} remember={remember}
     offline={offline} storageError={storageError} save={save}
-    begin={() => issue({ sessionId: crypto.randomUUID(), action: "start", consented: true })} />;
+    begin={() => issue(startRequest(crypto.randomUUID(), "web"))} />;
   if (stage.kind === "waiting") return <Waiting transfer={stage.transfer} english={english} offline={offline} remember={remember}
-    retry={() => setStage({ kind: "waiting", transfer: { ...stage.transfer, failure: undefined } })} forget={() => save("off")} />;
+    retry={() => setStage(retry)} forget={() => save("off")} />;
 
   const { step, sessionId, path, quote, display } = stage;
   const last = step.pageIndex === study.pageCount - 1;
   function edit(next: AnswerPath, choice?: Quote) {
     if (remember && !save(savePage(study, sessionId, step.revision, next.answers, choice))) return;
-    setStage(current => current.kind === "page" ? { ...current, path: next, quote: choice } : current);
+    // A display reply may already be queued. Merge edits into its page state.
+    setStage(current => current.kind === "page" && current.step === step ? { ...current, path: next, quote: choice } : current);
   }
   const status = display && (display.failure ? <div className="respondent-confirm">
     <p role="alert">{display.failure === "limit" ? english ? "Too many requests. Wait a moment and try again." : "操作过于频繁，请稍后重试。"
       : english ? "We could not confirm the passage was displayed. Your answers are still here." : "未能确认材料已显示。你可以继续作答，翻页前请重试。"}</p>
     <button className="respondent-clear" type="button" disabled={offline}
-      onClick={() => setStage({ ...stage, display: { request: display.request } })}>{english ? "Retry confirmation" : "重试确认"}</button>
+      onClick={() => setStage(retry)}>{english ? "Retry confirmation" : "重试确认"}</button>
   </div> : <p className="respondent-empty" role="status">{english ? "Confirming that the passage was displayed…" : "正在确认材料已显示…"}</p>);
   return <ResponseForm key={step.revision} title={study.title} language={study.language} page={step.page} path={path}
     errors={stage.errors} offline={offline} error={stage.rejected ? english ? "Check your answers and try again." : "请检查本页答案后重试。" : undefined}
     pages={{
       pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status,
-      onBack: step.canBack ? () => issue(pageRequest(sessionId, step, "back", path.answers)) : undefined,
+      onBack: step.canBack ? () => issue(pageRequest(sessionId, step, "back", path.answers, crypto.randomUUID())) : undefined,
       quoteTitles: step.quoteTitles, quote, onQuote: choice => edit(path, choice),
       storage: <div className="respondent-notice respondent-storage">
         <Remember english={english} remember={remember} storageError={storageError}
-          onChange={checked => save(checked ? savePage(study, sessionId, step.revision, path.answers, quote) : "off")} />
+          onChange={checked => save(checked ? savedStage(study, stage) : "off")} />
       </div>,
-    }} onAnswer={next => edit(next, quote)} onInvalid={() => setStage({ ...stage, errors: true })}
-    onSubmit={() => issue(pageRequest(sessionId, step, last ? "submit" : "next", path.answers, quote))} />;
+    }} onAnswer={next => edit(next, quote)}
+    onInvalid={() => setStage(current => current.kind === "page" && current.step === step ? { ...current, errors: true } : current)}
+    onSubmit={() => issue(pageRequest(sessionId, step, last ? "submit" : "next", path.answers, crypto.randomUUID(), quote))} />;
 }

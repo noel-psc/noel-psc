@@ -1,5 +1,6 @@
 import type { SurveyCondition, SurveyOption, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
-import { blockLabel, fieldOptions } from "./surveyModel";
+import { fieldOptions } from "./core/fields";
+import { blockLabel } from "./surveyModel";
 
 export const typeNames = {
   single: "单选", multiple: "多选", rating: "评分", short: "短答", long: "长答",

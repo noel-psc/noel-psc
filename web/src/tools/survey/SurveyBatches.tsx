@@ -36,30 +36,41 @@ function EditionSummary({ edition, label }: { edition: SurveyEdition; label: str
   </div>;
 }
 
-function Invitation({ id, label = "填写链接" }: { id: string; label?: string }) {
+function Invitation({ id, language = "" }: { id: string; language?: string }) {
   const { notify } = useToast();
   const field = useRef<HTMLInputElement>(null);
-  const url = surveyUrl(id);
+  const [native, setNative] = useState(false);
+  const label = language + (native ? "小程序路径" : "填写链接");
+  const url = native ? `pages/survey/index?batch=${id}` : surveyUrl(id);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
-      if (field.current) notify("已复制填写链接");
+      if (field.current) notify(`已复制${label}`);
     } catch {
       if (!field.current) return;
       field.current.focus();
       field.current.select();
-      notify("复制失败，请手动复制选中的填写链接。", "error");
+      notify(`复制失败，请手动复制选中的${label}。`, "error");
     }
   }
 
-  return <div className="survey-invitation">
-    {label !== "填写链接" && <strong>{label}</strong>}
-    <input className="site-input" aria-label={label} readOnly ref={field} value={url}
-      onFocus={(event) => event.currentTarget.select()} />
-    <button className="site-btn-secondary" type="button" onClick={copy}>
-      <Copy size={16} aria-hidden />复制{label}
-    </button>
+  return <div className="survey-access">
+    <div className="survey-batch-row">
+      <strong>{language ? `${language}入口` : "填写入口"}</strong>
+      <div className="site-segmented" role="group" aria-label={`${language}填写载体`}>
+        <button type="button" aria-pressed={!native} onClick={() => setNative(false)}>网页</button>
+        <button type="button" aria-pressed={native} onClick={() => setNative(true)}>心纹小程序</button>
+      </div>
+    </div>
+    <div className="survey-invitation">
+      <input className="site-input" aria-label={label} readOnly ref={field} value={url}
+        onFocus={event => event.currentTarget.select()} />
+      <button className="site-btn-secondary" type="button" onClick={copy}>
+        <Copy size={16} aria-hidden />复制{label}
+      </button>
+    </div>
+    {native && <p className="survey-batch-note">用于配置心纹小程序的打开页面，不能当作网页链接转发。发布小程序时须已包含问卷分包。</p>}
   </div>;
 }
 
@@ -249,9 +260,9 @@ function BatchManager(props: Props) {
         </div>
       </div>
       {view === "publish" ? <>
-        {!batch.closed && <Invitation key={batch.id} id={batch.id} label={batch.englishId ? "中文填写链接" : "填写链接"}/>}
+        {!batch.closed && <Invitation key={batch.id} id={batch.id} language={batch.englishId ? "中文" : ""}/>}
         <p className="survey-batch-note whitespace-pre-wrap" dir="auto">{batch.notice}</p>
-        {!batch.closed && batch.englishId && <Invitation key={batch.englishId} id={batch.englishId} label="英文填写链接"/>}
+        {!batch.closed && batch.englishId && <Invitation key={batch.englishId} id={batch.englishId} language="英文"/>}
         {batch.englishNotice && <p className="survey-batch-note whitespace-pre-wrap" lang="en">{batch.englishNotice}</p>}
         <div className="survey-batch-row">
           {!batch.closed && <button type="button" className="site-control survey-stop" disabled={busy}

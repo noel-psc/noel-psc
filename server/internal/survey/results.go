@@ -42,6 +42,7 @@ type studyStats struct {
 	CorrectCounts map[string]int `json:"correctCounts"`
 	ScoreTotal    int            `json:"scoreTotal"`
 	QuoteCounts   map[string]int `json:"quoteCounts"`
+	ClientCounts  map[string]int `json:"clientCounts"`
 }
 
 func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submissions []store.SurveyStudyScoresRow) (*studyStats, error) {
@@ -49,6 +50,7 @@ func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submi
 		Variants:      []variantStats{},
 		CorrectCounts: make(map[string]int),
 		QuoteCounts:   map[string]int{"allow": 0, "deny": 0, "unset": 0},
+		ClientCounts:  map[string]int{"web": 0, "wechat": 0, "unknown": 0},
 	}
 	for i := range items {
 		if items[i].Alternative.set {
@@ -71,6 +73,7 @@ func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submi
 	var scores map[string]int
 	for _, row := range submissions {
 		stats.QuoteCounts[row.QuoteChoice]++
+		stats.ClientCounts[row.Client]++
 		if len(stats.CorrectCounts) == 0 {
 			continue
 		}
