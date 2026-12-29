@@ -161,12 +161,19 @@ paths:
       tags: [surveys]
       summary: Counts by question using the frozen definition and final eligible paths
       security: [{ Workspace: [] }]
+      parameters:
+        - &surveyLanguage
+          name: language
+          in: query
+          description: Defaults to the primary Chinese edition. English requires a published English invitation.
+          schema: { $ref: '#/components/schemas/SurveyLanguage' }
       responses:
         '200':
           description: One batch, no free text
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SurveyResults' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -178,6 +185,7 @@ paths:
       summary: Nonempty responses to one short or long text question, 20 per page, newest first
       security: [{ Workspace: [] }]
       parameters:
+        - *surveyLanguage
         - name: question
           in: query
           required: true
@@ -195,6 +203,32 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/v1/workspace/surveys/{code}/batches/{batch}/analysis:
+    parameters: *ownedBatch
+    get:
+      operationId: getSurveyAnalysis
+      tags: [surveys]
+      summary: Read completed study records from both editions, newest first. No response credentials, receipts or raw text by default.
+      security: [{ Workspace: [] }]
+      parameters:
+        - name: quotes
+          in: query
+          description: Include text only for explicitly permitted questions with opt-in consent.
+          schema: { type: boolean, default: false }
+        - name: before
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Up to 50 completed records and a cursor for the next page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyAnalysis' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/forms/{batch}:
     servers: &surveyServers
       - url: https://q.noel-psc.cn
@@ -206,12 +240,40 @@ paths:
       summary: Invitation read never creates a response
       responses:
         '200':
-          description: Active published form, never a draft or owner metadata
+          description: Full public v1/v2 form or v3 invitation without any questions, materials or answer keys.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PublicSurvey' }
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PublicSurvey'
+                  - $ref: '#/components/schemas/StudyInvitation'
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { $ref: '#/components/responses/SurveyClosed' }
+
+  /api/v1/forms/{batch}/progress:
+    servers: *surveyServers
+    parameters: *batchPath
+    post:
+      operationId: advanceSurvey
+      tags: [surveys]
+      summary: Start, resume or move a v3 response by one page in its original edition. No token in URLs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SurveyProgressRequest' }
+      responses:
+        '200':
+          description: Confirmed current page or the final receipt. Replays never reallocate or reveal locked pages.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyProgress' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/SurveyClosed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 
   /api/v1/forms/{batch}/responses:
     servers: *surveyServers
@@ -219,7 +281,7 @@ paths:
     post:
       operationId: submitSurvey
       tags: [surveys]
-      summary: Anonymous final submission. Reuse submissionId and identical answers to recover a lost receipt.
+      summary: Anonymous v1/v2 submission only. Reuse submissionId and identical answers to recover a lost receipt.
       requestBody:
         required: true
         content:
@@ -1901,7 +1963,8 @@ components:
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Unique within a question. Stable when renamed or moved. }
         title: { type: string, maxLength: 120, description: Must be nonempty and unique after trimming when publishing. }
-        exclusive: { type: boolean, enum: [true], description: Version 2 multiple-choice options only. Selecting this option excludes every other option. }
+        exclusive: { type: boolean, enum: [true], description: Multiple-choice options from version 2. Selecting this option excludes every other option. }
+        code: { type: integer, enum: [96, 97], description: Version 3 single and matrix options only. Optional analysis code for uncertain or unable to judge. }
     SurveyPredicate:
       description: References an earlier answer by question ID or by question.row ID. A hidden or unanswered source never satisfies a predicate.
       oneOf:
@@ -1963,6 +2026,7 @@ components:
           properties:
             id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
             title: { type: string, maxLength: 120 }
+            code: { type: integer, enum: [96, 97], description: Optional version 3 analysis code. }
     SurveyQuestion:
       type: object
       additionalProperties: false
@@ -1986,29 +2050,44 @@ components:
           items: { $ref: '#/components/schemas/SurveyRow' }
         maxSelections: { type: integer, minimum: 1, maximum: 30, description: Optional limit per multiple-choice answer or matrix_multiple row. Cannot exceed the option count. }
         body: { type: string, maxLength: 8000, pattern: '^[^\r]*$', description: Plain text with LF line breaks for a material block only. Material must have required=false and never accepts answers. }
+        alternative: { type: string, maxLength: 8000, pattern: '^[^\r]*$', description: Private v3 second body of one unconditional material outside the first page. Assigned once per response. }
+        correct: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Private v3 answer key for an unconditional required single choice. Exact match earns one point. }
+        quote: { type: boolean, enum: [true], description: Version 3 short or long text eligible for optional anonymous quotation. }
         when: { $ref: '#/components/schemas/SurveyCondition' }
+    SurveyPage:
+      type: object
+      additionalProperties: false
+      required: [title, questions]
+      properties:
+        title: { type: string, maxLength: 100 }
+        lockAfter: { type: boolean, enum: [true], description: Version 3 non-final page. Advancing permanently locks this and all preceding pages. }
+        questions:
+          type: array
+          maxItems: 40
+          items: { $ref: '#/components/schemas/SurveyQuestion' }
+    SurveyEdition:
+      type: object
+      additionalProperties: false
+      required: [title, pages]
+      properties:
+        title: { type: string, maxLength: 100 }
+        pages: &surveyPages
+          type: array
+          minItems: 1
+          maxItems: 12
+          items: { $ref: '#/components/schemas/SurveyPage' }
     SurveyDefinition:
       type: object
       additionalProperties: false
       required: [format, title, pages]
-      description: Single page with up to 40 blocks and 200 answer fields. Empty text and material-only pages are draft-only. Version 2 adds matrix, matrix_multiple, scale, material, selection constraints, row conditions and grouped rules.
+      description: Up to 40 blocks and 200 fields per edition. V1 and v2 have one page. V3 adds independent English content, sequential pages, private scoring and allocation. IDs and earlier-field references span pages within one edition.
       properties:
-        format: { type: string, enum: [noel-survey/1, noel-survey/2] }
+        format: { type: string, enum: [noel-survey/1, noel-survey/2, noel-survey/3] }
         title: { type: string, maxLength: 100 }
-        pages:
-          type: array
-          minItems: 1
-          maxItems: 1
-          items:
-            type: object
-            additionalProperties: false
-            required: [title, questions]
-            properties:
-              title: { type: string, maxLength: 100 }
-              questions:
-                type: array
-                maxItems: 40
-                items: { $ref: '#/components/schemas/SurveyQuestion' }
+        pages: *surveyPages
+        english: { $ref: '#/components/schemas/SurveyEdition' }
+    SurveyLanguage: { type: string, enum: [zh, en] }
+    SurveyPurpose: { type: string, enum: [pilot, live, demo] }
     SurveySummary:
       type: object
       required: [code, title, updatedAt, collecting, total]
@@ -2026,6 +2105,9 @@ components:
         revision: { type: integer }
         title: { type: string }
         notice: { type: string }
+        englishId: { type: string, description: Separate opaque invitation for the English edition. }
+        englishNotice: { type: string }
+        purpose: { $ref: '#/components/schemas/SurveyPurpose' }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         closed: { type: boolean }
@@ -2051,11 +2133,14 @@ components:
     PublishSurvey:
       type: object
       additionalProperties: false
+      description: Purpose is required for version 3 only. An English notice is required exactly when the revision contains an English edition.
       required: [revision, requestId, notice, retentionDays]
       properties:
         revision: { type: integer, minimum: 1 }
         requestId: { $ref: '#/components/schemas/SurveyKey' }
         notice: { type: string, minLength: 1, maxLength: 600, description: Purpose and contact instructions for respondents }
+        englishNotice: { type: string, minLength: 1, maxLength: 600, description: Required exactly when the English edition exists. }
+        purpose: { $ref: '#/components/schemas/SurveyPurpose' }
         retentionDays: { type: integer, minimum: 1, maximum: 365, description: Days from publication until the batch and responses expire }
     PublicSurvey:
       type: object
@@ -2064,6 +2149,62 @@ components:
         definition: { $ref: '#/components/schemas/SurveyDefinition' }
         notice: { type: string }
         expiresAt: { type: string, format: date-time }
+    StudyInvitation:
+      type: object
+      additionalProperties: false
+      required: [title, language, pageCount, notice, expiresAt]
+      properties:
+        title: { type: string }
+        language: { $ref: '#/components/schemas/SurveyLanguage' }
+        pageCount: { type: integer, minimum: 1 }
+        notice: { type: string }
+        expiresAt: { type: string, format: date-time }
+    SurveyProgressRequest:
+      type: object
+      additionalProperties: false
+      required: [sessionId, action]
+      description: Client-generated secret sessionId binds one invitation. Start requires consented=true. Resume has no extras. Shown only supplies revision. Next, back and submit require revision, requestId and answers limited to this page. Only submit may include the optional quote decision when offered.
+      properties:
+        sessionId: { $ref: '#/components/schemas/SurveyKey' }
+        action: { type: string, enum: [start, resume, shown, next, back, submit] }
+        consented: { type: boolean, enum: [true] }
+        requestId: { $ref: '#/components/schemas/SurveyKey' }
+        revision: { type: integer, minimum: 1 }
+        answers: { $ref: '#/components/schemas/SurveyAnswers' }
+        quote: { type: string, enum: [allow, deny] }
+    SurveyProgress:
+      oneOf:
+        - $ref: '#/components/schemas/SurveyStep'
+        - $ref: '#/components/schemas/SurveyReceipt'
+    SurveyStep:
+      type: object
+      additionalProperties: false
+      required: [revision, pageIndex, page, answers, canBack]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        pageIndex: { type: integer, minimum: 0, description: Zero-based current page. }
+        page:
+          description: Current edition and page only. No alternative, private codes, scoring key or quote flags. Earlier conditions are resolved by the server.
+          allOf:
+            - $ref: '#/components/schemas/SurveyPage'
+        answers: { $ref: '#/components/schemas/SurveyAnswers' }
+        canBack: { type: boolean }
+        confirmDisplay: { type: boolean, enum: [true], description: Confirm rendering of this page before navigation. }
+        quoteTitles:
+          type: array
+          description: Titles covered by voluntary consent, only offered on the final page.
+          items: { type: string }
+    SurveyAnswers:
+      type: object
+      description: Keys are question or question.row IDs. A rating is a 1–5 digit. Single, matrix and scale use one option ID. Multiple and matrix_multiple use unique option IDs. Omit materials, unanswered and hidden fields.
+      additionalProperties:
+        oneOf:
+          - { type: string, maxLength: 2000 }
+          - type: array
+            uniqueItems: true
+            minItems: 1
+            maxItems: 30
+            items: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
     SurveySubmission:
       type: object
       additionalProperties: false
@@ -2071,29 +2212,79 @@ components:
       properties:
         submissionId: { $ref: '#/components/schemas/SurveyKey' }
         consented: { type: boolean, enum: [true] }
-        answers:
-          type: object
-          description: Keys are question IDs or question.row IDs. A rating is a 1–5 digit. Single, matrix and scale use one option ID. Multiple and matrix_multiple use unique option IDs. Short text is up to 200 characters on one line, long up to 2000. Omit materials, unanswered and hidden fields. Only eligible answers are retained.
-          additionalProperties:
-            oneOf:
-              - { type: string, maxLength: 2000 }
-              - type: array
-                uniqueItems: true
-                minItems: 1
-                maxItems: 30
-                items: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+        answers: { $ref: '#/components/schemas/SurveyAnswers' }
     SurveyReceipt:
       type: object
       required: [receipt, submittedAt]
       properties:
         receipt: { type: string }
         submittedAt: { type: string, format: date-time }
+    SurveyStudyStats:
+      type: object
+      required: [started, variants, correctCounts, scoreTotal, quoteCounts]
+      properties:
+        started: { type: integer }
+        variants:
+          type: array
+          items:
+            type: object
+            required: [variant, assigned, shown, submitted]
+            properties:
+              variant: { type: string, enum: [A, B] }
+              assigned: { type: integer }
+              shown: { type: integer }
+              submitted: { type: integer }
+        correctCounts: { type: object, additionalProperties: { type: integer }, description: Count by scored item, including zero. }
+        scoreTotal: { type: integer }
+        quoteCounts:
+          type: object
+          required: [allow, deny, unset]
+          properties:
+            allow: { type: integer }
+            deny: { type: integer }
+            unset: { type: integer }
+    SurveyAnalysis:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SurveyRecord' }
+        nextBefore: { type: integer }
+    SurveyRecord:
+      type: object
+      required: [id, language, durationMs, quote, fields, scores, score]
+      properties:
+        id: { type: string, description: Stable opaque analysis ID unrelated to the receipt or session. }
+        language: { $ref: '#/components/schemas/SurveyLanguage' }
+        durationMs: { type: integer }
+        variant: { type: string, enum: [A, B] }
+        assignedMs: { type: integer, description: Milliseconds after starting. }
+        shownMs: { type: integer, description: Milliseconds after starting. }
+        quote: { type: string, enum: [allow, deny, unset] }
+        scores: { type: object, additionalProperties: { type: integer, enum: [0, 1] } }
+        score: { type: integer }
+        fields:
+          type: object
+          additionalProperties:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [answered, blank, skipped] }
+              code: { type: integer, enum: [96, 97, 98, 99] }
+              value:
+                description: Raw option IDs or rating, or explicitly permitted text when requested.
+                oneOf:
+                  - { type: string }
+                  - type: array
+                    items: { type: string }
     SurveyResults:
       type: object
       required: [definition, total, questions]
       properties:
         definition: { $ref: '#/components/schemas/SurveyDefinition' }
-        total: { type: integer }
+        total: { type: integer, description: Completed responses in the selected edition. }
+        study: { $ref: '#/components/schemas/SurveyStudyStats' }
         questions:
           type: array
           description: One statistic per answer field, in frozen order. Matrices and scales have one entry per question.row key. Materials have none. Special choices count as answered but not scored.
@@ -2122,6 +2313,10 @@ components:
           type: array
           items: { type: string }
         nextBefore: { type: integer }
+        permitted:
+          type: array
+          description: For v3 only, aligned with items. True only for opt-in texts within the approved scope.
+          items: { type: boolean }
     ToolId: { type: string, enum: [draw, schedule, gantt] }
     AccessMode: { type: string, enum: [private, link, password] }
     ProjectPassphrase: { type: string, minLength: 8, maxLength: 64, writeOnly: true }

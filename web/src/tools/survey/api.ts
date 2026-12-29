@@ -3,6 +3,18 @@ import type { components } from "../../lib/api-schema.d.ts";
 
 type Schemas = components["schemas"];
 export type SurveyDefinition = Schemas["SurveyDefinition"];
+export type SurveyPage = Schemas["SurveyPage"];
+export type SurveyEdition = Schemas["SurveyEdition"];
+export type SurveyLanguage = Schemas["SurveyLanguage"];
+export type SurveyPurpose = Schemas["SurveyPurpose"];
+export type StudyInvitation = Schemas["StudyInvitation"];
+export type SurveyStep = Schemas["SurveyStep"];
+export type SurveyProgressRequest = Schemas["SurveyProgressRequest"];
+export type SurveyProgress = Schemas["SurveyProgress"];
+export type SurveyAnswers = Schemas["SurveyAnswers"];
+export type SurveyAnalysis = Schemas["SurveyAnalysis"];
+export type SurveyRecord = Schemas["SurveyRecord"];
+export type SurveyStudyStats = Schemas["SurveyStudyStats"];
 export type SurveyQuestion = Schemas["SurveyQuestion"];
 export type SurveyOption = Schemas["SurveyOption"];
 export type SurveyRow = Schemas["SurveyRow"];
@@ -44,13 +56,22 @@ export const surveyApi = {
   publish: (code: string, body: PublishSurvey) =>
     requestJSON<SurveyBatch>(`${survey(code)}/batches`, { method: "POST", body }),
   close: (code: string, id: string) => requestJSON<void>(`${batch(code, id)}/close`, { method: "POST" }),
-  results: (code: string, id: string) => requestJSON<SurveyResults>(`${batch(code, id)}/results`),
-  comments: (code: string, id: string, question: string, before?: number) => {
+  results: (code: string, id: string, language: SurveyLanguage = "zh") =>
+    requestJSON<SurveyResults>(`${batch(code, id)}/results${language === "en" ? "?language=en" : ""}`),
+  comments: (code: string, id: string, question: string, before?: number, language: SurveyLanguage = "zh") => {
     const params = new URLSearchParams({ question });
+    if (language === "en") params.set("language", language);
     if (before !== undefined) params.set("before", String(before));
     return requestJSON<SurveyComments>(`${batch(code, id)}/comments?${params}`);
   },
-  form: (id: string) => requestJSON<PublicSurvey>(form(id)),
+  analysis: (code: string, id: string, quotes: boolean, before?: number) => {
+    const params = new URLSearchParams({ quotes: String(quotes) });
+    if (before !== undefined) params.set("before", String(before));
+    return requestJSON<SurveyAnalysis>(`${batch(code, id)}/analysis?${params}`);
+  },
+  form: (id: string) => requestJSON<PublicSurvey | StudyInvitation>(form(id)),
+  progress: (id: string, body: SurveyProgressRequest) =>
+    requestJSON<SurveyProgress>(`${form(id)}/progress`, { method: "POST", body }),
   submit: (id: string, body: SurveySubmission) =>
     requestJSON<SurveyReceipt>(`${form(id)}/responses`, { method: "POST", body }),
 };

@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronDown, EllipsisVertical, GitBranch, Minus, Pl
 import type { SurveyRow } from "./api";
 import { makeOption, makeRow, pasteRows, rowIssue } from "./choiceEditing";
 import { conditionText } from "./questionLabels";
-import { type ChoiceProps, TextField } from "./QuestionFields";
+import { AnalysisCode, type ChoiceProps, TextField } from "./QuestionFields";
 import { ConditionForm, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 
 type RowMenu = { at: number; anchor: HTMLElement; condition?: boolean };
@@ -58,6 +58,8 @@ export function MatrixRows({ index, block, edit, visible, remove, report, remain
       {hasConditionSource(edit.questions, index) && <button type="button" className="sq-item"
         onClick={() => setMenu({ at, anchor, condition: true })}><GitBranch size={17}/>显示条件</button>}
       {question.type !== "matrix_multiple" && <>
+        {row.special && <AnalysisCode option={row.special} special
+          change={special => update(rows.with(at, { ...row, special }))}/>}
         {row.special ? <button type="button" className="sq-item" onClick={() => {
           close();
           remove(row.special, row);
@@ -107,7 +109,7 @@ export function MatrixRows({ index, block, edit, visible, remove, report, remain
           </span>
         </button>}
         {special && <div className="sq-special">
-          <span>特殊选项</span>
+          <span>特殊选项{special.code && ` ${special.code}`}</span>
           <TextField field={`${key}:special`} label={`${label}特殊选项`} hint="例如，无法判断" value={special.title} limit={120}
             change={title => update(rows.with(at, { ...row, special: { ...special, title } }), `${key}:special`, true)} report={report}/>
         </div>}

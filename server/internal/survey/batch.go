@@ -13,22 +13,27 @@ import (
 )
 
 type batch struct {
-	ID        string    `json:"id"`
-	Revision  int64     `json:"revision"`
-	Title     string    `json:"title"`
-	Notice    string    `json:"notice"`
-	CreatedAt time.Time `json:"createdAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	Closed    bool      `json:"closed"`
-	Total     int64     `json:"total"`
+	ID            string    `json:"id"`
+	Revision      int64     `json:"revision"`
+	Title         string    `json:"title"`
+	Notice        string    `json:"notice"`
+	EnglishID     string    `json:"englishId,omitempty"`
+	EnglishNotice string    `json:"englishNotice,omitempty"`
+	Purpose       string    `json:"purpose,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+	Closed        bool      `json:"closed"`
+	Total         int64     `json:"total"`
 }
 
 func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Revision      int64  `json:"revision"`
-		RequestID     string `json:"requestId"`
-		Notice        string `json:"notice"`
-		RetentionDays int    `json:"retentionDays"`
+		Revision      int64            `json:"revision"`
+		RequestID     string           `json:"requestId"`
+		Notice        string           `json:"notice"`
+		EnglishNotice optional[string] `json:"englishNotice,omitzero"`
+		Purpose       optional[string] `json:"purpose,omitzero"`
+		RetentionDays int              `json:"retentionDays"`
 	}
 	h.owner(w, r, &in, func(q *store.Queries) (any, error) {
 		ctx, code := r.Context(), r.PathValue("code")
@@ -38,6 +43,13 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(in.Notice) == "" || utf8.RuneCountInString(in.Notice) > 600 {
 			return nil, invalid("请用 600 字以内说明用途和联系方式")
 		}
+		if in.EnglishNotice.set && !validTitle(&in.EnglishNotice.value, 600, true) {
+			return nil, invalid("请用 600 字以内填写英文版的用途和联系方式")
+		}
+		purpose := in.Purpose.value
+		if in.Purpose.set && purpose != "pilot" && purpose != "live" && purpose != "demo" {
+			return nil, invalid("请选择预调查、正式调查或演示")
+		}
 		if in.RetentionDays < 1 || in.RetentionDays > 365 {
 			return nil, invalid("保留期限应为 1 至 365 天")
 		}
@@ -45,7 +57,8 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 		lifetime := int64(in.RetentionDays) * (24 * time.Hour).Milliseconds()
 		old, err := q.GetSurveyPublication(ctx, store.GetSurveyPublicationParams{SurveyCode: code, RequestID: in.RequestID})
 		if err == nil {
-			if old.Revision != in.Revision || old.Notice != in.Notice || old.ExpiresAt-old.CreatedAt != lifetime {
+			if old.Revision != in.Revision || old.Notice != in.Notice || old.ExpiresAt-old.CreatedAt != lifetime ||
+				old.Purpose != purpose || old.EnglishNotice != in.EnglishNotice.value {
 				return nil, errRetry
 			}
 			if old.ExpiresAt <= now {
@@ -56,7 +69,9 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			total, err := q.CountSurveyResponses(ctx, old.ID)
-			return batch{ID: old.ID, Revision: old.Revision, Title: *d.Title, Notice: old.Notice, CreatedAt: timestamp(old.CreatedAt), ExpiresAt: timestamp(old.ExpiresAt), Closed: old.Closed != 0, Total: total}, err
+			return batch{ID: old.ID, Revision: old.Revision, Title: *d.Title, Notice: old.Notice,
+				EnglishID: old.EnglishID, EnglishNotice: old.EnglishNotice, Purpose: old.Purpose,
+				CreatedAt: timestamp(old.CreatedAt), ExpiresAt: timestamp(old.ExpiresAt), Closed: old.Closed != 0, Total: total}, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
@@ -72,13 +87,28 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		if (d.Format == studyFormat) != in.Purpose.set {
+			return nil, invalid("只有研究卷需要指定批次用途")
+		}
+		if d.English.set != in.EnglishNotice.set {
+			return nil, invalid("请为每个语言入口分别填写用途与联系方式")
+		}
+		var englishID string
+		if d.English.set {
+			englishID, err = httpx.GenerateCode(16)
+			if err != nil {
+				return nil, err
+			}
+		}
 		id, err := httpx.GenerateCode(16)
 		if err != nil {
 			return nil, err
 		}
 		err = q.PublishSurvey(ctx, store.PublishSurveyParams{ID: id, SurveyCode: code, Revision: s.Revision, RequestID: in.RequestID,
-			Definition: s.Definition, Notice: in.Notice, CreatedAt: now, ExpiresAt: now + lifetime})
-		return batch{ID: id, Revision: s.Revision, Title: *d.Title, Notice: in.Notice, CreatedAt: timestamp(now), ExpiresAt: timestamp(now + lifetime)}, err
+			Definition: s.Definition, Notice: in.Notice, CreatedAt: now, ExpiresAt: now + lifetime,
+			EnglishID: englishID, EnglishNotice: in.EnglishNotice.value, Purpose: purpose})
+		return batch{ID: id, Revision: s.Revision, Title: *d.Title, Notice: in.Notice, CreatedAt: timestamp(now), ExpiresAt: timestamp(now + lifetime),
+			EnglishID: englishID, EnglishNotice: in.EnglishNotice.value, Purpose: purpose}, err
 	})
 }
 

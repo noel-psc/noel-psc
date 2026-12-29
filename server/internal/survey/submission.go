@@ -1,6 +1,7 @@
 package survey
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -17,12 +18,58 @@ type form struct {
 	ExpiresAt  time.Time       `json:"expiresAt"`
 }
 
+type studyInvitation struct {
+	Title     string    `json:"title"`
+	Language  string    `json:"language"`
+	PageCount int       `json:"pageCount"`
+	Notice    string    `json:"notice"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// Only the invitation in the path selects the language. Both invitations
+// refer to the same frozen publication and use its primary ID for writes.
+type invitation struct {
+	batch    store.SurveyBatch
+	language string
+	study    definition
+}
+
+func openInvitation(ctx context.Context, q *store.Queries, id string, now int64) (invitation, error) {
+	b, err := q.GetSurveyInvitation(ctx, store.GetSurveyInvitationParams{Invitation: id, NowMs: now})
+	if err != nil {
+		return invitation{}, err
+	}
+	d, err := readDefinition(b.Definition)
+	if err != nil {
+		return invitation{}, err
+	}
+	language := "zh"
+	if id == b.EnglishID {
+		language = "en"
+	}
+	d, err = d.forLanguage(language)
+	return invitation{batch: b, language: language, study: d}, err
+}
+
 func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
-	b, err := h.q.GetSurveyBatch(r.Context(), store.GetSurveyBatchParams{ID: r.PathValue("batch"), NowMs: time.Now().UnixMilli()})
+	inv, err := openInvitation(r.Context(), h.q, r.PathValue("batch"), time.Now().UnixMilli())
+	b, d := inv.batch, inv.study
 	if err == nil && b.Closed != 0 {
 		err = errClosed
 	}
-	respond(w, r, form{Definition: json.RawMessage(b.Definition), Notice: b.Notice, ExpiresAt: timestamp(b.ExpiresAt)}, err)
+	if err != nil {
+		respond(w, r, nil, err)
+		return
+	}
+	if d.Format == studyFormat {
+		notice := b.Notice
+		if inv.language == "en" {
+			notice = b.EnglishNotice
+		}
+		respond(w, r, studyInvitation{Title: *d.Title, Language: inv.language, PageCount: len(d.Pages), Notice: notice, ExpiresAt: timestamp(b.ExpiresAt)}, nil)
+		return
+	}
+	respond(w, r, form{Definition: json.RawMessage(b.Definition), Notice: b.Notice, ExpiresAt: timestamp(b.ExpiresAt)}, nil)
 }
 
 type receipt struct {
@@ -47,9 +94,13 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	result, err := h.transaction(ctx, func(q *store.Queries) (any, error) {
 		now := time.Now().UnixMilli()
-		b, err := q.GetSurveyBatch(ctx, store.GetSurveyBatchParams{ID: r.PathValue("batch"), NowMs: now})
+		inv, err := openInvitation(ctx, q, r.PathValue("batch"), now)
 		if err != nil {
 			return nil, err
+		}
+		b, d := inv.batch, inv.study
+		if d.Format == studyFormat {
+			return nil, invalid("请按页填写这份问卷")
 		}
 		key := httpx.HashToken(in.SubmissionID)
 		prior, err := q.GetSurveyReceipt(ctx, store.GetSurveyReceiptParams{BatchID: b.ID, SubmissionHash: key})
@@ -61,10 +112,6 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 			if b.Closed != 0 {
 				return nil, errClosed
 			}
-		}
-		d, err := readDefinition(b.Definition)
-		if err != nil {
-			return nil, err
 		}
 		answers, err := d.effectiveAnswers(in.Answers)
 		if err != nil {
@@ -82,20 +129,27 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
 			}
 			return receipt{Receipt: prior.Receipt, SubmittedAt: timestamp(prior.SubmittedAt)}, nil
 		}
-		code, err := httpx.GenerateCode(12)
-		if err != nil {
-			return nil, err
-		}
-		id, err := q.SubmitSurvey(ctx, store.SubmitSurveyParams{BatchID: b.ID, SubmissionHash: key, PayloadHash: digest, Receipt: code, SubmittedAt: now})
-		if err != nil {
-			return nil, err
-		}
-		for questionID, value := range answers {
-			if err := q.SaveSurveyAnswer(ctx, store.SaveSurveyAnswerParams{ResponseID: id, QuestionID: questionID, Answer: value}); err != nil {
-				return nil, err
-			}
-		}
-		return receipt{Receipt: code, SubmittedAt: timestamp(now)}, nil
+		result, _, err := saveResponse(ctx, q, store.SubmitSurveyParams{BatchID: b.ID, SubmissionHash: key, PayloadHash: digest, SubmittedAt: now}, answers)
+		return result, err
 	})
 	respond(w, r, result, err)
+}
+
+// The caller's transaction also covers the move and completion of a v3 attempt.
+func saveResponse(ctx context.Context, q *store.Queries, params store.SubmitSurveyParams, answers map[string]string) (receipt, int64, error) {
+	code, err := httpx.GenerateCode(12)
+	if err != nil {
+		return receipt{}, 0, err
+	}
+	params.Receipt = code
+	id, err := q.SubmitSurvey(ctx, params)
+	if err != nil {
+		return receipt{}, 0, err
+	}
+	for questionID, value := range answers {
+		if err := q.SaveSurveyAnswer(ctx, store.SaveSurveyAnswerParams{ResponseID: id, QuestionID: questionID, Answer: value}); err != nil {
+			return receipt{}, 0, err
+		}
+	}
+	return receipt{Receipt: code, SubmittedAt: timestamp(params.SubmittedAt)}, id, nil
 }

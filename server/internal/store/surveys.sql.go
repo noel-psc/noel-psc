@@ -101,7 +101,7 @@ func (q *Queries) GetSurvey(ctx context.Context, code string) (Survey, error) {
 }
 
 const getSurveyBatch = `-- name: GetSurveyBatch :one
-SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed FROM survey_batches WHERE id = ? AND expires_at > ?2
+SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose FROM survey_batches WHERE id = ? AND expires_at > ?2
 `
 
 type GetSurveyBatchParams struct {
@@ -122,12 +122,15 @@ func (q *Queries) GetSurveyBatch(ctx context.Context, arg GetSurveyBatchParams) 
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.Closed,
+		&i.EnglishID,
+		&i.EnglishNotice,
+		&i.Purpose,
 	)
 	return i, err
 }
 
 const getSurveyPublication = `-- name: GetSurveyPublication :one
-SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed FROM survey_batches WHERE survey_code = ? AND request_id = ?
+SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose FROM survey_batches WHERE survey_code = ? AND request_id = ?
 `
 
 type GetSurveyPublicationParams struct {
@@ -148,6 +151,9 @@ func (q *Queries) GetSurveyPublication(ctx context.Context, arg GetSurveyPublica
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.Closed,
+		&i.EnglishID,
+		&i.EnglishNotice,
+		&i.Purpose,
 	)
 	return i, err
 }
@@ -176,7 +182,8 @@ func (q *Queries) GetSurveyReceipt(ctx context.Context, arg GetSurveyReceiptPara
 
 const listSurveyBatches = `-- name: ListSurveyBatches :many
 SELECT b.id, b.revision, CAST(json_extract(b.definition, '$.title') AS TEXT) AS title, b.notice,
-    b.created_at, b.expires_at, b.closed, (SELECT count(*) FROM survey_responses r WHERE r.batch_id = b.id) AS total
+    b.english_id, b.english_notice, b.purpose, b.created_at, b.expires_at, b.closed,
+    (SELECT count(*) FROM survey_responses r WHERE r.batch_id = b.id) AS total
 FROM survey_batches b WHERE b.survey_code = ? AND b.expires_at > ?2
 ORDER BY b.created_at DESC, b.id
 `
@@ -187,14 +194,17 @@ type ListSurveyBatchesParams struct {
 }
 
 type ListSurveyBatchesRow struct {
-	ID        string
-	Revision  int64
-	Title     string
-	Notice    string
-	CreatedAt int64
-	ExpiresAt int64
-	Closed    int64
-	Total     int64
+	ID            string
+	Revision      int64
+	Title         string
+	Notice        string
+	EnglishID     string
+	EnglishNotice string
+	Purpose       string
+	CreatedAt     int64
+	ExpiresAt     int64
+	Closed        int64
+	Total         int64
 }
 
 func (q *Queries) ListSurveyBatches(ctx context.Context, arg ListSurveyBatchesParams) ([]ListSurveyBatchesRow, error) {
@@ -211,6 +221,9 @@ func (q *Queries) ListSurveyBatches(ctx context.Context, arg ListSurveyBatchesPa
 			&i.Revision,
 			&i.Title,
 			&i.Notice,
+			&i.EnglishID,
+			&i.EnglishNotice,
+			&i.Purpose,
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.Closed,
@@ -276,19 +289,22 @@ func (q *Queries) ListSurveys(ctx context.Context, nowMs int64) ([]ListSurveysRo
 }
 
 const publishSurvey = `-- name: PublishSurvey :exec
-INSERT INTO survey_batches(id, survey_code, revision, request_id, definition, notice, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO survey_batches(id, survey_code, revision, request_id, definition, notice, created_at, expires_at, english_id, english_notice, purpose)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type PublishSurveyParams struct {
-	ID         string
-	SurveyCode string
-	Revision   int64
-	RequestID  string
-	Definition string
-	Notice     string
-	CreatedAt  int64
-	ExpiresAt  int64
+	ID            string
+	SurveyCode    string
+	Revision      int64
+	RequestID     string
+	Definition    string
+	Notice        string
+	CreatedAt     int64
+	ExpiresAt     int64
+	EnglishID     string
+	EnglishNotice string
+	Purpose       string
 }
 
 func (q *Queries) PublishSurvey(ctx context.Context, arg PublishSurveyParams) error {
@@ -301,6 +317,9 @@ func (q *Queries) PublishSurvey(ctx context.Context, arg PublishSurveyParams) er
 		arg.Notice,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.EnglishID,
+		arg.EnglishNotice,
+		arg.Purpose,
 	)
 	return err
 }
@@ -346,24 +365,34 @@ func (q *Queries) SubmitSurvey(ctx context.Context, arg SubmitSurveyParams) (int
 }
 
 const surveyComments = `-- name: SurveyComments :many
-SELECT r.id, a.answer FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
-WHERE r.batch_id = ? AND a.question_id = ? AND a.answer <> '' AND r.id < ?3
+SELECT r.id, a.answer, CAST(coalesce(s.quote_choice, 'unset') AS TEXT) AS quote_choice
+FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
+LEFT JOIN survey_attempts s ON s.response_id = r.id
+WHERE r.batch_id = ?1 AND coalesce(s.language, 'zh') = CAST(?2 AS TEXT)
+    AND a.question_id = ?3 AND a.answer <> '' AND r.id < ?4
 ORDER BY r.id DESC LIMIT 21
 `
 
 type SurveyCommentsParams struct {
 	BatchID    string
+	Language   string
 	QuestionID string
 	BeforeID   int64
 }
 
 type SurveyCommentsRow struct {
-	ID     int64
-	Answer string
+	ID          int64
+	Answer      string
+	QuoteChoice string
 }
 
 func (q *Queries) SurveyComments(ctx context.Context, arg SurveyCommentsParams) ([]SurveyCommentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, surveyComments, arg.BatchID, arg.QuestionID, arg.BeforeID)
+	rows, err := q.db.QueryContext(ctx, surveyComments,
+		arg.BatchID,
+		arg.Language,
+		arg.QuestionID,
+		arg.BeforeID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +400,7 @@ func (q *Queries) SurveyComments(ctx context.Context, arg SurveyCommentsParams) 
 	items := []SurveyCommentsRow{}
 	for rows.Next() {
 		var i SurveyCommentsRow
-		if err := rows.Scan(&i.ID, &i.Answer); err != nil {
+		if err := rows.Scan(&i.ID, &i.Answer, &i.QuoteChoice); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -388,12 +417,15 @@ func (q *Queries) SurveyComments(ctx context.Context, arg SurveyCommentsParams) 
 const surveyOptionCounts = `-- name: SurveyOptionCounts :many
 SELECT a.question_id, a.answer, count(*) AS votes
 FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
-WHERE r.batch_id = ? AND a.question_id IN (/*SLICE:question_ids*/?) AND a.answer <> ''
+LEFT JOIN survey_attempts s ON s.response_id = r.id
+WHERE r.batch_id = ? AND coalesce(s.language, 'zh') = CAST(?2 AS TEXT)
+    AND a.question_id IN (/*SLICE:question_ids*/?) AND a.answer <> ''
 GROUP BY a.question_id, a.answer
 `
 
 type SurveyOptionCountsParams struct {
 	BatchID     string
+	Language    string
 	QuestionIds []string
 }
 
@@ -408,6 +440,7 @@ func (q *Queries) SurveyOptionCounts(ctx context.Context, arg SurveyOptionCounts
 	query := surveyOptionCounts
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.BatchID)
+	queryParams = append(queryParams, arg.Language)
 	if len(arg.QuestionIds) > 0 {
 		for _, v := range arg.QuestionIds {
 			queryParams = append(queryParams, v)
@@ -444,8 +477,14 @@ SELECT a.question_id, count(*) AS eligible, count(nullif(a.answer, '')) AS answe
     count(nullif(a.answer = '3', 0)) AS stars_three, count(nullif(a.answer = '4', 0)) AS stars_four,
     count(nullif(a.answer = '5', 0)) AS stars_five
 FROM survey_responses r JOIN survey_answers a ON a.response_id = r.id
-WHERE r.batch_id = ? GROUP BY a.question_id
+LEFT JOIN survey_attempts s ON s.response_id = r.id
+WHERE r.batch_id = ? AND coalesce(s.language, 'zh') = CAST(?2 AS TEXT) GROUP BY a.question_id
 `
+
+type SurveyStatisticsParams struct {
+	BatchID  string
+	Language string
+}
 
 type SurveyStatisticsRow struct {
 	QuestionID string
@@ -458,8 +497,8 @@ type SurveyStatisticsRow struct {
 	StarsFive  int64
 }
 
-func (q *Queries) SurveyStatistics(ctx context.Context, batchID string) ([]SurveyStatisticsRow, error) {
-	rows, err := q.db.QueryContext(ctx, surveyStatistics, batchID)
+func (q *Queries) SurveyStatistics(ctx context.Context, arg SurveyStatisticsParams) ([]SurveyStatisticsRow, error) {
+	rows, err := q.db.QueryContext(ctx, surveyStatistics, arg.BatchID, arg.Language)
 	if err != nil {
 		return nil, err
 	}

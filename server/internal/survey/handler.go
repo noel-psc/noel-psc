@@ -33,11 +33,13 @@ func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+batchPath+"/{batch}/close", h.closeBatch)
 	mux.HandleFunc("GET "+batchPath+"/{batch}/results", h.results)
 	mux.HandleFunc("GET "+batchPath+"/{batch}/comments", h.comments)
+	mux.HandleFunc("GET "+batchPath+"/{batch}/analysis", h.analysis)
 }
 
 func (h *Handler) RegisterPublicRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/forms/{batch}", h.form)
 	mux.HandleFunc("POST /api/v1/forms/{batch}/responses", h.submit)
+	mux.HandleFunc("POST /api/v1/forms/{batch}/progress", h.progress)
 }
 
 type invalid string

@@ -2,9 +2,11 @@ package survey
 
 import (
 	"database/sql"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,102 @@ type results struct {
 	Definition definition  `json:"definition"`
 	Total      int64       `json:"total"`
 	Questions  []statistic `json:"questions"`
+	Study      *studyStats `json:"study,omitempty"`
+}
+
+type variantStats struct {
+	Variant   string `json:"variant"`
+	Assigned  int64  `json:"assigned"`
+	Shown     int64  `json:"shown"`
+	Submitted int64  `json:"submitted"`
+}
+
+type studyStats struct {
+	Started       int64          `json:"started"`
+	Variants      []variantStats `json:"variants"`
+	CorrectCounts map[string]int `json:"correctCounts"`
+	ScoreTotal    int            `json:"scoreTotal"`
+	QuoteCounts   map[string]int `json:"quoteCounts"`
+}
+
+func summarizeStudy(items []question, groups []store.SurveyStudyGroupsRow, submissions []store.SurveyStudyScoresRow) (*studyStats, error) {
+	stats := &studyStats{
+		Variants:      []variantStats{},
+		CorrectCounts: make(map[string]int),
+		QuoteCounts:   map[string]int{"allow": 0, "deny": 0, "unset": 0},
+	}
+	for i := range items {
+		if items[i].Alternative.set {
+			stats.Variants = []variantStats{{Variant: "A"}, {Variant: "B"}}
+		}
+		if items[i].Correct.set {
+			stats.CorrectCounts[items[i].ID] = 0
+		}
+	}
+	for _, group := range groups {
+		// Attempts that stopped before the material only count as started.
+		stats.Started += group.Started
+		for i := range stats.Variants {
+			v := &stats.Variants[i]
+			if v.Variant == group.Variant {
+				v.Assigned, v.Shown, v.Submitted = group.Started, group.Shown, group.Submitted
+			}
+		}
+	}
+	var scores map[string]int
+	for _, row := range submissions {
+		stats.QuoteCounts[row.QuoteChoice]++
+		if len(stats.CorrectCounts) == 0 {
+			continue
+		}
+		clear(scores)
+		if err := json.Unmarshal([]byte(row.Scores), &scores); err != nil {
+			return nil, err
+		}
+		for id, score := range scores {
+			stats.CorrectCounts[id] += score
+			stats.ScoreTotal += score
+		}
+	}
+	return stats, nil
+}
+
+type reportParams struct {
+	language string
+	question string
+	before   int64
+	quotes   bool
+}
+
+func reportQuery(r *http.Request, allowed ...string) (reportParams, error) {
+	params := reportParams{language: "zh", before: math.MaxInt64}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return params, invalid("查询参数无效")
+	}
+	for key, values := range query {
+		if !slices.Contains(allowed, key) || len(values) != 1 {
+			return params, invalid("查询参数无效或重复")
+		}
+		switch key {
+		case "language":
+			params.language = values[0]
+		case "question":
+			params.question = values[0]
+		case "before":
+			n, err := strconv.ParseUint(values[0], 10, 63)
+			if err != nil || n == 0 {
+				return params, invalid("分页位置无效")
+			}
+			params.before = int64(n)
+		case "quotes":
+			if values[0] != "true" && values[0] != "false" {
+				return params, invalid("请指定是否包含获准摘引的文字")
+			}
+			params.quotes = values[0] == "true"
+		}
+	}
+	return params, nil
 }
 
 func batchDefinition(r *http.Request, q *store.Queries) (definition, error) {
@@ -43,19 +141,23 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		params, err := reportQuery(r, "language")
+		if err != nil {
+			return nil, err
+		}
+		selected, err := d.forLanguage(params.language)
+		if err != nil {
+			return nil, err
+		}
 		ctx, id := r.Context(), r.PathValue("batch")
-		total, err := q.CountSurveyResponses(ctx, id)
+		rows, err := q.SurveyStatistics(ctx, store.SurveyStatisticsParams{BatchID: id, Language: params.language})
 		if err != nil {
 			return nil, err
 		}
-		rows, err := q.SurveyStatistics(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		questions := make([]statistic, d.fieldCount())
+		questions := make([]statistic, selected.fieldCount())
 		byID := make(map[string]*statistic, len(questions))
 		var choiceIDs []string
-		items := d.Pages[0].Questions
+		items := selected.questions()
 		for i := range items {
 			item := &items[i]
 			for j := range item.fieldCount() {
@@ -86,7 +188,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(choiceIDs) != 0 {
-			selections, err := q.SurveyOptionCounts(ctx, store.SurveyOptionCountsParams{BatchID: id, QuestionIds: choiceIDs})
+			selections, err := q.SurveyOptionCounts(ctx, store.SurveyOptionCountsParams{BatchID: id, Language: params.language, QuestionIds: choiceIDs})
 			if err != nil {
 				return nil, err
 			}
@@ -97,13 +199,33 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		return results{Definition: d, Total: total, Questions: questions}, nil
+		out := results{Definition: d, Questions: questions}
+		if d.Format != studyFormat {
+			out.Total, err = q.CountSurveyResponses(ctx, id)
+			return out, err
+		}
+		groups, err := q.SurveyStudyGroups(ctx, store.SurveyStudyGroupsParams{BatchID: id, Language: params.language})
+		if err != nil {
+			return nil, err
+		}
+		submissions, err := q.SurveyStudyScores(ctx, store.SurveyStudyScoresParams{BatchID: id, Language: params.language})
+		if err != nil {
+			return nil, err
+		}
+		out.Total = int64(len(submissions))
+		out.Study, err = summarizeStudy(items, groups, submissions)
+		return out, err
 	})
 }
 
 type comments struct {
 	Items      []string `json:"items"`
 	NextBefore int64    `json:"nextBefore,omitempty"`
+	Permitted  []bool   `json:"permitted,omitzero"`
+}
+
+func (q *question) permitsQuote(choice string) bool {
+	return q.Quote.value && choice == "allow"
 }
 
 func (h *Handler) comments(w http.ResponseWriter, r *http.Request) {
@@ -112,33 +234,39 @@ func (h *Handler) comments(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		query, err := url.ParseQuery(r.URL.RawQuery)
-		if err != nil || len(query["question"]) != 1 || len(query["before"]) > 1 {
-			return nil, invalid("请指定题目和有效的分页位置")
+		params, err := reportQuery(r, "language", "question", "before")
+		if err != nil {
+			return nil, err
 		}
-		before := int64(math.MaxInt64)
-		if query.Has("before") {
-			before, err = strconv.ParseInt(query.Get("before"), 10, 64)
-			if err != nil || before < 1 {
-				return nil, invalid("分页位置无效")
-			}
+		selected, err := d.forLanguage(params.language)
+		if err != nil {
+			return nil, err
 		}
-		id := query.Get("question")
-		for _, item := range d.Pages[0].Questions {
-			if item.ID != id || (item.Type != "short" && item.Type != "long") {
+		items := selected.questions()
+		for i := range items {
+			item := &items[i]
+			if item.ID != params.question || (item.Type != "short" && item.Type != "long") {
 				continue
 			}
-			rows, err := q.SurveyComments(r.Context(), store.SurveyCommentsParams{BatchID: r.PathValue("batch"), QuestionID: id, BeforeID: before})
+			rows, err := q.SurveyComments(r.Context(), store.SurveyCommentsParams{
+				BatchID: r.PathValue("batch"), Language: params.language, QuestionID: item.ID, BeforeID: params.before,
+			})
 			if err != nil {
 				return nil, err
 			}
-			page := comments{Items: make([]string, 0, min(len(rows), 20))}
+			page := comments{Items: make([]string, min(len(rows), 20))}
 			if len(rows) > 20 {
 				page.NextBefore = rows[19].ID
 				rows = rows[:20]
 			}
-			for _, row := range rows {
-				page.Items = append(page.Items, row.Answer)
+			if d.Format == studyFormat {
+				page.Permitted = make([]bool, len(rows))
+			}
+			for j, row := range rows {
+				page.Items[j] = row.Answer
+				if page.Permitted != nil {
+					page.Permitted[j] = item.permitsQuote(row.QuoteChoice)
+				}
 			}
 			return page, nil
 		}

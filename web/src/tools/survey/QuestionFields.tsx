@@ -71,6 +71,31 @@ export interface ChoiceProps {
   report: (message: string) => void;
 }
 
+export function AnalysisCode({ option, correct, special, change }: {
+  option: SurveyOption;
+  correct?: boolean;
+  special?: boolean;
+  change: (option: SurveyOption) => void;
+}) {
+  const label = special ? "特殊选项分析码" : "分析码";
+  return <>
+    <label className="sq-setting">{label}
+      <select aria-label={label} disabled={correct} value={option.code ?? ""} onChange={event => {
+        const next = { ...option };
+        const code = event.currentTarget.value;
+        if (code) next.code = code === "96" ? 96 : 97;
+        else delete next.code;
+        change(next);
+      }}>
+        <option value="">不设置</option>
+        <option value="96">96 不确定</option>
+        <option value="97">97 无法判断</option>
+      </select>
+    </label>
+    {correct && <p className="sq-setting-note">正确选项不能设置分析码。请先在题目设置中更改正确选项。</p>}
+  </>;
+}
+
 export function OptionFields({ index, block, edit, visible, remove, report }: ChoiceProps) {
   const question = edit.questions[index];
   const options = question.options!;
@@ -141,9 +166,11 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
           }}/>
         <div className="sq-option-tools">
           {option.exclusive && <small>互斥</small>}
+          {option.code && <small title="分析码">{option.code}</small>}
+          {question.correct === option.id && <small>正确</small>}
           <div className="sq-option-actions">{actions(i,false)}</div>
-          <button type="button" className={multiple ? "sq-tool" : "sq-tool sq-option-menu"} aria-label={`${label}操作`}
-            title={multiple ? "设置互斥或调整选项" : `调整${noun}`} aria-haspopup="dialog"
+          <button type="button" className={scale ? "sq-tool sq-option-menu" : "sq-tool"} aria-label={`${label}操作`}
+            title={multiple ? "设置互斥或调整选项" : scale ? "调整列" : `设置分析码或调整${noun}`} aria-haspopup="dialog"
             onClick={event => setMenu({ index: i, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
         </div>
       </div>;
@@ -155,6 +182,8 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
         </button>
         <p className="sq-setting-note">互斥选项只能单独选择。</p>
       </>}
+      {!multiple && !scale && <AnalysisCode option={options[menu.index]} correct={question.correct === options[menu.index].id}
+        change={option => edit.changeQuestions(edit.questions.with(index, { ...question, options: options.with(menu.index, option) }))}/>}
       {actions(menu.index,true)}
     </QuestionPanel>}
     <button className="sq-action sq-add-option" type="button" onClick={() => insert(options.length-1)} disabled={!!limit}>

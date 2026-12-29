@@ -4,6 +4,7 @@ import { publishIssue } from "./definition";
 import { workshopExample } from "./example";
 import { SurveyFileError } from "./fileSource";
 import { researchExample } from "./researchExample";
+import { studyExample } from "./studyExample";
 import { parseSurveyFile, serializeSurvey, readSurveyText } from "./surveyFiles";
 
 const feedback: SurveyDefinition = {
@@ -63,7 +64,7 @@ describe("survey file exchange", () => {
     }
     expect(issue("\n" + markdown).line).toBe(1);
     expect(issue(markdown.replace("> survey:1", "\n> survey:1")).line).toBe(2);
-    expect(issue(markdown.replace("survey:1", "survey:3")).line).toBe(2);
+    expect(issue(markdown.replace("survey:1", "survey:4")).line).toBe(2);
     expect(issue(markdown.replace("rating satisfaction required", "rating satisfaction mandatory")).line).toBe(6);
     expect(issue(markdown.replace("rating satisfaction", "matrix satisfaction")).line).toBe(6);
     expect(issue(markdown.replace("long reason", "long satisfaction")).line).toBe(8);
@@ -90,7 +91,7 @@ describe("survey file exchange", () => {
     const source = JSON.stringify(workshopExample);
     const first = "pages[0].questions[0]";
     for (const [part, replacement, path] of [
-      ['"noel-survey/1"', '"noel-survey/3"', "format"],
+      ['"noel-survey/1"', '"noel-survey/4"', "format"],
       ['"title":', '"answers":{},"title":', "answers"],
       ['"pages":', '"__proto__":{},"pages":', "__proto__"],
       ['"questions":', '"code":"abc","questions":', "pages[0].code"],
@@ -332,5 +333,169 @@ describe("version 2 survey documents", () => {
     expect(parseSurveyFile(serializeSurvey(definition, "md"))).toStrictEqual(definition);
     value.push("extra");
     expect(issue(JSON.stringify(definition)).path).toBe("pages[0].questions[1].when.value");
+  });
+});
+
+const libraryStudy = [
+  "# 图书馆路线", "> survey:3", "## 到访经历", "> lock",
+  "### [matrix visits required] 你去过哪些地方？", "- yes: 去过", "- no: 没去过", "- unsure 96: 不确定",
+  "+ hall: 阅览室", "  - na 97: 无法判断",
+  "## 导览", "### [material leaflet] 借书路线", "| ", "|   从东门入馆。  ", "| ", "| > english", "| ",
+  "> alternative", "| ", "| 从西门入馆。", "| ", "| > lock", "| ",
+  "## 理解", "### [single location required] 服务台在哪里？", "> correct east", "- east: 东侧", "- west: 西侧", "- unsure 96: 不确定",
+  "### [scale view] 看懂了哪些信息？", "- low: 没看懂", "- high: 看懂了", "+ entry optional: 入口",
+  "  > when any: visits.hall = na | location = west", "  - other 97: 无法判断",
+  "### [long note] 想补充什么？", "> when all: visits.hall in yes,unsure | view.entry = other", "> quote",
+  "> english", "# Library route", "## Background", "### [rating prior] How well do you know the library?",
+  "## Guide", "### [material leaflet] Finding the desk", "| East door.", "> alternative", "| West door.",
+  "### [short note] Any comments?", "> when prior <= 2", "> quote",
+].join("\n");
+
+describe("version 3 study documents", () => {
+  it("keeps each edition's pages, branch sources and private settings through either notation", () => {
+    const study = parseSurveyFile(libraryStudy.replaceAll("\n", "\r\n"));
+    expect(study.pages[0]).toMatchObject({ lockAfter: true, questions: [{
+      options: [{ id: "yes" }, { id: "no" }, { id: "unsure", code: 96 }],
+      rows: [{ special: { id: "na", code: 97 } }],
+    }] });
+    expect(study.pages[1].questions).toStrictEqual([{
+      type: "material", id: "leaflet", title: "借书路线", required: false,
+      body: "\n  从东门入馆。  \n\n> english\n", alternative: "\n从西门入馆。\n\n> lock\n",
+    }]);
+    const [scored, scale, note] = study.pages[2].questions;
+    expect(scored.correct).toBe("east");
+    expect(scored.options![2].code).toBe(96);
+    expect(scale.rows![0]).toMatchObject({ required: false, special: { code: 97 }, when: { op: "any", rules: [
+      { op: "eq", question: "visits.hall", value: "na" }, { op: "eq", question: "location", value: "west" },
+    ] } });
+    expect(note).toMatchObject({ quote: true, when: { op: "all", rules: [
+      { op: "in", question: "visits.hall", value: ["yes", "unsure"] }, { op: "eq", question: "view.entry", value: "other" },
+    ] } });
+    expect(study.english).toMatchObject({ title: "Library route", pages: [
+      { title: "Background", questions: [{ id: "prior", type: "rating" }] },
+      { title: "Guide", questions: [{ id: "leaflet", alternative: "West door." },
+        { type: "short", quote: true, when: { question: "prior", op: "lte", value: 2 } }] },
+    ] });
+    for (const sample of [study, studyExample, { ...feedback, format: "noel-survey/3" as const }]) {
+      const fromJson = parseSurveyFile(serializeSurvey(sample, "json"));
+      expect(fromJson).toStrictEqual(sample);
+      const md = serializeSurvey(fromJson, "md");
+      expect(md).toContain("> survey:3\n");
+      expect(parseSurveyFile(md)).toStrictEqual(sample);
+      expect(publishIssue(sample)).toBeUndefined();
+    }
+  });
+
+  it("points to misplaced markers, forbidden settings and references across pages and editions", () => {
+    for (const [part, replacement, line] of [
+      ["> lock\n", "> lock\n> lock\n", 5], ["> lock\n", "\n> lock\n", 5], ["## 理解", "## 理解\n> lock", 25],
+      ["- unsure 96:", "- unsure 98:", 8], ["  - na 97:", "  - na 96 97:", 10],
+      ["> alternative", "> alternative true", 18], ["> alternative", "> alternative\n> alternative", 19],
+      ["| 从西门入馆。", "| " + "𠮷".repeat(8000), 20],
+      ["> correct east", "> correct unsure", 26], ["> correct east", "> correct", 26],
+      ["> correct east", "> correct east\n> correct west", 27], ["- west: 西侧", "- west: 西侧\n> correct east", 29],
+      ["- low:", "- low 96:", 31], ["visits.hall = na", "view.entry = high", 34],
+      ["long note", "long leaflet", 36], ["visits.hall in", "prior in", 37], ["> quote", "> quote false", 38],
+      ["> quote", "> quote\n> quote", 39], ["> english\n# Library", "> english\n\n# Library", 40],
+      ["# Library route", "# Library route\n> survey:3", 41], ["## Guide", "## Guide\n> lock", 44],
+      ["| West door.", "|   East door.  ", 46], ["when prior <= 2", "when location = east", 49],
+    ] as const) expect(issue(libraryStudy.replace(part, replacement)).line, replacement).toBe(line);
+    expect(issue(libraryStudy + "\n> english\n# Another edition").line).toBe(51);
+    expect(issue(libraryStudy.replace("prior <= 2", "visits.hall = yes")).message).toContain("英文版第 2 页");
+  });
+
+  it("rejects malformed and extra JSON fields at their paths, including in the second edition", () => {
+    const source = JSON.stringify(parseSurveyFile(libraryStudy));
+    const matrix = "pages[0].questions[0]";
+    const guide = "english.pages[1].questions";
+    for (const [part, replacement, path] of [
+      ['"lockAfter":true', '"lockAfter":false', "pages[0].lockAfter"], ['"lockAfter":true', '"lockAfter":null', "pages[0].lockAfter"],
+      ['"code":96', '"code":"96"', `${matrix}.options[2].code`], ['"code":96', '"code":98', `${matrix}.options[2].code`],
+      ['"code":97', '"code":null', `${matrix}.rows[0].special.code`], ['"code":97', '"code":99', `${matrix}.rows[0].special.code`],
+      ['"code":97', '"score":97', `${matrix}.rows[0].special.score`], ['"correct":"east"', '"correct":null', "pages[2].questions[0].correct"],
+      ['"english":{', '"english":{"format":"noel-survey/3",', "english.format"],
+      ['"Library route"', '"Library route", "english":{}', "english.english"],
+      ['"Guide"', '"Guide", "lock":true', "english.pages[1].lock"],
+      ['"West door."', 'null', `${guide}[0].alternative`], ['"West door."', '"West door.", "group":"B"', `${guide}[0].group`],
+      ['"West door."', '"West door.",\n"\\u0061lternative":"Other"', `${guide}[0].alternative`],
+      ['"Any comments?"', '"Any comments?", "permit":true', `${guide}[1].permit`],
+      ['"quote":true', '"quote":false', "pages[2].questions[2].quote"], ['"quote":true', '"quote":null', "pages[2].questions[2].quote"],
+    ]) expect(issue(source.replace(part, replacement)).path, replacement).toBe(path);
+    const badRule = JSON.stringify(parseSurveyFile(libraryStudy), null, 2).replace('"question": "prior"', '"question": "location"');
+    const line = badRule.slice(0, badRule.lastIndexOf('"question": "location"')).split("\n").length;
+    expect(issue(badRule)).toMatchObject({ path: `${guide}[1].when.question`, line });
+  });
+
+  it("prevents publication and export of drafts that would change scoring, privacy or branching", () => {
+    const { pages, english } = parseSurveyFile(libraryStudy);
+    const [matrix] = pages[0].questions;
+    const [material] = pages[1].questions;
+    const [scored, scale, note] = pages[2].questions;
+    const firstPage = { title: "出发", questions: [matrix] };
+    const condition = { question: "visits.hall", op: "eq", value: "yes" } as const;
+    const second = (...questions: SurveyQuestion[]) => [firstPage, { title: "抵达", questions }];
+    for (const invalid of [
+      [], second(), [{ ...firstPage, lockAfter: true as const }], [{ title: "首页", questions: [matrix, material] }],
+      [{ title: "说明", questions: [{ ...material, alternative: undefined }] }],
+      second({ ...material, when: condition }), second(material, { ...material, id: "another" }),
+      second({ ...material, alternative: `  ${material.body}\n` }), second({ ...material, alternative: "\n  " }),
+      second({ ...material, alternative: "字".repeat(8001) }), second({ ...material, alternative: "甲\r乙" }),
+      second({ ...material, body: "第一行\u2028第二行" }), second({ ...scored, alternative: "文字" }),
+      second({ ...scored, required: false }), second({ ...scored, when: condition }), second({ ...scored, correct: "absent" }),
+      second({ ...scored, correct: "unsure" }), second({ ...scored, quote: true }), second({ ...scored, type: "multiple", correct: undefined }),
+      second({ ...matrix, id: "other", correct: "yes" }), second(scored, { ...scale, options: scored.options }),
+      second({ ...note, when: undefined, correct: "east" }), second({ ...scored, id: "visits" }),
+      second({ ...note, when: { op: "eq", question: "location", value: "east" } }, scored),
+    ]) {
+      const draft: SurveyDefinition = { format: "noel-survey/3", title: "图书馆", pages, english: { ...english!, pages: invalid } };
+      expect(publishIssue(draft)).toContain("英文版");
+      expect(() => serializeSurvey(draft, "json")).toThrow(SurveyFileError);
+      expect(() => serializeSurvey(draft, "md")).toThrow(SurveyFileError);
+      expect(() => parseSurveyFile(JSON.stringify(draft))).toThrow(SurveyFileError);
+    }
+  });
+
+  it("keeps page, block and answer budgets independent per language, with material-only pages", () => {
+    const rows = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, title: `段落 ${i}` }));
+    const options = [{ id: "a", title: "易读" }, { id: "b", title: "难读" }];
+    const pages = Array.from({ length: 12 }, (_, i) => ({ title: `章节 ${i}`, questions: i < 10
+      ? [{ id: `chapter${i}`, type: "matrix" as const, required: true, title: "阅读感受", rows, options }]
+      : Array.from({ length: 15 }, (_, j) => ({ type: "material" as const, id: `m${i}_${j}`, title: "注解", required: false, body: "文字" })),
+    }));
+    const full: SurveyDefinition = { format: "noel-survey/3", title: "阅读", pages, english: { title: "Reading", pages } };
+    expect(parseSurveyFile(serializeSurvey(full, "md"))).toStrictEqual(full);
+    const extra = feedback.pages[0].questions[0];
+    const overflow = { ...full, english: structuredClone(full.english!) };
+    overflow.english.pages.push({ title: "Added", questions: [extra] });
+    expect(issue(JSON.stringify(overflow)).path).toBe("english.pages");
+    overflow.english.pages.pop();
+    overflow.english.pages[11].questions.push(extra);
+    expect(issue(JSON.stringify(overflow)).path).toBe("english.pages[11].questions");
+    overflow.english.pages[11].questions.shift();
+    expect(issue(JSON.stringify(overflow)).path).toBe("english.pages[11].questions[14]");
+  });
+
+  it("keeps legacy versions strict and never imports a research export as a questionnaire", () => {
+    const study = parseSurveyFile(libraryStudy);
+    const [scored] = study.pages[2].questions;
+    const source = JSON.stringify({ format: "noel-survey-analysis/1", definition: study, purpose: "demo", revision: 1, records: [] });
+    expect(issue(source).message).toContain("分析包");
+    expect(issue(JSON.stringify({ ...study, records: [] })).path).toBe("records");
+    for (const version of [1, 2] as const) {
+      const format = `noel-survey/${version}` as const;
+      for (const definition of [
+        { ...feedback, english: study.english }, { ...feedback, pages: [feedback.pages[0], { title: "更多", questions: [scored] }] },
+        { ...feedback, pages: [{ ...feedback.pages[0], lockAfter: true as const }] },
+        survey({ ...scored, options: scored.options!.slice(0, 2) }), survey({ ...scored, correct: undefined }),
+        survey({ type: "short", id: "explain", title: "解释", required: false, quote: true }),
+      ]) {
+        const bad = { ...definition, format };
+        expect(() => serializeSurvey(bad, "md")).toThrow(SurveyFileError);
+        expect(() => parseSurveyFile(JSON.stringify(bad))).toThrow(SurveyFileError);
+      }
+      expect(issue(markdown.replace("survey:1", `survey:${version}`) + "> quote").line).toBe(10);
+    }
+    expect(issue(routeText.replace("  - unsure:", "  - unsure 96:")).line).toBe(9);
+    expect(issue(routeText.replace("| 从公园出发。", "| 从公园出发。\n> alternative\n| 去码头。")).line).toBe(13);
   });
 });

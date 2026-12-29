@@ -1,0 +1,24 @@
+.respondent-settings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem .75rem;
+  margin: 0 auto .625rem;
+  font-size: .875rem;
+}
+
+.respondent-settings > div { display: flex; gap: .25rem; }
+.respondent-settings button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: .625rem;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.respondent-settings button[aria-pressed=true] { font-weight: 600; color: var(--primary); box-shadow: inset 0 -2px currentColor; }
+@media (hover: hover) {
+  .respondent-settings button:hover { background: var(--surface-hover); }
+}
+@media (forced-colors: active) {
+  .respondent-settings button[aria-pressed=true] { border-bottom: 2px solid Highlight; }
+}

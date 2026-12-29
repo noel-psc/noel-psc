@@ -1,9 +1,10 @@
-import type { SurveyCondition, SurveyDefinition, SurveyOption, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
+import type { SurveyCondition, SurveyDefinition, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError, type FileSource } from "./fileSource";
-import { materialLimit, maxRows, maxScale } from "./surveyModel";
+import { materialLimit, maxPages, maxRows, maxScale } from "./surveyModel";
 
 type MarkdownQuestion = Omit<SurveyQuestion, "type"> & { type: string };
+type MarkdownPage = Omit<SurveyPage, "questions"> & { questions: MarkdownQuestion[] };
 
 function readPredicate(text: string, path: string, line: number): SurveyPredicate {
   const match = /^(\S+) (=|<=|in) (\S+)$/.exec(text);
@@ -30,15 +31,21 @@ function readCondition(text: string, path: string, line: number): SurveyConditio
 }
 
 function readOption(text: string, path: string, line: number): SurveyOption {
-  const match = /^- ([^\s:]+)( exclusive)?: (.*)$/s.exec(text);
-  if (!match) throw new SurveyFileError("选项请写成「- 标识: 选项文字」，冒号后留一个空格。", path, line);
-  const [, id, exclusive, title] = match;
-  return exclusive ? { id, title, exclusive: true } : { id, title };
+  const match = /^- ([^\s:]+)(?: (exclusive|96|97))?: (.*)$/s.exec(text);
+  if (!match) throw new SurveyFileError("选项请写成「- 标识: 选项文字」。标识后可按题型加 exclusive、96 或 97。", path, line);
+  const [, id, setting, title] = match;
+  if (setting === "exclusive") return { id, title, exclusive: true };
+  if (setting) return { id, title, code: setting === "96" ? 96 : 97 };
+  return { id, title };
 }
 
 function unexpected(text: string, line: number): never {
   let hint = "无法识别这一行，请按模板核对标记和缩进，或删除多余段落。";
-  if (text.startsWith("##")) hint = "当前只支持单页问卷，请只保留一个「## 页名」。";
+  if (text.startsWith("##")) hint = "请用「## 页名」分页，用「### [题型 标识] 题干」开始一道题。";
+  else if (text.startsWith("> lock")) hint = "锁答标记只写一行 > lock，紧跟在非末页页名的下一行。";
+  else if (text.startsWith("> english") || text.startsWith("#")) hint = "英文版只能写一次，用 > english 开始，下一行紧接 # 英文卷名。";
+  else if (text.startsWith("> correct") || text.startsWith("> quote")) hint = "计分或摘引设置只能写一次，请在题干和条件后、选项前写 > correct 选项标识 或 > quote。";
+  else if (text.startsWith("> alternative")) hint = "两份材料正文之间单独写一行 > alternative，正文每行都以竖线和空格开头。";
   else if (text.startsWith("> when")) hint = "每题只能有一条显示条件，请放在题干后、限选数和选项前。行条件需缩进两个空格。";
   else if (text.startsWith("> max")) hint = "限选数只能写一次，请放在题干和条件后、选项前。";
   else if (text.startsWith("  >") || text.startsWith("  -")) hint = "行条件和特殊选项各限一条，请紧跟对应的行，先写条件再写特殊选项。";
@@ -63,30 +70,35 @@ export function readSurveyMarkdown(text: string): FileSource {
   if (!heading.startsWith("# ")) throw new SurveyFileError("请在开头用「# 卷名」填写问卷标题。", "title", row);
   lines.set("title", row);
   const version = rows[row++];
-  if (version !== "> survey:1" && version !== "> survey:2") {
-    throw new SurveyFileError("请在卷名下一行写明版本「> survey:1」或「> survey:2」。", "format", row);
+  if (version !== "> survey:1" && version !== "> survey:2" && version !== "> survey:3") {
+    throw new SurveyFileError("请在卷名下一行写明版本「> survey:1」「> survey:2」或「> survey:3」。", "format", row);
   }
   lines.set("format", row);
-  const page = nextLine();
-  if (!page?.startsWith("## ")) throw new SurveyFileError("请在版本之后用「## 页名」填写页名。", "pages[0].title", row);
-  lines.set("pages", row);
-  lines.set("pages[0].title", row);
-  const questions: MarkdownQuestion[] = [];
-  const questionsPath = "pages[0].questions";
-  lines.set(questionsPath, row);
-
+  const study = version === "> survey:3";
   let line = nextLine();
-  while (line !== undefined) {
-    if (!line.startsWith("###")) unexpected(line, row);
-    const path = `${questionsPath}[${questions.length}]`;
-    if (questions.length >= questionLimit) {
-      throw new SurveyFileError(`题目和材料合计最多 ${questionLimit} 个，请删减。`, path, row);
+
+  function readBody(path: string) {
+    const body: string[] = [];
+    let length = 0;
+    while (line?.startsWith("| ")) {
+      const part = line.slice(2);
+      if (body.length) length++;
+      for (let i = 0; i < part.length && length <= materialLimit; i++) {
+        if (part.codePointAt(i)! > 0xffff) i++;
+        length++;
+      }
+      if (length > materialLimit) throw new SurveyFileError(`材料正文最多 ${materialLimit} 字，请缩短。`, path, row);
+      body.push(part);
+      line = nextLine();
     }
-    const match = /^### \[([^\s\]]+) ([^\s\]]+)( required)?\] (.*)$/s.exec(line);
+    return body.join("\n");
+  }
+
+  function readQuestion(header: string, path: string): MarkdownQuestion {
+    const match = /^### \[([^\s\]]+) ([^\s\]]+)( required)?\] (.*)$/s.exec(header);
     if (!match) throw new SurveyFileError("题目请写成「### [题型 标识] 题干」，必答时在标识后加 required。", path, row);
     const [, type, id, required, title] = match;
     const q: MarkdownQuestion = { type, id, title, required: Boolean(required) };
-    questions.push(q);
     lines.set(path, row);
     line = nextLine();
     if (line?.startsWith("> when")) {
@@ -99,6 +111,17 @@ export function readSurveyMarkdown(text: string): FileSource {
       if (!limit) throw new SurveyFileError("限选数请写成「> max 2」，使用正整数。", `${path}.maxSelections`, row);
       lines.set(`${path}.maxSelections`, row);
       q.maxSelections = Number(limit[1]);
+      line = nextLine();
+    }
+    if (line?.startsWith("> correct")) {
+      const key = /^> correct (\S+)$/.exec(line);
+      if (!key) throw new SurveyFileError("正确选项请写成「> correct 选项标识」。", `${path}.correct`, row);
+      lines.set(`${path}.correct`, row);
+      q.correct = key[1];
+      line = nextLine();
+    } else if (line === "> quote") {
+      lines.set(`${path}.quote`, row);
+      q.quote = true;
       line = nextLine();
     }
     if (line?.startsWith("-")) {
@@ -141,25 +164,59 @@ export function readSurveyMarkdown(text: string): FileSource {
       q.rows = entries;
     }
     if (line?.startsWith("| ")) {
-      const body: string[] = [];
-      let length = 0;
       lines.set(`${path}.body`, row);
-      while (line?.startsWith("| ")) {
-        const part = line.slice(2);
-        if (body.length) length++;
-        for (let i = 0; i < part.length && length <= materialLimit; i++) {
-          if (part.codePointAt(i)! > 0xffff) i++;
-          length++;
-        }
-        if (length > materialLimit) throw new SurveyFileError(`材料正文最多 ${materialLimit} 字，请缩短。`, `${path}.body`, row);
-        body.push(part);
+      q.body = readBody(`${path}.body`);
+      if (line === "> alternative") {
+        lines.set(`${path}.alternative`, row);
         line = nextLine();
+        q.alternative = readBody(`${path}.alternative`);
       }
-      q.body = body.join("\n");
     }
+    return q;
   }
-  const format = version === "> survey:2" ? "noel-survey/2" : "noel-survey/1";
-  return { value: { format, title: heading.slice(2), pages: [{ title: page.slice(3), questions }] }, lines };
+
+  function readPages(prefix: string) {
+    const pages: MarkdownPage[] = [];
+    let blocks = 0;
+    lines.set(`${prefix}pages`, row);
+    while (line?.startsWith("## ")) {
+      const path = `${prefix}pages[${pages.length}]`;
+      if (!study && pages.length) throw new SurveyFileError("多页问卷请使用第 3 版。", path, row);
+      if (pages.length >= maxPages) throw new SurveyFileError(`每版最多 ${maxPages} 页。`, path, row);
+      const page: MarkdownPage = { title: line.slice(3), questions: [] };
+      pages.push(page);
+      lines.set(path, row);
+      lines.set(`${path}.questions`, row);
+      if (rows[row] === "> lock") {
+        page.lockAfter = true;
+        lines.set(`${path}.lockAfter`, ++row);
+      }
+      line = nextLine();
+      while (line?.startsWith("###")) {
+        const at = `${path}.questions[${page.questions.length}]`;
+        if (++blocks > questionLimit) throw new SurveyFileError(`每版题目和材料合计最多 ${questionLimit} 个，请删减。`, at, row);
+        page.questions.push(readQuestion(line, at));
+      }
+    }
+    if (!pages.length) throw new SurveyFileError("请在卷名和版本后用「## 页名」开始第一页。", `${prefix}pages`, row);
+    return pages;
+  }
+
+  const format = `noel-survey/${version.at(-1)}`;
+  const value = { format, title: heading.slice(2), pages: readPages("") };
+  if (line !== "> english") {
+    if (line !== undefined) unexpected(line, row);
+    return { value, lines };
+  }
+  if (!study) throw new SurveyFileError("英文版需要第 3 版问卷。", "english", row);
+  lines.set("english", row);
+  const englishHeading = rows[row++];
+  if (!englishHeading?.startsWith("# ")) throw new SurveyFileError("请在 > english 的下一行写「# 英文卷名」。", "english.title", row);
+  lines.set("english.title", row);
+  line = nextLine();
+  const english = { title: englishHeading.slice(2), pages: readPages("english.") };
+  if (line !== undefined) unexpected(line, row);
+  return { value: { ...value, english }, lines };
 }
 
 function writePredicate(rule: SurveyPredicate) {
@@ -172,26 +229,40 @@ function writeCondition(when: SurveyCondition) {
   return `> when ${text}`;
 }
 
-export function writeSurveyMarkdown(definition: SurveyDefinition): string {
-  const [page] = definition.pages;
-  const version = definition.format === "noel-survey/2" ? 2 : 1;
-  const lines = [`# ${definition.title}`, `> survey:${version}`, "", `## ${page.title}`];
+function writeOption(option: SurveyOption) {
+  const setting = option.exclusive ? " exclusive" : option.code ? ` ${option.code}` : "";
+  return `- ${option.id}${setting}: ${option.title}`;
+}
+
+function writePage(lines: string[], page: SurveyPage) {
+  lines.push("", `## ${page.title}`);
+  if (page.lockAfter) lines.push("> lock");
   for (const q of page.questions) {
     lines.push("", `### [${q.type} ${q.id}${q.required ? " required" : ""}] ${q.title}`);
     if (q.when) lines.push(writeCondition(q.when));
     if (q.maxSelections !== undefined) lines.push(`> max ${q.maxSelections}`);
-    if (q.options) {
-      for (const option of q.options) lines.push(`- ${option.id}${option.exclusive ? " exclusive" : ""}: ${option.title}`);
-    }
+    if (q.correct) lines.push(`> correct ${q.correct}`);
+    if (q.quote) lines.push("> quote");
+    if (q.options) for (const option of q.options) lines.push(writeOption(option));
     if (q.rows) {
       for (const row of q.rows) {
         const setting = row.required === undefined ? "" : row.required ? " required" : " optional";
         lines.push(`+ ${row.id}${setting}: ${row.title}`);
         if (row.when) lines.push(`  ${writeCondition(row.when)}`);
-        if (row.special) lines.push(`  - ${row.special.id}: ${row.special.title}`);
+        if (row.special) lines.push(`  ${writeOption(row.special)}`);
       }
     }
     if (q.body !== undefined) lines.push(`| ${q.body.replaceAll("\n", "\n| ")}`);
+    if (q.alternative !== undefined) lines.push("> alternative", `| ${q.alternative.replaceAll("\n", "\n| ")}`);
+  }
+}
+
+export function writeSurveyMarkdown(definition: SurveyDefinition): string {
+  const lines = [`# ${definition.title}`, `> survey:${definition.format.slice("noel-survey/".length)}`];
+  for (const page of definition.pages) writePage(lines, page);
+  if (definition.english) {
+    lines.push("", "> english", `# ${definition.english.title}`);
+    for (const page of definition.english.pages) writePage(lines, page);
   }
   return lines.join("\n") + "\n";
 }

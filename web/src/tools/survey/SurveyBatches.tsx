@@ -3,11 +3,12 @@ import { Copy } from "lucide-react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useToast } from "../../components/ToastContext";
 import { ApiError } from "../../lib/api";
-import { surveyApi, surveyUrl, type PublishSurvey, type SurveyBatch, type SurveyDraft } from "./api";
+import { surveyApi, surveyUrl, type PublishSurvey, type SurveyBatch, type SurveyDraft, type SurveyEdition, type SurveyPurpose } from "./api";
 import { SurveyBatchResults } from "./SurveyBatchResults";
 import "./survey-batches.css";
 import { publishIssue } from "./definition";
-import { surveySize } from "./surveyModel";
+import { allQuestions, surveySize } from "./surveyModel";
+import { purposeNames } from "./studyData";
 
 interface Props {
   draft: SurveyDraft;
@@ -17,8 +18,25 @@ interface Props {
 }
 
 const DATE = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
+const OPENED = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-function Invitation({ id }: { id: string }) {
+function EditionSummary({ edition, label }: { edition: SurveyEdition; label: string }) {
+  const questions = allQuestions(edition);
+  const locks = edition.pages.flatMap((p, i) => p.lockAfter ? [i + 1] : []);
+  const assigned = edition.pages.findIndex(page => page.questions.some(q => q.alternative !== undefined));
+  const keys = questions.filter(q => q.correct).length;
+  const quotes = questions.filter(q => q.quote).length;
+  return <div className="survey-edition-summary">
+    <p><strong>{label}</strong>　<bdi>{edition.title}</bdi></p>
+    <p className="survey-batch-note">{edition.pages.length} 页，{surveySize(questions)}。
+      {locks.length > 0 && `第 ${locks.join("、")} 页后锁答。`}
+      {assigned !== -1 && `进入第 ${assigned + 1} 页时按 1∶1 分配材料。`}
+      {keys > 0 && `客观题共 ${keys} 分。`}{quotes > 0 && `${quotes} 道文字题征求摘引许可。`}
+    </p>
+  </div>;
+}
+
+function Invitation({ id, label = "填写链接" }: { id: string; label?: string }) {
   const { notify } = useToast();
   const field = useRef<HTMLInputElement>(null);
   const url = surveyUrl(id);
@@ -36,10 +54,11 @@ function Invitation({ id }: { id: string }) {
   }
 
   return <div className="survey-invitation">
-    <input className="site-input" aria-label="填写链接" readOnly ref={field} value={url}
+    {label !== "填写链接" && <strong>{label}</strong>}
+    <input className="site-input" aria-label={label} readOnly ref={field} value={url}
       onFocus={(event) => event.currentTarget.select()} />
     <button className="site-btn-secondary" type="button" onClick={copy}>
-      <Copy size={16} aria-hidden />复制填写链接
+      <Copy size={16} aria-hidden />复制{label}
     </button>
   </div>;
 }
@@ -57,6 +76,8 @@ function BatchManager(props: Props) {
   const [selected, select] = useState("");
   const [again, setAgain] = useState(false);
   const [notice, setNotice] = useState("");
+  const [englishNotice, setEnglishNotice] = useState("");
+  const [purpose, setPurpose] = useState<SurveyPurpose>("pilot");
   const [days, setDays] = useState("30");
   const [retry, setRetry] = useState<PublishSurvey>();
   const [failure, setFailure] = useState("");
@@ -73,20 +94,26 @@ function BatchManager(props: Props) {
   const batch = batches.find((item) => item.id === selected) ?? batches[0];
   const published = batches.some((item) => item.revision === revision);
   const showForm = !published || again || !!retry;
+  const study = definition.format === "noel-survey/3";
   const trimmed = notice.trim();
+  const en = englishNotice.trim();
   const tooLong = trimmed.length > 600 && Array.from(trimmed).length > 600;
+  const englishTooLong = en.length > 600 && Array.from(en).length > 600;
 
   async function publish() {
-    if (busy || issue || tooLong) return;
-    if (!trimmed) {
-      setFailure("请填写收集用途与联系方式。");
+    if (busy || issue || tooLong || englishTooLong) return;
+    if (!trimmed || (definition.english && !en)) {
+      setFailure(!trimmed ? "请填写收集用途与联系方式。" : "请填写英文版的收集用途与联系方式。");
       return;
     }
     if (typeof crypto.randomUUID !== "function") {
       setFailure("请通过 HTTPS 或本机地址打开问卷后发布。");
       return;
     }
-    const request = retry ?? { revision, notice: trimmed, retentionDays: Number(days), requestId: crypto.randomUUID() };
+    const request = retry ?? {
+      revision, notice: trimmed, retentionDays: Number(days), requestId: crypto.randomUUID(),
+      purpose: study ? purpose : undefined, englishNotice: definition.english ? en : undefined,
+    };
     setBusy(true);
     setFailure("");
     try {
@@ -143,20 +170,41 @@ function BatchManager(props: Props) {
       <div className="survey-batch-row">
         <div>
           <h2 className="survey-batch-heading" aria-live="polite">{again ? "再发一批" : published ? "当前草稿已发布" : "发布当前草稿"}</h2>
-          <p className="survey-batch-note"><bdi>{definition.title.trim() || "未命名问卷"}</bdi>（共 {surveySize(definition.pages[0].questions)}，修订号 {revision}）</p>
+          {study ? <p className="survey-batch-note">修订号 {revision}</p>
+            : <p className="survey-batch-note"><bdi>{definition.title.trim() || "未命名问卷"}</bdi>（共 {surveySize(definition.pages[0].questions)}，修订号 {revision}）</p>}
         </div>
         {!showForm && <button type="button" className="site-btn-secondary" onClick={() => setAgain(true)}>再发一批</button>}
       </div>
       {showForm && (issue ? <p className="workspace-error" role="alert">{issue}</p> :
         <form onSubmit={(event) => { event.preventDefault(); void publish(); }}>
+          {study && <>
+            <EditionSummary edition={definition} label="中文版"/>
+            {definition.english && <EditionSummary edition={definition.english} label="英文版"/>}
+            <div className="survey-batch-picker">
+              <label htmlFor="survey-purpose">批次用途</label>
+              <select id="survey-purpose" className="site-input" disabled={busy || !!retry} value={purpose}
+                onChange={event => setPurpose(event.currentTarget.value as SurveyPurpose)}>
+                {Object.entries(purposeNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <p className="survey-batch-note">每批单独分组和回收，发布后不能更改用途。</p>
+            </div>
+          </>}
           <div className="survey-release-fields">
             <div>
-              <label htmlFor="survey-notice">用途与联系方式</label>
+              <label htmlFor="survey-notice">{definition.english && "中文"}用途与联系方式</label>
               <textarea id="survey-notice" required className="site-input" rows={3} autoComplete="off"
                 placeholder="说明收集人、反馈用途和联系方式。"
                 aria-invalid={tooLong} value={notice} readOnly={busy || !!retry}
                 onChange={(event) => { setNotice(event.target.value); setFailure(""); }} />
               {tooLong && <p role="alert" className="workspace-error">用途与联系方式最多 600 字。</p>}
+              {definition.english && <>
+                <label htmlFor="survey-english-notice">英文用途与联系方式</label>
+                <textarea id="survey-english-notice" required lang="en" className="site-input" rows={3} autoComplete="off"
+                  placeholder="Who is collecting responses, why and how to get in touch."
+                  aria-invalid={englishTooLong} value={englishNotice} readOnly={busy || !!retry}
+                  onChange={event => { setEnglishNotice(event.currentTarget.value); setFailure(""); }}/>
+                {englishTooLong && <p role="alert" className="workspace-error">英文用途与联系方式最多 600 字。</p>}
+              </>}
             </div>
             <div>
               <label htmlFor="survey-retention">保留天数</label>
@@ -167,11 +215,11 @@ function BatchManager(props: Props) {
             </div>
           </div>
           <p className="survey-batch-note">停收或到期前，任何拿到链接的人都能匿名填写。{batches.length > 0 && "新链接单独收卷，已有批次不变。"}</p>
-          {definition.pages[0].questions.some(q => q.type === "material") &&
+          {!study && definition.pages[0].questions.some(q => q.type === "material") &&
             <p className="survey-batch-note">填写者的浏览器会收到卷内全部材料。显示条件不能保密，请勿放入其他组的材料或答案。</p>}
           {failure && <p role="alert" className="workspace-error">{failure}</p>}
           <div className="flex flex-wrap gap-2">
-            <button className="workspace-primary" disabled={busy || tooLong} type="submit">
+            <button className="workspace-primary" disabled={busy || tooLong || englishTooLong} type="submit">
               {busy && !closing ? "正在发布…" : retry ? "重试发布" : "确认发布"}
             </button>
             {again && !retry && <button type="button" className="site-control px-3" disabled={busy}
@@ -185,7 +233,7 @@ function BatchManager(props: Props) {
         <select id="survey-batch" className="site-input" value={batch.id} disabled={busy && view === "publish"}
           onChange={(event) => select(event.target.value)}>
           {batches.map((item) => <option key={item.id} value={item.id}>
-            {item.id.slice(-5)} {item.closed ? "已停收" : "收集中"} {DATE.format(new Date(item.createdAt))}
+            {item.purpose ? purposeNames[item.purpose] : item.closed ? "已停收" : "收集中"} {item.id.slice(-5)} {OPENED.format(new Date(item.createdAt))}
           </option>)}
         </select>
       </div>
@@ -193,22 +241,28 @@ function BatchManager(props: Props) {
         {(view === "results" || batch.revision !== revision) && <h2 className="survey-batch-heading"><bdi>{batch.title}</bdi></h2>}
         <div className="survey-batch-row survey-batch-note">
           <p>修订号 {batch.revision}（{batch.revision === revision ? "与当前草稿相同" : "与当前草稿不同"}）</p>
-          <p role="status">{batch.closed ? "已停收" : "收集中"}，{DATE.format(new Date(batch.expiresAt))} 到期删除</p>
+          <p role="status">{batch.closed ? "已停收" : "收集中"}</p>
+        </div>
+        <div className="survey-batch-row survey-batch-note">
+          <p>{DATE.format(new Date(batch.createdAt))} 发布</p>
+          <p>{DATE.format(new Date(batch.expiresAt))} 到期删除</p>
         </div>
       </div>
       {view === "publish" ? <>
-        {!batch.closed && <Invitation key={batch.id} id={batch.id} />}
+        {!batch.closed && <Invitation key={batch.id} id={batch.id} label={batch.englishId ? "中文填写链接" : "填写链接"}/>}
+        <p className="survey-batch-note whitespace-pre-wrap" dir="auto">{batch.notice}</p>
+        {!batch.closed && batch.englishId && <Invitation key={batch.englishId} id={batch.englishId} label="英文填写链接"/>}
+        {batch.englishNotice && <p className="survey-batch-note whitespace-pre-wrap" lang="en">{batch.englishNotice}</p>}
         <div className="survey-batch-row">
-          <p className="survey-batch-note whitespace-pre-wrap" dir="auto">{batch.notice}</p>
           {!batch.closed && <button type="button" className="site-control survey-stop" disabled={busy}
             onClick={() => { setClosing(batch); setCloseError(""); }}>停止收集</button>}
         </div>
-      </> : <SurveyBatchResults key={batch.id} code={code} batchId={batch.id} onUnauthorized={onUnauthorized} />}
+      </> : <SurveyBatchResults key={batch.id} code={code} batch={batch} onUnauthorized={onUnauthorized} />}
     </> : view === "results" && <p>还没有发放批次。请先在「发放管理」发布问卷。</p>}
     {closing && <ConfirmDialog title="停止收集这批问卷？" busy={busy} danger
       confirmLabel={busy ? "正在停收…" : "确认停收"} onConfirm={close} onClose={() => setClosing(undefined)}>
       <p>《<bdi>{closing.title}</bdi>》批次 {closing.id.slice(-5)}，于 {DATE.format(new Date(closing.createdAt))} 发布（修订号 {closing.revision}）。</p>
-      <p>停收后无法恢复，正在填写的人也不能再交卷。已收答卷保留至 {DATE.format(new Date(closing.expiresAt))}。</p>
+      <p>{closing.englishId && "中英文入口将同时关闭。"}停收后无法恢复，正在填写的人也不能再交卷。已收答卷保留至 {DATE.format(new Date(closing.expiresAt))}。</p>
       {closeError && <p role="alert" className="workspace-error">{closeError}</p>}
     </ConfirmDialog>}
   </section>;

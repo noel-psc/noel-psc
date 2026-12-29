@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/api";
-import { surveyApi, type SurveyQuestion, type SurveyResults, type SurveyRow } from "./api";
+import { useWorkspace } from "../../access/WorkspaceSession";
+import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion, type SurveyResults, type SurveyRow } from "./api";
+import { StudyResults } from "./StudyResults";
 import { conditionText, typeNames } from "./questionLabels";
-import { answerKey, blockLabel, isMultipleType } from "./surveyModel";
+import { allQuestions, answerKey, blockLabel, editionFor, isMultipleType } from "./surveyModel";
 
 interface BatchProps {
   code: string;
-  batchId: string;
+  batch: SurveyBatch;
   onUnauthorized: () => void;
 }
 
@@ -39,14 +41,15 @@ function useBatchRead<T>(load: () => Promise<T>, onUnauthorized: () => void) {
 }
 
 interface FeedbackProps extends BatchProps {
+  language: SurveyLanguage;
   questionId: string;
   cursors: number[];
   onPage: (cursors: number[]) => void;
 }
 
-function FeedbackPage({ code, batchId, questionId, cursors, onPage, onUnauthorized }: FeedbackProps) {
+function FeedbackPage({ code, batch, language, questionId, cursors, onPage, onUnauthorized }: FeedbackProps) {
   const before = cursors.at(-1);
-  const load = useCallback(() => surveyApi.comments(code, batchId, questionId, before), [code, batchId, questionId, before]);
+  const load = useCallback(() => surveyApi.comments(code, batch.id, questionId, before, language), [code, batch.id, questionId, before, language]);
   const { value, error, reload } = useBatchRead(load, onUnauthorized);
   if (error) return <div className="survey-batch-row">
     <p role="alert" className="workspace-error">{error}</p>
@@ -65,12 +68,16 @@ function FeedbackPage({ code, batchId, questionId, cursors, onPage, onUnauthoriz
       </div>}
     </div>
     {items.length ? <ol className="survey-feedback-list" tabIndex={0} aria-label="文字反馈">
-      {items.map((text, index) => <li key={index} dir="auto">{text}</li>)}
+      {items.map((text, index) => <li key={index}>
+        {value.permitted && <p className="survey-batch-note">{value.permitted[index] ? "已同意匿名摘引" : "仅供分析，不可摘引"}</p>}
+        <bdi>{text}</bdi>
+      </li>)}
     </ol> : <p>这一页没有文字反馈。</p>}
   </>;
 }
 
 function Feedback({ question, label, onClose, ...batch }: BatchProps & {
+  language: SurveyLanguage;
   question: SurveyQuestion;
   label: string;
   onClose: () => void;
@@ -153,8 +160,20 @@ function GridRowResult({ question, row, index, item, questions, total }: {
 }
 
 export function SurveyBatchResults(props: BatchProps) {
-  const { code, batchId, onUnauthorized } = props;
-  const load = useCallback(() => surveyApi.results(code, batchId), [code, batchId]);
+  const [language, setLanguage] = useState<SurveyLanguage>("zh");
+  return <>
+    {props.batch.englishId && <div className="site-segmented study-language" role="group" aria-label="结果语言">
+      <button type="button" aria-pressed={language === "zh"} onClick={() => setLanguage("zh")}>中文入口</button>
+      <button type="button" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>英文入口</button>
+    </div>}
+    <EditionResults key={language} {...props} language={language}/>
+  </>;
+}
+
+function EditionResults({ language, ...props }: BatchProps & { language: SurveyLanguage }) {
+  const { code, batch, onUnauthorized } = props;
+  const { concealed, error: sessionError } = useWorkspace();
+  const load = useCallback(() => surveyApi.results(code, batch.id, language), [code, batch.id, language]);
   const { value, error, reload } = useBatchRead(load, onUnauthorized);
   const [feedback, setFeedback] = useState<{ question: SurveyQuestion; label: string }>();
   if (error) return <div className="survey-batch-row">
@@ -163,14 +182,17 @@ export function SurveyBatchResults(props: BatchProps) {
   </div>;
   if (!value) return <p role="status">正在读取结果…</p>;
 
-  const questions = value.definition.pages[0].questions;
+  const edition = editionFor(value.definition, language);
+  const questions = allQuestions(edition);
   const counts = new Map(value.questions.map((entry) => [entry.id, entry]));
   return <>
     <div className="survey-batch-row">
       <p role="status" className="survey-result-total">已回收 {value.total} 份</p>
       <button className="site-btn-secondary" type="button" onClick={reload}>刷新结果</button>
     </div>
-    {!value.total && <p className="survey-batch-note">这批问卷还没有收到答卷。</p>}
+    {value.study && <StudyResults {...props} definition={value.definition} stats={value.study} total={value.total}
+      askQuote={questions.some(q => q.quote)}/>}
+    {!value.total && <p className="survey-batch-note">{batch.englishId ? "这个入口" : "这批问卷"}还没有收到答卷。</p>}
     <ol>
       {questions.map((question, index) => {
         const { when, type, rows } = question;
@@ -185,6 +207,10 @@ export function SurveyBatchResults(props: BatchProps) {
               {question.maxSelections && `，${rows ? "每行" : ""}最多选 ${question.maxSelections} 项`}
               {when && <>，{conditionText(when, questions)}</>}
             </p>
+            {question.correct && value.study && <p className="study-key">
+              正确选项「<bdi>{question.options!.find(o => o.id === question.correct)!.title}</bdi>」　
+              答对 {value.study.correctCounts[question.id]} 份{value.total > 0 && `（${PERCENT.format(value.study.correctCounts[question.id] / value.total)}）`}
+            </p>}
           </div>
           {rows ? rows.map((row, i) => <GridRowResult key={row.id} question={question} row={row} index={i}
             item={counts.get(answerKey(question, row))!} questions={questions} total={value.total}/>) : <>
@@ -197,6 +223,6 @@ export function SurveyBatchResults(props: BatchProps) {
         </li>;
       })}
     </ol>
-    {feedback && <Feedback {...props} {...feedback} onClose={() => setFeedback(undefined)} />}
+    {feedback && !concealed && !sessionError && <Feedback {...props} language={language} {...feedback} onClose={() => setFeedback(undefined)} />}
   </>;
 }

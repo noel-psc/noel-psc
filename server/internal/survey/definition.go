@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	maxOptions = 30
-	maxFields  = 200
+	maxOptions  = 30
+	maxFields   = 200
+	maxPages    = 12
+	studyFormat = "noel-survey/3"
 )
 
 var (
@@ -21,14 +23,21 @@ var (
 )
 
 type definition struct {
-	Format string  `json:"format"`
-	Title  *string `json:"title"`
-	Pages  []page  `json:"pages"`
+	Format  string            `json:"format"`
+	Title   *string           `json:"title"`
+	Pages   []page            `json:"pages"`
+	English optional[edition] `json:"english,omitzero"`
+}
+
+type edition struct {
+	Title *string `json:"title"`
+	Pages []page  `json:"pages"`
 }
 
 type page struct {
-	Title     *string    `json:"title"`
-	Questions []question `json:"questions"`
+	Title     *string        `json:"title"`
+	Questions []question     `json:"questions"`
+	LockAfter optional[bool] `json:"lockAfter,omitzero"`
 }
 
 type question struct {
@@ -41,6 +50,9 @@ type question struct {
 	MaxSelections optional[int]    `json:"maxSelections,omitzero"`
 	Body          optional[string] `json:"body,omitzero"`
 	When          condition        `json:"when,omitzero"`
+	Alternative   optional[string] `json:"alternative,omitzero"`
+	Correct       optional[string] `json:"correct,omitzero"`
+	Quote         optional[bool]   `json:"quote,omitzero"`
 }
 
 type options []option
@@ -49,6 +61,7 @@ type option struct {
 	ID        string         `json:"id"`
 	Title     *string        `json:"title"`
 	Exclusive optional[bool] `json:"exclusive,omitzero"`
+	Code      optional[int]  `json:"code,omitzero"`
 }
 
 type rows []row
@@ -214,7 +227,7 @@ func (q *question) validate(number int, publish, v2 bool, previous map[string]an
 	switch q.Type {
 	case "rating", "short", "long":
 	case "material":
-		if *q.Required || !q.Body.set || !validTitle(&q.Body.value, 8000, publish) || strings.ContainsAny(q.Body.value, "\r\v\f\u0085\u2028\u2029") {
+		if *q.Required || !q.Body.set || !validBody(q.Body.value, publish) {
 			return invalid(fmt.Sprintf("第 %d 项阅读材料不能设为必答，正文需要 1 至 8000 字，仅用换行符分行", number))
 		}
 	default:
@@ -223,39 +236,137 @@ func (q *question) validate(number int, publish, v2 bool, previous map[string]an
 	return nil
 }
 
-// Incomplete prose can be saved, but structural references must always resolve.
+func validBody(body string, publish bool) bool {
+	return validTitle(&body, 8000, publish) && !strings.ContainsAny(body, "\r\v\f\u0085\u2028\u2029")
+}
+
+func (d definition) forLanguage(language string) (definition, error) {
+	switch language {
+	case "zh":
+		return definition{Format: d.Format, Title: d.Title, Pages: d.Pages}, nil
+	case "en":
+		if d.English.set {
+			e := d.English.value
+			return definition{Format: d.Format, Title: e.Title, Pages: e.Pages}, nil
+		}
+	}
+	return definition{}, invalid("这份问卷没有所选语言的入口")
+}
+
+func (d definition) questions() []question {
+	if len(d.Pages) == 1 {
+		return d.Pages[0].Questions
+	}
+	count := 0
+	for _, p := range d.Pages {
+		count += len(p.Questions)
+	}
+	items := make([]question, 0, count)
+	for _, p := range d.Pages {
+		items = append(items, p.Questions...)
+	}
+	return items
+}
+
+func (o option) validCode(enabled bool) bool {
+	return !o.Code.set || enabled && (o.Code.value == 96 || o.Code.value == 97)
+}
+
+func (q *question) validateStudy(study, publish bool) error {
+	if q.Alternative.set && (!study || q.Type != "material" || q.When.Op != "" || !validBody(q.Alternative.value, publish) ||
+		publish && strings.TrimSpace(q.Body.value) == strings.TrimSpace(q.Alternative.value)) {
+		return invalid("第二份正文只用于无条件展示的研究材料，两份正文须不同")
+	}
+	if q.Quote.set && (!study || !q.Quote.value || q.Type != "short" && q.Type != "long") {
+		return invalid("只有研究卷的文字题可以列入摘引范围")
+	}
+	if q.Correct.set {
+		i := q.Options.index(q.Correct.value)
+		if !study || q.Type != "single" || !*q.Required || q.When.Op != "" || i < 0 || q.Options[i].Code.set {
+			return invalid("正确选项须属于无条件展示的必答单选题，不能带特殊分析码")
+		}
+	}
+	for _, opt := range q.Options {
+		if !opt.validCode(study && (q.Type == "single" || q.Type == "matrix")) {
+			return invalid("普通选项仅在研究卷的单选题或单选矩阵中可标为 96 或 97")
+		}
+	}
+	for _, r := range q.Rows {
+		if !r.Special.value.validCode(study) {
+			return invalid("行特殊选项只可在研究卷中标为 96 或 97")
+		}
+	}
+	return nil
+}
+
+// Each edition has its own namespace. Earlier pages can be condition sources,
+// but neither matching page numbers nor translated text imply a shared field.
 func (d definition) validate(publish bool) error {
-	v2 := d.Format == "noel-survey/2"
-	if !v2 && d.Format != "noel-survey/1" || len(d.Pages) != 1 {
-		return invalid("请使用单页反馈问卷")
+	study := d.Format == studyFormat
+	if !study && (d.Format != "noel-survey/1" && d.Format != "noel-survey/2" || d.English.set) {
+		return invalid("请使用支持的问卷版本，双语问卷需要第 3 版")
 	}
-	p := d.Pages[0]
-	if !validTitle(d.Title, 100, publish) || !validTitle(p.Title, 100, publish) {
-		return invalid("请填写问卷标题和页标题，各不超过 100 字")
+	if err := d.validateEdition(publish); err != nil {
+		return err
 	}
-	if p.Questions == nil || len(p.Questions) > 40 {
-		return invalid("请提供题目列表，题目和材料合计最多 40 项")
-	}
-	count := d.fieldCount()
-	if count > maxFields || publish && count == 0 {
-		return invalid("问卷最多有 200 个作答项，发布时至少有一个作答项")
-	}
-	ids := make(map[string]bool, len(p.Questions))
-	previous := make(map[string]answerField, count)
-	for i := range p.Questions {
-		item := &p.Questions[i]
-		if !idPattern.MatchString(item.ID) || ids[item.ID] || item.Required == nil {
-			return invalid(fmt.Sprintf("第 %d 项的标识或必答设置无效", i+1))
+	if d.English.set {
+		en, _ := d.forLanguage("en")
+		if err := en.validateEdition(publish); err != nil {
+			return invalid("英文版：" + err.Error())
 		}
-		ids[item.ID] = true
-		if err := item.validate(i+1, publish, v2, previous); err != nil {
-			return err
+	}
+	return nil
+}
+
+func (d definition) validateEdition(publish bool) error {
+	study := d.Format == studyFormat
+	if len(d.Pages) < 1 || len(d.Pages) > maxPages || !study && len(d.Pages) != 1 {
+		return invalid("普通问卷限 1 页，研究卷每个语言版本可有 1 至 12 页")
+	}
+	if !validTitle(d.Title, 100, publish) {
+		return invalid("请填写不超过 100 字的问卷标题")
+	}
+	ids := make(map[string]bool)
+	previous := make(map[string]answerField)
+	allocated := false
+	for index, p := range d.Pages {
+		if !validTitle(p.Title, 100, publish) || p.Questions == nil || publish && len(p.Questions) == 0 {
+			return invalid(fmt.Sprintf("请核对第 %d 页，页名最多 100 字，发布时不能留空页", index+1))
 		}
-		// All rows must validate before any sibling can become a source.
-		for j := range item.fieldCount() {
-			f := item.field(j)
-			previous[f.key] = f
+		if p.LockAfter.set && (!study || !p.LockAfter.value || index == len(d.Pages)-1) {
+			return invalid("锁答点只能设在研究卷的非末页")
 		}
+		if len(ids)+len(p.Questions) > 40 {
+			return invalid("每版题目和材料合计最多 40 项")
+		}
+		for i := range p.Questions {
+			item := &p.Questions[i]
+			number := len(ids) + 1
+			if !idPattern.MatchString(item.ID) || ids[item.ID] || item.Required == nil {
+				return invalid(fmt.Sprintf("第 %d 项的标识或必答设置无效或重复", number))
+			}
+			ids[item.ID] = true
+			if err := item.validate(number, publish, d.Format != "noel-survey/1", previous); err != nil {
+				return err
+			}
+			if err := item.validateStudy(study, publish); err != nil {
+				return invalid(fmt.Sprintf("第 %d 项：%s", number, err))
+			}
+			if item.Alternative.set {
+				if allocated || publish && index == 0 {
+					return invalid("每版最多一处随机分配材料，请放在第二页或之后")
+				}
+				allocated = true
+			}
+			// A row cannot depend on a sibling in this same block.
+			for j := range item.fieldCount() {
+				f := item.field(j)
+				previous[f.key] = f
+			}
+		}
+	}
+	if len(previous) > maxFields || publish && len(previous) == 0 {
+		return invalid("每版最多有 200 个作答项，发布时至少有一个作答项")
 	}
 	return nil
 }

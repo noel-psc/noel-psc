@@ -6,7 +6,7 @@ import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyDraft } from "./api";
-import { emptyPreview, SurveyPreview } from "./Respondent";
+import { SurveyPreview } from "./Respondent";
 import { SurveyBatches } from "./SurveyBatches";
 import { SurveyEditor, SurveyOutline } from "./SurveyEditor";
 import { QuestionPanel } from "./QuestionPanel";
@@ -44,6 +44,9 @@ function ExportActions({ definition, close }: { definition: SurveyDraft["definit
     }
   }
   return <>
+    {definition.format === "noel-survey/3" && <p className="sq-setting-note sq-export-note">
+      导出的是私有文稿，包含各语言版本、已设置的两份材料正文和计分键。请妥善保管，勿发给填写者。
+    </p>}
     <button className="sq-item" type="button" onClick={() => download("md")}><FileText size={17}/>导出 Markdown</button>
     <button className="sq-item" type="button" onClick={() => download("json")}><FileJson size={17}/>导出 JSON</button>
     {error && <p className="workspace-error p-2" role="alert">{error}</p>}
@@ -60,6 +63,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const { wide, split, toggle } = useWidePreview();
   const [view, setView] = useState<View>("design");
   const [preview, setPreview] = useState(false);
+  const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [phone, setPhone] = useState(true);
   const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
   const [confirm, setConfirm] = useState<"delete" | "reload">();
@@ -71,7 +75,8 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const title = definition.title.trim() || "未命名问卷";
   const ready = draft && !busy && !dirty && !conflict;
   const editing = view === "design";
-  const canTry = !!author.questions.length;
+  const canTry = !!author.questions.length || (author.hasEnglish &&
+    (author.language === "en" ? definition : definition.english!).pages.some(page => page.questions.length));
   const visible = !concealed && !error;
   const saveState = busy ? "保存中" : conflict ? "有冲突" : failure ? "待确认" : dirty ? "未保存" : draft ? "已保存" : template ? "存草稿" : "新建";
 
@@ -117,7 +122,8 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const themeButton = <button type="button" className="sq-tool sq-theme" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
     <ThemeIcon size={18} aria-hidden/>
   </button>;
-  const trial = visible && canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}/>;
+  const trial = visible && canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}
+    settingsHost={settingsHost}/>;
   const closePanel = () => setPanel(undefined);
   return <div className="sq-app" data-split={split}>
     <title>{preview ? "试填 · 问卷" : `${tabs.find(([id]) => id === view)![1]} · Noel`}</title>
@@ -125,7 +131,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     <header className="sq-bar" hidden={preview}>
       <div className="sq-start">
         <Link to="/tools/survey" className="sq-action" aria-label="全部问卷"><ArrowLeft size={17}/>全部问卷</Link>
-        {editing && <button className="sq-action sq-toc" aria-haspopup="dialog" disabled={!canTry}
+        {editing && <button className="sq-action sq-toc" aria-haspopup="dialog" disabled={!author.questions.length && author.edition.pages.length === 1}
           onClick={e => setPanel({kind:"outline",anchor:e.currentTarget})}>
           <List size={17}/>大纲 <span>{questionCount(author.questions)}</span>
         </button>}
@@ -170,8 +176,9 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
         <SurveyEditor edit={author} compact={split}/>
         {split && editing && !preview && <aside className="sq-preview" aria-label="实时试填区">
           <header><span><Smartphone size={16}/>手机试填</span>
-            {canTry && <button className="sq-action" onClick={() => author.setPreview(emptyPreview)}><RotateCcw size={15}/>重新填</button>}
+            {canTry && <button className="sq-action" onClick={author.restartPreview}><RotateCcw size={15}/>重新填</button>}
           </header>
+          <div className="sq-trial-settings" ref={setSettingsHost}/>
           {trial ? <div className="sq-reader">{trial}</div> : <p className="sq-preview-empty">添加第一题后，在这里试填。</p>}
         </aside>}
       </div>
@@ -189,11 +196,12 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
           <button aria-pressed={phone} onClick={() => setPhone(true)}><Smartphone size={16}/>手机</button>
           <button aria-pressed={!phone} onClick={() => setPhone(false)}><Monitor size={16}/>电脑</button>
         </div>
-        <button className="sq-action" onClick={() => { author.setPreview(emptyPreview); previewTitle.current?.focus(); }}><RotateCcw size={15}/>重新试填</button>
+        <button className="sq-action" onClick={() => { author.restartPreview(); previewTitle.current?.focus(); }}><RotateCcw size={15}/>重新试填</button>
         {themeButton}
       </div>
       <div className="sq-trial-scroll">
         <p>试填不计入回收。正式填写时会先显示用途和同意选项。</p>
+        <div className="sq-trial-settings" data-desktop={!phone} ref={setSettingsHost}/>
         <div className="sq-reader" data-desktop={!phone}>{trial}</div>
       </div>
     </section>}

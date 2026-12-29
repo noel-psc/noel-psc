@@ -1,4 +1,4 @@
-import type { SurveyCondition, SurveyOption, SurveyPredicate, SurveyQuestion, SurveyRow, SurveySubmission } from "./api";
+import type { SurveyCondition, SurveyLanguage, SurveyOption, SurveyPage, SurveyPredicate, SurveyQuestion, SurveyRow, SurveySubmission } from "./api";
 import { answerKey, fieldOptions, isGridType, isMultipleType } from "./surveyModel";
 
 type Answers = SurveySubmission["answers"];
@@ -59,7 +59,7 @@ function applies(sources: Sources, when?: SurveyCondition) {
   return when.op === "any" ? when.rules.some(rule => matches(sources, rule)) : when.rules.every(rule => matches(sources, rule));
 }
 
-type Field = { key: string; row?: SurveyRow; required: boolean; error: string };
+type Field = { key: string; row?: SurveyRow; required: boolean; error: string; tooLong?: true };
 
 export interface AnswerPath {
   answers: Answers;
@@ -68,7 +68,9 @@ export interface AnswerPath {
   answered: number;
 }
 
-export function answerPath(questions: SurveyQuestion[], input: Answers): AnswerPath {
+// In a preview the whole edition supplies conditions and retains valid answers.
+// Numbering, validation, progress and passage review belong only to this page.
+export function answerPath(questions: SurveyQuestion[], input: Answers, language: SurveyLanguage = "zh", page?: SurveyPage): AnswerPath {
   const answers: Answers = Object.create(null);
   const sources: Sources = Object.create(null);
   const visible: AnswerPath["visible"] = [];
@@ -91,7 +93,7 @@ export function answerPath(questions: SurveyQuestion[], input: Answers): AnswerP
     } else if (type !== "material") {
       fields.push({ key: question.id, required, error: "" });
     }
-    eligible += fields.length;
+    const here = !page || page.questions.includes(question);
     const limit = type === "short" || type === "long" ? textLimits[type] : 0;
     for (const field of fields) {
       const { key, row } = field;
@@ -101,11 +103,19 @@ export function answerPath(questions: SurveyQuestion[], input: Answers): AnswerP
         if (type === "rating") sources[key] = Number(value);
         else if (row || type === "single" || type === "multiple") sources[key] = value;
       }
+      if (!here) continue;
       const filled = typeof value === "string" ? Boolean(value.trim()) : value.length > 0;
       if (filled) answered++;
-      if (limit && typeof value === "string" && tooLong(value, limit)) field.error = `请将回答缩短到 ${limit} 字以内`;
-      else if (field.required && !filled) field.error = row ? "请回答这一行" : "请回答这道题";
+      if (limit && typeof value === "string" && tooLong(value, limit)) {
+        field.tooLong = true;
+        field.error = language === "en" ? `Please use no more than ${limit} characters.` : `请将回答缩短到 ${limit} 字以内`;
+      } else if (field.required && !filled) {
+        field.error = language === "en" ? row ? "Please answer this row." : "Please answer this question."
+          : row ? "请回答这一行" : "请回答这道题";
+      }
     }
+    if (!here) continue;
+    eligible += fields.length;
     if (type === "material") material = question;
     else number++;
     visible.push({ question, fields, number, material, error: fields.find(field => field.error)?.error ?? "" });
@@ -113,21 +123,25 @@ export function answerPath(questions: SurveyQuestion[], input: Answers): AnswerP
   return { visible, answers, eligible, answered };
 }
 
-export function submission(answers: Answers): SurveySubmission {
-  const body: SurveySubmission = { submissionId: crypto.randomUUID(), consented: true, answers: {} };
+export function submittedAnswers(answers: Answers): Answers {
+  const result: Answers = {};
   for (const id in answers) {
     if (!Object.hasOwn(answers, id)) continue;
     const answer = answers[id];
     const value = typeof answer === "string" ? answer.trim() : answer;
-    if (value.length) body.answers[id] = value;
+    if (value.length) result[id] = value;
   }
-  return body;
+  return result;
+}
+
+export function submission(answers: Answers): SurveySubmission {
+  return { submissionId: crypto.randomUUID(), consented: true, answers: submittedAnswers(answers) };
 }
 
 export type SavedResponse = { expiresAt: string; response: ResponseDraft | SurveySubmission };
 
-export function decodeResponse(raw: string, now: number): SavedResponse | null {
-  const record = JSON.parse(raw) as SavedResponse;
+export function decodeResponse(raw: string | SavedResponse, now: number): SavedResponse | null {
+  const record = typeof raw === "string" ? JSON.parse(raw) as SavedResponse : raw;
   if (!(Date.parse(record?.expiresAt) > now)) return null;
   const value = record.response;
   if (!value?.answers || typeof value.answers !== "object" || Array.isArray(value.answers)) return null;

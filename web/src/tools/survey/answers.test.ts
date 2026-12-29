@@ -184,6 +184,44 @@ describe("row answers and reading material", () => {
   });
 });
 
+describe("paged trial answers", () => {
+  const intro: SurveyQuestion = { id: "intro", type: "material", title: "Route", body: "Walk by the river.", required: false };
+  const source: SurveyQuestion = { id: "weather", title: "Weather", type: "rating", required: true };
+  const when = { question: source.id, op: "lte" as const, value: 2 };
+  const route: SurveyQuestion = { id: "route", type: "matrix", title: "Stops", required: true,
+    options: [{ id: "yes", title: "Yes" }, { id: "no", title: "No" }],
+    rows: [{ id: "bridge", title: "Bridge", when }, { id: "bank", title: "Bank" }] };
+  const note: SurveyQuestion = { id: "note", title: "Describe your visit", type: "short", required: true,
+    when: { op: "eq", question: "route.bridge", value: "yes" } };
+  const first = { title: "Start", questions: [intro, source] };
+  const second = { title: "Stops", questions: [route] };
+  const third = { title: "Comments", questions: [note] };
+  const sequence = [...first.questions, ...second.questions, ...third.questions];
+
+  it("resolves earlier sources without carrying their question numbers, review links or errors onto the current page", () => {
+    const current = answerPath(sequence, { weather: "1", "route.bridge": "yes" }, "en", second);
+    expect(current.visible.map(block => [block.number, block.question.id, block.material])).toEqual([[1, "route", undefined]]);
+    expect(current.eligible).toBe(2);
+    expect(current.answered).toBe(1);
+    expect(current.visible[0].fields[1].error).toBe("Please answer this row.");
+    const next = answerPath(sequence, current.answers, "en", third);
+    expect(next.visible[0].error).toBe("Please answer this question.");
+    expect(answerPath(sequence, { ...next.answers, note: "x".repeat(201) }, "en", third).visible[0].error).toContain("200 characters");
+  });
+
+  it("removes later answers made ineligible by an earlier edit, even if the earlier answer is then reverted", () => {
+    const original = { weather: "1", "route.bridge": "yes", "route.bank": "no", note: "A quiet path" };
+    const back = answerPath(sequence, original, "en", first);
+    expect(back.answers).toEqual(original);
+    const changed = answerPath(sequence, { ...back.answers, weather: "4" }, "en", first);
+    expect(changed.answers).toEqual({ weather: "4", "route.bank": "no" });
+    expect(answerPath(sequence, changed.answers, "en", third).visible).toEqual([]);
+    const reverted = answerPath(sequence, { ...changed.answers, weather: "1" }, "en", second);
+    expect(reverted.answers).toEqual({ weather: "1", "route.bank": "no" });
+    expect(reverted.visible[0].fields[0].error).toBe("Please answer this row.");
+  });
+});
+
 describe("multiple choice constraints", () => {
   const options: SurveyOption[] = [{ id: "road", title: "街道" }, { id: "lamp", title: "路灯" },
     { id: "tree", title: "树木" }, { id: "none", title: "都没有", exclusive: true }];

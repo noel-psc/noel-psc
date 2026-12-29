@@ -102,6 +102,35 @@ func (c *condition) matches(answers map[string]string) bool {
 	}
 }
 
+// Earlier pages and fields pruned from this page cannot change in the client.
+// Fold them to constants and leave only predicates on retained local fields.
+func (c condition) onPage(local map[string]bool, answers map[string]string) (condition, bool) {
+	if len(c.Rules) == 0 {
+		if c.Op == "" || local[c.Question] {
+			return c, true
+		}
+		return condition{}, c.predicate.matches(answers[c.Question])
+	}
+	all := c.Op == "all"
+	var remaining []predicate
+	for _, rule := range c.Rules {
+		if local[rule.Question] {
+			remaining = append(remaining, rule)
+		} else if rule.matches(answers[rule.Question]) != all {
+			return condition{}, !all
+		}
+	}
+	switch len(remaining) {
+	case 0:
+		return condition{}, all
+	case 1:
+		return condition{predicate: remaining[0]}, true
+	default:
+		c.Rules = remaining
+		return c, true
+	}
+}
+
 func (p predicate) matches(answer string) bool {
 	if answer == "" {
 		return false

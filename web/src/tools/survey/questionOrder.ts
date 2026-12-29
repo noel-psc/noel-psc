@@ -1,5 +1,41 @@
-import type { SurveyCondition, SurveyQuestion, SurveyRow } from "./api";
-import { answerKey, blockLabel, predicates } from "./surveyModel";
+import type { SurveyCondition, SurveyPage, SurveyQuestion, SurveyRow } from "./api";
+import { answerKey, blockLabel, maxPages, predicates } from "./surveyModel";
+
+// A lock belongs to the break after the last block. Splitting a page keeps
+// that boundary in place, and merging keeps the trailing page's boundary.
+export function splitPage(pages: SurveyPage[], at: number, offset: number) {
+  if (pages.length >= maxPages) return `每个语言版本最多 ${maxPages} 页。`;
+  const page = pages[at];
+  return pages.toSpliced(at, 1,
+    { title: page.title, questions: page.questions.slice(0, offset) },
+    { ...page, title: "", questions: page.questions.slice(offset) });
+}
+
+export function mergeWithPrevious(pages: SurveyPage[], at: number) {
+  const previous = pages[at - 1];
+  if (previous.lockAfter) return `请先移除第 ${at} 页的锁答，再合并两页。`;
+  const page = pages[at];
+  return pages.toSpliced(at - 1, 2, {
+    ...page, title: previous.title, questions: previous.questions.concat(page.questions),
+  });
+}
+
+export interface PageTransfer { removeFrom?: number; insertInto?: number }
+
+// Dependencies are checked on the full edition. Rebuild only the pages whose
+// contents changed, including later pages where a condition was detached.
+export function groupQuestions(pages: SurveyPage[], questions: SurveyQuestion[], { removeFrom, insertInto }: PageTransfer = {}) {
+  if (pages.length === 1) return [{ ...pages[0], questions }];
+  let start = 0;
+  return pages.map((page, i) => {
+    const size = page.questions.length + Number(i === insertInto) - Number(i === removeFrom);
+    const end = start + size;
+    const same = size === page.questions.length && page.questions.every((q, j) => q === questions[start + j]);
+    const next = same ? page : { ...page, questions: questions.slice(start, end) };
+    start = end;
+    return next;
+  });
+}
 
 // A block owns all its dotted keys. A row owns only its exact key.
 function references(when: SurveyCondition | undefined, key: string, optionId?: string) {
@@ -83,6 +119,7 @@ export function removeQuestion(questions: SurveyQuestion[], index: number, optio
     if (at < 0) return { questions, affected };
     const options = source.options!.toSpliced(at, 1);
     const updated = { ...source, options };
+    if (updated.correct === optionId) delete updated.correct;
     if (updated.maxSelections && updated.maxSelections > options.length) updated.maxSelections = options.length;
     next[index] = updated;
   }

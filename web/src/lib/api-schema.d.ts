@@ -141,6 +141,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/surveys/{code}/batches/{batch}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        /** Read completed study records from both editions, newest first. No response credentials, receipts or raw text by default. */
+        get: operations["getSurveyAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/forms/{batch}": {
         parameters: {
             query?: never;
@@ -160,6 +180,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/forms/{batch}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start, resume or move a v3 response by one page in its original edition. No token in URLs. */
+        post: operations["advanceSurvey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/forms/{batch}/responses": {
         parameters: {
             query?: never;
@@ -171,7 +210,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Anonymous final submission. Reuse submissionId and identical answers to recover a lost receipt. */
+        /** Anonymous v1/v2 submission only. Reuse submissionId and identical answers to recover a lost receipt. */
         post: operations["submitSurvey"];
         delete?: never;
         options?: never;
@@ -1311,10 +1350,15 @@ export interface components {
             /** @description Must be nonempty and unique after trimming when publishing. */
             title: string;
             /**
-             * @description Version 2 multiple-choice options only. Selecting this option excludes every other option.
+             * @description Multiple-choice options from version 2. Selecting this option excludes every other option.
              * @enum {boolean}
              */
             exclusive?: true;
+            /**
+             * @description Version 3 single and matrix options only. Optional analysis code for uncertain or unable to judge.
+             * @enum {integer}
+             */
+            code?: 96 | 97;
         };
         /** @description References an earlier answer by question ID or by question.row ID. A hidden or unanswered source never satisfies a predicate. */
         SurveyPredicate: {
@@ -1355,6 +1399,11 @@ export interface components {
             special?: {
                 id: string;
                 title: string;
+                /**
+                 * @description Optional version 3 analysis code.
+                 * @enum {integer}
+                 */
+                code?: 96 | 97;
             };
         };
         SurveyQuestion: {
@@ -1371,18 +1420,42 @@ export interface components {
             maxSelections?: number;
             /** @description Plain text with LF line breaks for a material block only. Material must have required=false and never accepts answers. */
             body?: string;
+            /** @description Private v3 second body of one unconditional material outside the first page. Assigned once per response. */
+            alternative?: string;
+            /** @description Private v3 answer key for an unconditional required single choice. Exact match earns one point. */
+            correct?: string;
+            /**
+             * @description Version 3 short or long text eligible for optional anonymous quotation.
+             * @enum {boolean}
+             */
+            quote?: true;
             when?: components["schemas"]["SurveyCondition"];
         };
-        /** @description Single page with up to 40 blocks and 200 answer fields. Empty text and material-only pages are draft-only. Version 2 adds matrix, matrix_multiple, scale, material, selection constraints, row conditions and grouped rules. */
+        SurveyPage: {
+            title: string;
+            /**
+             * @description Version 3 non-final page. Advancing permanently locks this and all preceding pages.
+             * @enum {boolean}
+             */
+            lockAfter?: true;
+            questions: components["schemas"]["SurveyQuestion"][];
+        };
+        SurveyEdition: {
+            title: string;
+            pages: components["schemas"]["SurveyPage"][];
+        };
+        /** @description Up to 40 blocks and 200 fields per edition. V1 and v2 have one page. V3 adds independent English content, sequential pages, private scoring and allocation. IDs and earlier-field references span pages within one edition. */
         SurveyDefinition: {
             /** @enum {string} */
-            format: "noel-survey/1" | "noel-survey/2";
+            format: "noel-survey/1" | "noel-survey/2" | "noel-survey/3";
             title: string;
-            pages: {
-                title: string;
-                questions: components["schemas"]["SurveyQuestion"][];
-            }[];
+            pages: components["schemas"]["SurveyPage"][];
+            english?: components["schemas"]["SurveyEdition"];
         };
+        /** @enum {string} */
+        SurveyLanguage: "zh" | "en";
+        /** @enum {string} */
+        SurveyPurpose: "pilot" | "live" | "demo";
         SurveySummary: {
             code: components["schemas"]["SurveyKey"];
             title: string;
@@ -1396,6 +1469,10 @@ export interface components {
             revision: number;
             title: string;
             notice: string;
+            /** @description Separate opaque invitation for the English edition. */
+            englishId?: string;
+            englishNotice?: string;
+            purpose?: components["schemas"]["SurveyPurpose"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1415,11 +1492,15 @@ export interface components {
             revision: number;
             definition: components["schemas"]["SurveyDefinition"];
         };
+        /** @description Purpose is required for version 3 only. An English notice is required exactly when the revision contains an English edition. */
         PublishSurvey: {
             revision: number;
             requestId: components["schemas"]["SurveyKey"];
             /** @description Purpose and contact instructions for respondents */
             notice: string;
+            /** @description Required exactly when the English edition exists. */
+            englishNotice?: string;
+            purpose?: components["schemas"]["SurveyPurpose"];
             /** @description Days from publication until the batch and responses expire */
             retentionDays: number;
         };
@@ -1429,23 +1510,116 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        StudyInvitation: {
+            title: string;
+            language: components["schemas"]["SurveyLanguage"];
+            pageCount: number;
+            notice: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Client-generated secret sessionId binds one invitation. Start requires consented=true. Resume has no extras. Shown only supplies revision. Next, back and submit require revision, requestId and answers limited to this page. Only submit may include the optional quote decision when offered. */
+        SurveyProgressRequest: {
+            sessionId: components["schemas"]["SurveyKey"];
+            /** @enum {string} */
+            action: "start" | "resume" | "shown" | "next" | "back" | "submit";
+            /** @enum {boolean} */
+            consented?: true;
+            requestId?: components["schemas"]["SurveyKey"];
+            revision?: number;
+            answers?: components["schemas"]["SurveyAnswers"];
+            /** @enum {string} */
+            quote?: "allow" | "deny";
+        };
+        SurveyProgress: components["schemas"]["SurveyStep"] | components["schemas"]["SurveyReceipt"];
+        SurveyStep: {
+            revision: number;
+            /** @description Zero-based current page. */
+            pageIndex: number;
+            /** @description Current edition and page only. No alternative, private codes, scoring key or quote flags. Earlier conditions are resolved by the server. */
+            page: components["schemas"]["SurveyPage"];
+            answers: components["schemas"]["SurveyAnswers"];
+            canBack: boolean;
+            /**
+             * @description Confirm rendering of this page before navigation.
+             * @enum {boolean}
+             */
+            confirmDisplay?: true;
+            /** @description Titles covered by voluntary consent, only offered on the final page. */
+            quoteTitles?: string[];
+        };
+        /** @description Keys are question or question.row IDs. A rating is a 1–5 digit. Single, matrix and scale use one option ID. Multiple and matrix_multiple use unique option IDs. Omit materials, unanswered and hidden fields. */
+        SurveyAnswers: {
+            [key: string]: string | string[];
+        };
         SurveySubmission: {
             submissionId: components["schemas"]["SurveyKey"];
             /** @enum {boolean} */
             consented: true;
-            /** @description Keys are question IDs or question.row IDs. A rating is a 1–5 digit. Single, matrix and scale use one option ID. Multiple and matrix_multiple use unique option IDs. Short text is up to 200 characters on one line, long up to 2000. Omit materials, unanswered and hidden fields. Only eligible answers are retained. */
-            answers: {
-                [key: string]: string | string[];
-            };
+            answers: components["schemas"]["SurveyAnswers"];
         };
         SurveyReceipt: {
             receipt: string;
             /** Format: date-time */
             submittedAt: string;
         };
+        SurveyStudyStats: {
+            started: number;
+            variants: {
+                /** @enum {string} */
+                variant: "A" | "B";
+                assigned: number;
+                shown: number;
+                submitted: number;
+            }[];
+            /** @description Count by scored item */
+            correctCounts: {
+                [key: string]: number;
+            };
+            scoreTotal: number;
+            quoteCounts: {
+                allow: number;
+                deny: number;
+                unset: number;
+            };
+        };
+        SurveyAnalysis: {
+            items: components["schemas"]["SurveyRecord"][];
+            nextBefore?: number;
+        };
+        SurveyRecord: {
+            /** @description Stable opaque analysis ID unrelated to the receipt or session. */
+            id: string;
+            language: components["schemas"]["SurveyLanguage"];
+            durationMs: number;
+            /** @enum {string} */
+            variant?: "A" | "B";
+            /** @description Milliseconds after starting. */
+            assignedMs?: number;
+            /** @description Milliseconds after starting. */
+            shownMs?: number;
+            /** @enum {string} */
+            quote: "allow" | "deny" | "unset";
+            scores: {
+                [key: string]: 0 | 1;
+            };
+            score: number;
+            fields: {
+                [key: string]: {
+                    /** @enum {string} */
+                    status: "answered" | "blank" | "skipped";
+                    /** @enum {integer} */
+                    code?: 96 | 97 | 98 | 99;
+                    /** @description Raw option IDs or rating, or explicitly permitted text when requested. */
+                    value?: string | string[];
+                };
+            };
+        };
         SurveyResults: {
             definition: components["schemas"]["SurveyDefinition"];
+            /** @description Completed responses in the selected edition. */
             total: number;
+            study?: components["schemas"]["SurveyStudyStats"];
             /** @description One statistic per answer field, in frozen order. Matrices and scales have one entry per question.row key. Materials have none. Special choices count as answered but not scored. */
             questions: {
                 id: string;
@@ -1463,6 +1637,8 @@ export interface components {
         SurveyComments: {
             items: string[];
             nextBefore?: number;
+            /** @description For v3 only, aligned with items. True only for opt-in texts within the approved scope. */
+            permitted?: boolean[];
         };
         /** @enum {string} */
         ToolId: "draw" | "schedule" | "gantt";
@@ -2075,7 +2251,10 @@ export interface operations {
     };
     getSurveyResults: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Defaults to the primary Chinese edition. English requires a published English invitation. */
+                language?: components["schemas"]["SurveyLanguage"];
+            };
             header?: never;
             path: {
                 code: components["schemas"]["SurveyKey"];
@@ -2094,6 +2273,7 @@ export interface operations {
                     "application/json": components["schemas"]["SurveyResults"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
@@ -2101,6 +2281,8 @@ export interface operations {
     getSurveyComments: {
         parameters: {
             query: {
+                /** @description Defaults to the primary Chinese edition. English requires a published English invitation. */
+                language?: components["schemas"]["SurveyLanguage"];
                 question: string;
                 before?: number;
             };
@@ -2127,6 +2309,37 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getSurveyAnalysis: {
+        parameters: {
+            query?: {
+                /** @description Include text only for explicitly permitted questions with opt-in consent. */
+                quotes?: boolean;
+                before?: number;
+            };
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 50 completed records and a cursor for the next page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyAnalysis"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getPublicSurvey: {
         parameters: {
             query?: never;
@@ -2138,17 +2351,49 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Active published form, never a draft or owner metadata */
+            /** @description Full public v1/v2 form or v3 invitation without any questions, materials or answer keys. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicSurvey"];
+                    "application/json": components["schemas"]["PublicSurvey"] | components["schemas"]["StudyInvitation"];
                 };
             };
             404: components["responses"]["NotFound"];
             410: components["responses"]["SurveyClosed"];
+        };
+    };
+    advanceSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SurveyProgressRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed current page or the final receipt. Replays never reallocate or reveal locked pages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyProgress"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["SurveyClosed"];
+            429: components["responses"]["RateLimited"];
         };
     };
     submitSurvey: {

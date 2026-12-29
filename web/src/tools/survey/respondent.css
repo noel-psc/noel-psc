@@ -32,6 +32,18 @@
   letter-spacing: -.025em;
 }
 
+.respondent-title[tabindex] { scroll-margin-block-start: 2rem; }
+.respondent-page-heading {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-top: 1.5rem;
+  padding-bottom: 1rem;
+}
+.respondent-page-heading p { font-size: .875rem; color: var(--ink-muted); }
+.respondent-page-heading :is(h2, h3) { flex: 1 1 10rem; min-width: 0; font-size: 1.1875rem; font-weight: 600; white-space: pre-wrap; }
 .respondent-subtitle {
   margin-top: .625rem;
   color: var(--ink-muted);
@@ -68,6 +80,16 @@
 
 .respondent-notice label:has(:disabled) { color: var(--ink-muted); cursor: not-allowed; }
 .respondent-hint { padding-left: 1.875rem; color: var(--ink-muted); font-size: .875rem; }
+.respondent-storage { border-bottom: 0; border-top: 1px solid var(--border-subtle); margin-block: 1.75rem 0; padding-block: .75rem 0; }
+.respondent-storage label { font-size: .9375rem; font-weight: 450; }
+.respondent-quote { min-width: 0; margin-top: 2.25rem; }
+.respondent-quote legend { width: 100%; font-size: 1.0625rem; font-weight: 600; border-top: 1px solid var(--border-subtle); padding-top: 1.375rem; }
+.respondent-quote > div:first-of-type { margin-block: .625rem 1rem; font-size: .9375rem; }
+.respondent-quote ul { margin: .75rem 0; padding-inline-start: 1.5rem; list-style: disc; white-space: pre-wrap; }
+.respondent-quote li + li { margin-top: .25rem; }
+.respondent-quote p:last-child, .respondent-confirm { font-size: .875rem; color: var(--ink-muted); }
+.respondent-lock { margin-top: 1.875rem; padding-top: 1.125rem; border-top: 1px solid var(--border-subtle); font-weight: 550; }
+.respondent-confirm .respondent-clear { margin-left: -.5rem; }
 .respondent-question { min-width: 0; margin-block: 2.25rem; }
 .respondent-question legend {
   width: 100%;
@@ -117,7 +139,7 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 .respondent-review footer { padding: .25rem .875rem; text-align: right; border-top: 1px solid var(--border-subtle); }
 
 .respondent-number { margin-right: .625rem; color: var(--ink-muted); font-size: .9375rem; font-weight: 500; }
-.respondent-required { margin-left: .625rem; color: var(--ink-muted); font-size: .875rem; font-weight: 450; white-space: nowrap; }
+.respondent-required { margin-left: .625rem; color: var(--ink-muted); font-size: .875rem; font-weight: 450; white-space: normal; }
 .respondent-choices { margin-top: -.375rem; }
 .respondent-choices label {
   padding-inline: 0 .5rem;
@@ -201,7 +223,8 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 .respondent-question ::placeholder { color: var(--ink-muted); }
 .respondent-question :is(textarea, input[type="text"])[aria-invalid="true"] { border-color: var(--danger); }
 .respondent [role="alert"] { margin-top: .5rem; color: var(--danger); font-size: .875rem; }
-.respondent button { min-height: 44px; cursor: pointer; touch-action: manipulation; }
+.respondent button { min-height: 44px; max-width: 100%; cursor: pointer; touch-action: manipulation; }
+.respondent button:disabled { cursor: not-allowed; color: var(--ink-muted); }
 .respondent-clear {
   color: var(--primary);
   font-size: .875rem;
@@ -236,6 +259,7 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
   padding: clamp(2rem, 8%, 4rem) clamp(1rem, 6%, 5rem);
 }
 
+.respondent-message > * { max-width: 100%; }
 .respondent-message time { color: var(--ink-muted); }
 .respondent-complete { min-height: 20rem; align-items: center; justify-content: center; text-align: center; }
 .respondent-complete p { color: var(--ink-muted); }
@@ -247,6 +271,9 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 }
 
 @container respondent (max-width: 500px) {
+  .respondent-heading { flex-wrap: wrap; gap: 0 .5rem; }
+  .respondent-recall { margin-inline: -.5rem; }
+  .respondent-progress:has(.respondent-clear) p { flex-basis: 100%; }
   .respondent-body { padding: 2rem 1.375rem; }
   .respondent-title { font-size: 1.5rem; }
   .respondent-question { margin-block: 1.875rem; }
@@ -255,13 +282,16 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 }
 
 @container respondent (max-width: 325px) {
+  .respondent-page-heading { display: block; }
+  .respondent-page-heading :is(h2, h3) { margin-top: .375rem; }
+  .respondent-progress { gap: .5rem; }
   .respondent-body { padding: 1.5rem .875rem; }
   .respondent-submit { padding-inline: .875rem; }
   .respondent-rating { gap: 6px; }
 }
 
 @media (hover: hover) {
-  .respondent-choices label:hover, .respondent-clear:hover, .respondent-recall:hover { background: var(--surface-hover); }
+  .respondent-choices label:hover, .respondent-clear:enabled:hover, .respondent-recall:hover { background: var(--surface-hover); }
   .respondent-rating input:hover + span { border-color: var(--primary); }
   .respondent-submit:enabled:hover { background: color-mix(in oklch, var(--primary) 86%, var(--ink)); }
 }

@@ -1,8 +1,26 @@
-import type { SurveyOption, SurveyQuestion, SurveyRow } from "./api";
-import { isGridType, maxFields, maxRows, maxScale } from "./surveyModel";
+import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
+import { isGridType, maxFields, maxRows, maxScale, needsVersionTwo } from "./surveyModel";
 
 export const optionLimit = 30;
 export const questionLimit = 40;
+
+function needsStudy(q: SurveyQuestion) {
+  return q.alternative !== undefined || q.correct || q.quote || q.options?.some(option => option.code) ||
+    q.rows?.some(row => row.special?.code);
+}
+
+// Existing files keep their format until the author actually uses a new feature.
+// Starting an English edition reuses the immutable pages and their original IDs.
+export function replaceEdition(definition: SurveyDefinition, language: SurveyLanguage, { title, pages }: SurveyEdition): SurveyDefinition {
+  if (language === "en") return { ...definition, format: "noel-survey/3", english: { title, pages } };
+  let format = definition.format;
+  if (format !== "noel-survey/3") {
+    const { questions } = pages[0];
+    if (pages.length > 1 || questions.some(needsStudy)) format = "noel-survey/3";
+    else if (format === "noel-survey/1" && questions.some(needsVersionTwo)) format = "noel-survey/2";
+  }
+  return { ...definition, format, title, pages };
+}
 
 export function makeOption(title = ""): SurveyOption {
   return { id: `o_${crypto.randomUUID().replaceAll("-", "")}`, title };
@@ -16,6 +34,7 @@ type Model = SurveyQuestion["type"] | SurveyQuestion;
 
 export function insertionIssue(model: Model, count: number, remaining: number) {
   if (count >= questionLimit) return `题目和材料合计最多 ${questionLimit} 个内容块。`;
+  if (typeof model !== "string" && model.alternative !== undefined) return "每个语言版本只能有一处双正文材料，不能复制这份材料。";
   const type = typeof model === "string" ? model : model.type;
   if (type === "material") return;
   if (!remaining) return `全卷已达 ${maxFields} 个作答项。`;
@@ -23,14 +42,16 @@ export function insertionIssue(model: Model, count: number, remaining: number) {
   if (needed > remaining) return `全卷最多 ${maxFields} 个作答项，还可添加 ${remaining} 个。`;
 }
 
-export function makeQuestion(model: Model): SurveyQuestion {
+export function makeQuestion(model: Model, language: SurveyLanguage = "zh"): SurveyQuestion {
   const id = `q_${crypto.randomUUID().replaceAll("-", "")}`;
   // Row and option identities are scoped to their question. A new parent ID
   // isolates the copy while its own conditions still point to earlier blocks.
   if (typeof model !== "string") return { ...model, id };
   const grid = isGridType(model);
   const choice = model === "single" || model === "multiple" || grid;
-  const options = model === "scale" ? ["完全不同意", "不同意", "中立", "同意", "完全同意"].map(makeOption) :
+  const options = model === "scale" ? (language === "en"
+    ? ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"]
+    : ["完全不同意", "不同意", "中立", "同意", "完全同意"]).map(makeOption) :
     choice ? [makeOption(), makeOption()] : undefined;
   return {
     id, type: model, title: "", required: model === "rating" || choice,

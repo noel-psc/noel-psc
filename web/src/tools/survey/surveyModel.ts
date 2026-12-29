@@ -1,9 +1,18 @@
-import type { SurveyCondition, SurveyOption, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
+import type { SurveyCondition, SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyOption, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
 
 export const maxRows = 20;
 export const maxFields = 200;
 export const maxScale = 10;
 export const materialLimit = 8000;
+export const maxPages = 12;
+
+export function editionFor(definition: SurveyDefinition, language: SurveyLanguage): SurveyEdition {
+  return language === "en" && definition.english ? definition.english : definition;
+}
+
+export function allQuestions({ pages }: SurveyEdition): SurveyQuestion[] {
+  return pages.length === 1 ? pages[0].questions : pages.flatMap(page => page.questions);
+}
 
 export function isGridType(type: string): type is "matrix" | "matrix_multiple" | "scale" {
   return type === "matrix" || type === "matrix_multiple" || type === "scale";

@@ -1,0 +1,12 @@
+const mediaTypes = { md: "text/markdown", json: "application/json", csv: "text/csv" };
+
+export function saveSurveyFile(title: string, format: keyof typeof mediaTypes, content: string | string[]) {
+  const name = Array.from(title.trim()).slice(0, 96).join("").replace(/[\\/:*?"<>|]/g, "_");
+  const link = document.createElement("a");
+  link.download = `${name}.${format}`;
+  link.href = URL.createObjectURL(new Blob(typeof content === "string" ? [content] : content, {
+    type: `${mediaTypes[format]};charset=utf-8`,
+  }));
+  link.click();
+  URL.revokeObjectURL(link.href);
+}

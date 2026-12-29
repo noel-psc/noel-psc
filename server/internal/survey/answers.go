@@ -23,10 +23,11 @@ func (q *question) fieldCount() int {
 }
 
 func (d definition) fieldCount() int {
-	items := d.Pages[0].Questions
 	count := 0
-	for i := range items {
-		count += items[i].fieldCount()
+	for _, p := range d.Pages {
+		for i := range p.Questions {
+			count += p.Questions[i].fieldCount()
+		}
 	}
 	return count
 }
@@ -135,53 +136,77 @@ func (f answerField) answer(raw any, number int) (string, error) {
 	return value, nil
 }
 
-// Only earlier answers on the effective path can reveal subsequent fields.
-// Consume known hidden keys without validating, persisting or hashing them.
 func (d definition) effectiveAnswers(input map[string]any) (map[string]string, error) {
 	if input == nil {
 		return nil, invalid("缺少答卷内容")
 	}
-	items := d.Pages[0].Questions
 	answers := make(map[string]string, d.fieldCount())
-	unmatched, number := len(input), 0
-	for i := range items {
-		item := &items[i]
-		if item.Type == "material" {
-			if _, supplied := input[item.ID]; supplied {
-				return nil, invalid("阅读材料不能提交答案")
-			}
+	if err := d.updatePage(answers, -1, input, "submit"); err != nil {
+		return nil, err
+	}
+	return answers, nil
+}
+
+// The whole-form endpoint (current == -1) accepts stale hidden values and
+// discards them. Page moves only accept visible fields on the current page.
+// Revisit downstream fields in order so a removed answer can never trigger
+// another field. Only final responses need an entry for each applicable blank.
+func (d definition) updatePage(answers map[string]string, current int, input map[string]any, action string) error {
+	unmatched := len(input)
+	for i, p := range d.Pages {
+		if i < current && action != "submit" {
 			continue
 		}
-		number++
-		if _, supplied := input[item.ID]; supplied && len(item.Rows) != 0 {
-			return nil, invalid(fmt.Sprintf("第 %d 题请按行作答", number))
-		}
-		visible := item.When.matches(answers)
-		for j := range item.fieldCount() {
-			field := item.field(j)
-			raw, supplied := input[field.key]
-			if supplied {
-				unmatched--
-			}
-			if !visible || field.row != nil && !field.row.When.matches(answers) {
+		edit := current < 0 || current == i
+		require := action == "submit" || edit && action == "next"
+		number := 0
+		for j := range p.Questions {
+			item := &p.Questions[j]
+			if item.Type == "material" {
+				if _, supplied := input[item.ID]; edit && supplied {
+					return invalid("阅读材料不能提交答案")
+				}
 				continue
 			}
-			var value string
-			if supplied {
-				var err error
-				value, err = field.answer(raw, number)
-				if err != nil {
-					return nil, err
+			number++
+			if _, supplied := input[item.ID]; edit && supplied && len(item.Rows) != 0 {
+				return invalid(fmt.Sprintf("第 %d 题请按行作答", number))
+			}
+			visible := item.When.matches(answers)
+			for k := range item.fieldCount() {
+				field := item.field(k)
+				if !visible || field.row != nil && !field.row.When.matches(answers) {
+					delete(answers, field.key)
+					if _, supplied := input[field.key]; current < 0 && supplied {
+						unmatched--
+					}
+					continue
+				}
+				value := answers[field.key]
+				if edit {
+					value = ""
+					if raw, supplied := input[field.key]; supplied {
+						unmatched--
+						var err error
+						value, err = field.answer(raw, number)
+						if err != nil {
+							return err
+						}
+					}
+				}
+				if value == "" && require && field.required() {
+					return invalid("请完成" + field.label(number))
+				}
+				if value == "" && action != "submit" {
+					delete(answers, field.key)
+				} else {
+					answers[field.key] = value
 				}
 			}
-			if value == "" && field.required() {
-				return nil, invalid("请完成" + field.label(number))
-			}
-			answers[field.key] = value
 		}
 	}
 	if unmatched != 0 {
-		return nil, invalid("答卷包含不属于本问卷的题目或行")
+		return invalid("答卷包含不属于本问卷的题目或行")
 	}
-	return answers, nil
+	return nil
 }

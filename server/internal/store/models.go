@@ -199,16 +199,42 @@ type SurveyAnswer struct {
 	Answer     string
 }
 
+type SurveyAttempt struct {
+	SessionHash string
+	BatchID     string
+	Language    string
+	RecordID    string
+	StartedAt   int64
+	Revision    int64
+	PageIndex   int64
+	Answers     string
+	Variant     string
+	AssignedAt  int64
+	ShownAt     int64
+	ResponseID  sql.NullInt64
+	QuoteChoice string
+	Scores      string
+}
+
 type SurveyBatch struct {
-	ID         string
-	SurveyCode string
-	Revision   int64
-	RequestID  string
-	Definition string
-	Notice     string
-	CreatedAt  int64
-	ExpiresAt  int64
-	Closed     int64
+	ID            string
+	SurveyCode    string
+	Revision      int64
+	RequestID     string
+	Definition    string
+	Notice        string
+	CreatedAt     int64
+	ExpiresAt     int64
+	Closed        int64
+	EnglishID     string
+	EnglishNotice string
+	Purpose       string
+}
+
+type SurveyMove struct {
+	SessionHash string
+	RequestID   string
+	PayloadHash string
 }
 
 type SurveyResponse struct {

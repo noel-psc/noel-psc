@@ -1,15 +1,39 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { SurveyDefinition, SurveyQuestion } from "./api";
-import { emptyPreview } from "./Respondent";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyQuestion } from "./api";
+import { emptyPreview, type PreviewState } from "./Respondent";
 import { answerPath } from "./answers";
-import { answerFieldCount, maxFields, needsVersionTwo } from "./surveyModel";
+import { replaceEdition } from "./choiceEditing";
+import { groupQuestions, type PageTransfer } from "./questionOrder";
+import { allQuestions, answerFieldCount, editionFor, maxFields } from "./surveyModel";
 import { useToast } from "../../components/ToastContext";
 
-export type FocusTarget = { field: string; grip?: boolean; append?: boolean };
-type Snapshot = { definition: SurveyDefinition; field: string };
+export type FocusTarget = { field: string; page?: number; grip?: boolean; append?: boolean };
+type Snapshot = { definition: SurveyDefinition; language: SurveyLanguage; field: string };
+type History = { past: Snapshot[]; future: Snapshot[] };
 interface EditOptions {
   typing?: string;
   target?: FocusTarget;
+}
+
+export function restoreEdit({ past, future }: History, current: Snapshot, redo: boolean) {
+  const next = (redo ? future : past).at(-1);
+  if (!next) return;
+  const history = redo ? { past: [...past, current], future: future.slice(0, -1) } :
+    { past: past.slice(0, -1), future: [...future, current] };
+  return { next, history };
+}
+
+export function revisedPreview(current: PreviewState, next: SurveyDefinition, switchTo?: SurveyLanguage): PreviewState {
+  if (switchTo || (current.language === "en" && !next.english)) return { ...emptyPreview, language: switchTo ?? "zh" };
+  const edition = editionFor(next, current.language ?? "zh");
+  const pageIndex = Math.min(current.pageIndex ?? 0, edition.pages.length - 1);
+  const answered = Object.keys(current.answers).length > 0;
+  if (!answered && !current.done && !current.quote && current.variant !== "B" && pageIndex === (current.pageIndex ?? 0)) return current;
+  const questions = allQuestions(edition);
+  const variant = current.variant === "B" && questions.some(q => q.alternative !== undefined) ? "B" : "A";
+  if (current.done) return { ...emptyPreview, language: current.language, variant };
+  const answers = answered ? answerPath(questions, current.answers).answers : current.answers;
+  return { ...current, variant, answers, pageIndex, quote: undefined };
 }
 
 // An edit and any conditions it invalidates form one undo step. The remote
@@ -20,69 +44,99 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
   const [selection, select] = useState("");
   const [target, focus] = useState<FocusTarget>();
   const group = useRef<string | undefined>(undefined);
-  const [undoStack, setUndoStack] = useState<Snapshot[]>([]);
-  const [redoStack, setRedoStack] = useState<Snapshot[]>([]);
-  const questions = definition.pages[0].questions;
-
-  function apply(next: SurveyDefinition, destination?: FocusTarget) {
-    edit(next);
-    setPreview(current => {
-      if (current.done) return emptyPreview;
-      if (!Object.keys(current.answers).length) return current;
-      const answers = answerPath(next.pages[0].questions, current.answers).answers;
-      return { ...current, answers };
+  const [history, setHistory] = useState<History>({ past: [], future: [] });
+  const [language, setLanguage] = useState<SurveyLanguage>("zh");
+  const edition = editionFor(definition, language);
+  // Keep the flattened list stable while pointer dragging and previewing.
+  const questions = useMemo(() => allQuestions(edition), [edition]);
+  const starts = useMemo(() => {
+    let first = 0;
+    return edition.pages.map(page => {
+      const start = first;
+      first += page.questions.length;
+      return start;
     });
+  }, [edition.pages]);
+
+  function apply(next: SurveyDefinition, destination?: FocusTarget, version = language) {
+    if (next !== definition) edit(next);
+    setLanguage(version);
+    setPreview(current => revisedPreview(current, next, version === language ? undefined : version));
     if (destination) {
       focus(destination);
       select(destination.field);
     }
   }
 
-  function change(next: SurveyDefinition, { typing, target }: EditOptions = {}) {
+  function change(next: SurveyDefinition, { typing, target }: EditOptions = {}, version = language) {
     if (!typing || group.current !== typing) {
-      setUndoStack(stack => [...stack.slice(-79), { definition, field: selection }]);
+      setHistory({ past: [...history.past.slice(-79), { definition, language, field: selection }], future: [] });
     }
     group.current = typing;
-    if (redoStack.length) setRedoStack([]);
-    apply(next, target);
+    apply(next, target, version);
   }
 
-  function changeQuestions(items: SurveyQuestion[], options?: EditOptions) {
+  function changeEdition(value: SurveyEdition, options?: EditOptions) {
+    change(replaceEdition(definition, language, value), options);
+  }
+
+  function changeQuestions(items: SurveyQuestion[], options?: EditOptions & PageTransfer) {
     if (answerFieldCount(items) > maxFields) {
-      notify(`每份问卷最多 ${maxFields} 个作答项，矩阵和量表每行各算一项。`, "error");
+      notify(`每个语言版本最多 ${maxFields} 个作答项，矩阵和量表每行各算一项。`, "error");
       return;
     }
-    const format = definition.format === "noel-survey/1" && items.some(needsVersionTwo)
-      ? "noel-survey/2" : definition.format;
-    change({ ...definition, format, pages: [{ ...definition.pages[0], questions: items }] }, options);
+    changeEdition({ title: edition.title, pages: groupQuestions(edition.pages, items, options) }, options);
+  }
+
+  function switchLanguage(version: SurveyLanguage) {
+    if (version === language) return;
+    group.current = undefined;
+    if (version === "en" && !definition.english) {
+      change(replaceEdition(definition, "en", definition), { target: { field: "" } }, "en");
+    } else apply(definition, { field: "" }, version);
+  }
+
+  function removeEnglish() {
+    const next = { ...definition };
+    delete next.english;
+    change(next, { target: { field: "" } }, "zh");
   }
 
   function restore(redo: boolean) {
-    const src = redo ? redoStack : undoStack;
-    const previous = src.at(-1);
-    if (!previous) return;
+    const result = restoreEdit(history, { definition, language, field: selection }, redo);
+    if (!result) return;
     group.current = undefined;
-    (redo ? setRedoStack : setUndoStack)(src.slice(0, -1));
-    (redo ? setUndoStack : setRedoStack)(stack => [...stack, { definition, field: selection }]);
-    apply(previous.definition, { field: previous.field });
+    setHistory(result.history);
+    const { next } = result;
+    apply(next.definition, { field: next.field }, next.language);
+  }
+
+  function restartPreview() {
+    setPreview(current => ({ ...emptyPreview, language: current.language, variant: current.variant }));
   }
 
   return {
-    definition, questions, change, changeQuestions, selection, select, target, focus,
-    preview, setPreview, canUndo: !!undoStack.length, canRedo: !!redoStack.length, restore,
+    hasEnglish: !!definition.english, language, switchLanguage, removeEnglish, edition, starts,
+    questions, changeEdition, changeQuestions, selection, select, target, focus,
+    preview, setPreview, restartPreview, canUndo: !!history.past.length, canRedo: !!history.future.length, restore,
     endTyping: useCallback(() => { group.current = undefined; }, []),
   };
 }
 
 export interface SurveyEditing {
-  definition: SurveyDefinition;
+  hasEnglish: boolean;
+  language: SurveyLanguage;
+  switchLanguage: (language: SurveyLanguage) => void;
+  removeEnglish: () => void;
+  edition: SurveyEdition;
+  starts: number[];
   questions: SurveyQuestion[];
   selection: string;
   target?: FocusTarget;
   select: (id: string) => void;
   focus: (target: FocusTarget) => void;
-  change: (value: SurveyDefinition, options?: EditOptions) => void;
-  changeQuestions: (items: SurveyQuestion[], options?: EditOptions) => void;
+  changeEdition: (value: SurveyEdition, options?: EditOptions) => void;
+  changeQuestions: (items: SurveyQuestion[], options?: EditOptions & PageTransfer) => void;
 }
 
 export function useWidePreview() {

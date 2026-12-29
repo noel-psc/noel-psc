@@ -1,6 +1,7 @@
 import type { SurveyDefinition } from "./api";
 import { validateDefinition } from "./definition";
 import { SurveyFileError } from "./fileSource";
+import { saveSurveyFile } from "./saveSurveyFile";
 import { readSurveyJson } from "./surveyJson";
 import { readSurveyMarkdown, writeSurveyMarkdown } from "./surveyMarkdown";
 
@@ -67,11 +68,5 @@ export function serializeSurvey(definition: SurveyDefinition, format: SurveyForm
 
 export function downloadSurvey(definition: SurveyDefinition, format: SurveyFormat) {
   const content = serializeSurvey(definition, format);
-  const type = format === "md" ? "text/markdown" : "application/json";
-  const link = document.createElement("a");
-  const name = Array.from(definition.title.trim()).slice(0, 52).join("").replace(/[\\/:*?"<>|]/g, "_");
-  link.download = `${name}.${format}`;
-  link.href = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }));
-  link.click();
-  URL.revokeObjectURL(link.href);
+  saveSurveyFile(definition.title, format, content);
 }

@@ -8,11 +8,12 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { SurveyOption, SurveyQuestion, SurveyRow } from "./api";
 import { insertionIssue, makeQuestion, questionLimit } from "./choiceEditing";
 import { MatrixRows } from "./MatrixRows";
-import { moveQuestion, removeQuestion } from "./questionOrder";
+import { moveQuestion, removeQuestion, splitPage } from "./questionOrder";
 import { conditionText, typeNames } from "./questionLabels";
 import { ConditionForm, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import { OptionFields, TextField } from "./QuestionFields";
-import { answerFieldCount, blockLabel, blockPosition, isGridType, isMultipleType, materialLimit, maxFields, maxScale, surveySize } from "./surveyModel";
+import { EditionTitle, PageHeading, PageLock, StudySettings } from "./StudyControls";
+import { answerFieldCount, blockLabel, blockPosition, isGridType, isMultipleType, materialLimit, maxFields, maxPages, maxScale, surveySize } from "./surveyModel";
 import { useQuestionDrag } from "./useQuestionDrag";
 import type { SurveyEditing } from "./useSurveyEditing";
 import "./survey-editor.css";
@@ -22,8 +23,8 @@ const icons = {
   matrix: Table2, matrix_multiple: ListChecks, scale: ListOrdered, material: FileText,
 };
 const kinds = Object.keys(icons) as SurveyQuestion["type"][];
-type Panel = { kind: "insert" | "condition" | "actions"; index: number; anchor: HTMLElement };
-type Removal = { index: number; option?: SurveyOption; row?: SurveyRow };
+type Panel = { kind: "insert" | "condition" | "actions"; index: number; page: number; anchor: HTMLElement };
+type Removal = { index: number; option?: SurveyOption; row?: SurveyRow; alternative?: true };
 
 function kindLabel(type: SurveyQuestion["type"]) {
   return type === "material" || isGridType(type) ? typeNames[type] : `${typeNames[type]}题`;
@@ -61,8 +62,13 @@ export function SurveyOutline({ anchor, edit, close }: {
   anchor: HTMLElement; edit: SurveyEditing; close: () => void;
 }) {
   return <QuestionPanel title={`问卷大纲 · ${surveySize(edit.questions)}`} anchor={anchor} onClose={close}>
-    <ol className="sq-index">
-      {edit.questions.map((question, i) => {
+    {edit.edition.pages.map((page, p) => <ol className="sq-index" key={p}>
+      {edit.edition.pages.length > 1 && <li><button className="sq-index-page" onClick={() => {
+        close();
+        edit.focus({ field: "", page: p });
+      }}><span>第 {p + 1} 页</span><span>{page.title.trim() || "未填页标题"}{page.lockAfter && <small>翻页后锁答</small>}</span></button></li>}
+      {page.questions.map((question, offset) => {
+        const i = edit.starts[p] + offset;
         const Icon = icons[question.type];
         return <li key={question.id}>
           <button aria-current={question.id === edit.selection ? "step" : undefined} onClick={() => {
@@ -75,13 +81,14 @@ export function SurveyOutline({ anchor, edit, close }: {
           </button>
         </li>;
       })}
-    </ol>
+    </ol>)}
   </QuestionPanel>;
 }
 
 export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: boolean }) {
-  const { questions, definition, target } = edit;
-  const page = definition.pages[0];
+  const { questions, edition, starts, target } = edit;
+  const { pages } = edition;
+  function pageOf(index: number) { return starts.findLastIndex(start => start <= index); }
   const scroll = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Panel>();
   const [issue, report] = useState("");
@@ -96,7 +103,8 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     if (!target || !scroll.current) return;
     const parent = scroll.current;
     // Imported question IDs can themselves be "title" or "page".
-    const selector = target.field ? `.sq-questions [data-${target.grip ? "grip" : "field"}="${target.field}"]` : '.sq-titles [data-field="title"]';
+    const selector = target.page !== undefined ? `.sq-page-heading [data-field="page:${target.page}"]` :
+      target.field ? `.sq-questions [data-${target.grip ? "grip" : "field"}="${target.field}"]` : '.sq-titles [data-field="title"]';
     const field = parent.querySelector<HTMLElement>(selector);
     if (!field) return;
     field.focus({ preventScroll: true });
@@ -107,22 +115,31 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     if (id) parent.parentElement?.querySelector(`[data-question="${id}"]`)?.scrollIntoView({ block: "nearest" });
   }, [target]);
 
-  function open(kind: Panel["kind"], index: number, anchor: HTMLElement) {
+  function open(kind: Panel["kind"], index: number, anchor: HTMLElement, page = pageOf(index)) {
     report("");
-    setPanel({kind, index, anchor});
+    setPanel({kind, index, anchor, page});
     if (kind !== "insert") edit.select(questions[index].id);
   }
   function close() { setPanel(undefined); }
-  function insert(model: SurveyQuestion["type"] | SurveyQuestion, at: number) {
-    const item = makeQuestion(model);
-    edit.changeQuestions(questions.toSpliced(at, 0, item), { target: { field: item.id, append: at === count } });
+  function insert(model: SurveyQuestion["type"] | SurveyQuestion, at: number, page: number) {
+    const item = makeQuestion(model, edit.language);
+    edit.changeQuestions(questions.toSpliced(at, 0, item), {
+      insertInto: page, target: { field: item.id, append: at === count && page === pages.length - 1 },
+    });
+    close();
+  }
+  function split(index: number, page: number) {
+    const next = splitPage(pages, page, index - starts[page]);
+    if (typeof next === "string") return report(next);
+    edit.changeEdition({ title: edition.title, pages: next }, { target: { field: "", page: page + 1 } });
     close();
   }
   function update(i: number, patch: Partial<SurveyQuestion>, typing?: string) {
     edit.changeQuestions(questions.with(i, { ...questions[i], ...patch }), { typing });
   }
-  function reorder(from: number, to: number) {
-    if (to === from || to < 0 || to >= count) return;
+  function reorder(from: number, to: number, insertInto = pageOf(to)) {
+    const removeFrom = pageOf(from);
+    if ((to === from && removeFrom === insertInto) || to < 0 || to >= count) return;
     const next = moveQuestion(questions, from, to);
     if (typeof next === "string") {
       report(next);
@@ -130,21 +147,31 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     }
     close();
     report("");
-    edit.changeQuestions(next, { target: { field: questions[from].id, grip: true } });
+    edit.changeQuestions(next, { removeFrom, insertInto, target: { field: questions[from].id, grip: true } });
   }
   const { grip, landing, floating } = useQuestionDrag(questions, reorder);
-  function marker(at: number) {
-    if (!landing || landing.gap !== at || landing.to === landing.from) return;
+  function marker(at: number, page: number) {
+    if (!landing || landing.gap !== at || landing.to === landing.from || pageOf(landing.to) !== page) return;
     return landing.error ? "blocked" : "valid";
   }
   function requestRemoval(index: number, option?: SurveyOption, row?: SurveyRow) {
     close();
     setRemove({ index, option, row });
   }
-  function removeDialog({ index, option, row }: Removal) {
+  function removeDialog({ index, option, row, alternative }: Removal) {
     const q = questions[index];
-    const next = removeQuestion(questions, index, option?.id, row?.id);
     const block = blockLabel(questions, index);
+    if (alternative) return <ConfirmDialog title={`移除${block}的第二份正文？`} danger confirmLabel="移除第二份正文"
+      onClose={() => setRemove(undefined)} onConfirm={() => {
+        const next = { ...q };
+        delete next.alternative;
+        setRemove(undefined);
+        edit.changeQuestions(questions.with(index, next), { target: { field: `${q.id}:body` } });
+      }}>
+      第二份正文将从本版草稿中删除。再次发放时，所有填写者都会看到第一份正文。
+    </ConfirmDialog>;
+    const next = removeQuestion(questions, index, option?.id, row?.id);
+    const losesKey = q.correct && (!option || q.correct === option.id);
     const subject = row ? `${block}第 ${q.rows!.indexOf(row) + 1} 行` : block;
     const label = option ? row ? "特殊选项" : q.rows ? "列" : "选项" : row ? "行" : q.type === "material" ? "材料" : "题目";
     const affected: string[] = [];
@@ -160,29 +187,42 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
       });
     }
     return <ConfirmDialog title={`删除${subject}${option ? `的${label}` : ""}？`} danger
-      confirmLabel={affected.length ? "删除并解除条件" : `删除${label}`} onClose={() => setRemove(undefined)}
+      confirmLabel={affected.length ? "删除并解除条件" : losesKey ? "删除并取消计分" : `删除${label}`} onClose={() => setRemove(undefined)}
       onConfirm={() => {
         setRemove(undefined);
         const field = next.questions[Math.min(index, next.questions.length-1)]?.id ?? "";
-        edit.changeQuestions(next.questions, {target: { field }});
+        const page = pageOf(index);
+        const whole = !option && !row;
+        const target = whole && pages[page].questions.length === 1 ? { field: "", page } : { field };
+        edit.changeQuestions(next.questions, { removeFrom: whole ? page : undefined, target });
       }}>
       <p><bdi>{(option ?? row ?? q).title.trim() || `未填写的${label}`}</bdi></p>
+      {losesKey && <p>{option && "这是本题的正确选项。"}删除后将取消本题计分。</p>}
+      {q.alternative !== undefined && <p>两份正文都会从本版草稿中删除。</p>}
+      {q.quote && <p>本题也会从匿名摘引范围中移除。</p>}
+      {!option && !row && pages.length > 1 && pages[pageOf(index)].questions.length === 1 &&
+        <p>本页将留空，分页和锁答设置保留。发放前请添加内容或合并页面。</p>}
       {!!affected.length && <p>{affected.join("、")}引用了它。删除后会解除这些位置的整条显示条件。</p>}
       {option && q.maxSelections !== next.questions[index].maxSelections &&
         <p>删除后，{q.rows ? "每行" : "本题"}最多可选 {next.questions[index].maxSelections} 项。</p>}
     </ConfirmDialog>;
   }
 
-  function menu({ kind, index, anchor }: Panel) {
+  function menu({ kind, index, anchor, page }: Panel) {
     const q = questions[index];
     if (kind === "insert") {
-      const title = index === count ? "添加题目" : anchor.getAttribute("aria-label")!;
+      const title = anchor.getAttribute("aria-label") ?? "添加题目";
+      const canSplit = index > starts[page] && (page === pages.length - 1 || index < starts[page + 1]);
       return <QuestionPanel title={title} anchor={anchor} onClose={close}>
-        {!remaining && <p className="sq-setting-note">全卷已达 {maxFields} 个作答项，还可添加阅读材料。</p>}
-        {kinds.map(type => {
+        {canSplit && <button className="sq-item sq-split-page" aria-label="在此分页" disabled={pages.length >= maxPages} onClick={() => split(index, page)}>
+          <FileText size={18}/>在此分页{pages.length >= maxPages && <small>最多 {maxPages} 页</small>}
+        </button>}
+        {full ? <p className="sq-setting-note">已达 {questionLimit} 个内容块。</p> :
+          !remaining && <p className="sq-setting-note">全卷已达 {maxFields} 个作答项，还可添加阅读材料。</p>}
+        {!full && kinds.map(type => {
           const Icon = icons[type];
           const label = kindLabel(type);
-          return <button key={type} className="sq-item" aria-label={`添加${label}`} onClick={() => insert(type,index)}
+          return <button key={type} className="sq-item" aria-label={`添加${label}`} onClick={() => insert(type, index, page)}
             disabled={!!insertionIssue(type, count, remaining)}>
             <Icon size={18} aria-hidden/>{label}
             {type === "rating" && <small>1–5 分</small>}
@@ -200,6 +240,10 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     const copyIssue = insertionIssue(q, count, remaining);
     const noun = q.type === "material" ? "材料" : "题目";
     return <QuestionPanel title={`${block} · ${typeNames[q.type]}`} anchor={anchor} onClose={close}>
+      <StudySettings edit={edit} index={index} close={close} removeAlternative={() => {
+        close();
+        setRemove({ index, alternative: true });
+      }}/>
       {isMultipleType(q.type) && <label className="sq-setting">{q.rows && "每行"}最多可选
         <select aria-label="最多可选" value={q.maxSelections ?? ""} onChange={event => {
           const value = event.currentTarget.value;
@@ -213,14 +257,77 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
         </select>
       </label>}
       {hasConditionSource(questions, index) &&
-        <button className="sq-item" onClick={() => open("condition", index, anchor)}><GitBranch size={17}/>显示条件</button>}
-      <button className="sq-item" disabled={!!copyIssue} onClick={() => insert(q, index+1)}><Copy size={17}/>复制{noun}</button>
+        <button className="sq-item" disabled={!!q.correct || q.alternative !== undefined}
+          onClick={() => open("condition", index, anchor)}><GitBranch size={17}/>显示条件</button>}
+      <button className="sq-item" disabled={!!copyIssue} onClick={() => insert(q, index+1, page)}><Copy size={17}/>复制{noun}</button>
       {copyIssue && <p className="sq-setting-note">{copyIssue}</p>}
       <button className="sq-item" disabled={index === 0} onClick={() => reorder(index,index-1)}><ArrowUp size={17}/>上移{q.type !== "material" && questions[index-1]?.type !== "material" && "一题"}</button>
       <button className="sq-item" disabled={index === count-1} onClick={() => reorder(index,index+1)}><ArrowDown size={17}/>下移{q.type !== "material" && questions[index+1]?.type !== "material" && "一题"}</button>
+      {page > 0 && <button className="sq-item" onClick={() => reorder(index, starts[page], page - 1)}>
+        <ArrowUp size={17}/>移至上页末尾
+      </button>}
+      {page < pages.length - 1 && <button className="sq-item" onClick={() => reorder(index, starts[page + 1] - 1, page + 1)}>
+        <ArrowDown size={17}/>移至下页开头
+      </button>}
       {issue && <p role="alert" className="workspace-error p-2">{issue}</p>}
       <button className="sq-item sq-danger" onClick={() => requestRemoval(index)}><Trash2 size={17}/>删除{noun}</button>
     </QuestionPanel>;
+  }
+
+  function renderQuestion(question: SurveyQuestion, i: number, page: number) {
+    const { label: title, number } = blockPosition(questions, i);
+    const material = question.type === "material";
+    const double = question.alternative !== undefined;
+    const before = material || questions[i-1]?.type === "material" ? `在${title}前插入` :
+      i ? `在第 ${number-1}、${number} 题之间插入` : "在第一题前插入";
+    const linked = i > starts[page] && question.when?.op === "lte" && question.when.question === questions[i-1].id;
+    const fields = { index: i, block: title, edit, visible, report,
+      remove: (option?: SurveyOption, row?: SurveyRow) => requestRemoval(i, option, row) };
+    const rule = question.when && <DisplayRule questions={questions} index={i} connect={!compact && linked}
+      open={anchor => open("condition", i, anchor)}/>;
+    return <li key={question.id} data-active={question.id === edit.selection} data-source={landing?.from === i}>
+      <div className="sq-gap" data-drop={marker(i, page)}>
+        {(!full || i > starts[page]) && <button className="sq-insert" type="button" aria-label={before} title={before} aria-haspopup="dialog"
+          onClick={event => open("insert", i, event.currentTarget)}><Plus size={16}/></button>}
+        {!compact && rule}
+      </div>
+      <div className="sq-question" data-id={question.id}>
+        <div className="sq-prompt" data-labeled={material || !!question.rows}>
+          <button type="button" data-grip={question.id} className="sq-grip" disabled={count < 2 && pages.length === 1} aria-describedby="sq-drag-help"
+            aria-label={`移动${title}`} title="拖动换序，或按 ↑ ↓ 移动" {...grip(i, anchor => open("actions",i,anchor))}>
+            <GripVertical size={17}/>{material ? <FileText size={15}/> : <span>{number}.</span>}
+          </button>
+          <span className="sq-kind">{material ? title : kindLabel(question.type)}</span>
+          <TextField field={question.id} label={`${title}${material ? "标题" : "题干"}`} value={question.title} limit={300}
+            hint={material ? "材料标题" : "在这里写题目"} change={text => update(i, { title: text }, question.id)} report={report}/>
+          <div className="sq-tools">
+            {!material && <button className="sq-required" aria-label={`${title}必答`} aria-pressed={question.required}
+              disabled={!!question.correct} title={question.correct ? "计分题必须为必答" : undefined}
+              onClick={() => update(i, { required: !question.required })}>
+              {question.required && <Check size={15}/>}{question.required ? "必答" : "选答"}
+            </button>}
+            <button className="sq-tool" type="button" title={material ? "材料设置" : "题目设置"} aria-haspopup="dialog"
+              aria-label={`${title}${material ? "设置" : "选项"}`} onClick={e => open("actions", i, e.currentTarget)}><Ellipsis size={20}/></button>
+          </div>
+        </div>
+        {material ? <div className="sq-material-body">
+          {double && <p>第一份正文</p>}
+          <TextField field={`${question.id}:body`} label={`${title}正文`} hint="输入或粘贴材料正文，可分段" value={question.body!}
+            limit={materialLimit} change={body => update(i, { body }, `${question.id}:body`)} report={report}/>
+          {double && <>
+            <p>第二份正文</p>
+            <TextField field={`${question.id}:alternative`} label={`${title} 第二份正文`} hint="输入或粘贴另一份正文" value={question.alternative!}
+              limit={materialLimit} change={alternative => update(i, { alternative }, `${question.id}:alternative`)} report={report}/>
+            {page === 0 && <p className="workspace-error">发放前，请把这份材料移到第二页或之后。</p>}
+          </>}
+        </div> : question.options ? <>
+          <OptionFields {...fields}/>
+          {question.rows && <MatrixRows {...fields} remaining={remaining}/>}
+        </> : !compact && <AnswerShape question={question}/>}
+        {question.quote && <p className="sq-quote-note">已列入匿名摘引范围</p>}
+        {compact && rule}
+      </div>
+    </li>;
   }
 
   return <div className="sq-scroll" ref={scroll} onFocus={event => {
@@ -229,61 +336,20 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     report("");
   }}>
     <div className="sq-sheet" data-dragging={!!landing}>
-      <div className="sq-titles">
-        <TextField field="title" label="问卷标题" hint="填写问卷标题" value={definition.title} limit={100}
-          change={title => edit.change({ ...definition, title }, { typing: "title" })} report={report}/>
-        <TextField field="page" label="页标题" hint="页标题" value={page.title} limit={100}
-          change={title => edit.change({ ...definition, pages: [{ ...page, title }] }, { typing: "page" })} report={report}/>
-      </div>
+      <EditionTitle edit={edit} visible={visible} report={report}/>
       <p className="sr-only" id="sq-drag-help">拖动换序，或聚焦后按上下方向键移动。按 Escape 取消拖动。</p>
-      <ol className="sq-questions">
-        {questions.map((question,i) => {
-          const { label: title, number } = blockPosition(questions, i);
-          const material = question.type === "material";
-          const before = material || questions[i-1]?.type === "material" ? `在${title}前插入` :
-            i ? `在第 ${number-1}、${number} 题之间插入` : "在第一题前插入";
-          const linked = question.when?.op === "lte" && question.when.question === questions[i-1]?.id;
-          const fields = { index: i, block: title, edit, visible, report,
-            remove: (option?: SurveyOption, row?: SurveyRow) => requestRemoval(i, option, row) };
-          const rule = question.when && <DisplayRule questions={questions} index={i} connect={!compact && linked}
-            open={anchor => open("condition", i, anchor)}/>;
-          return <li key={question.id} data-active={question.id === edit.selection} data-source={landing?.from === i}>
-            <div className="sq-gap" data-drop={marker(i)}>
-              {!full && <button className="sq-insert" type="button" aria-label={before} title={before} aria-haspopup="dialog"
-                onClick={event => open("insert", i, event.currentTarget)}><Plus size={16}/></button>}
-              {!compact && rule}
-            </div>
-            <div className="sq-question" data-id={question.id}>
-              <div className="sq-prompt" data-labeled={material || !!question.rows}>
-                <button type="button" data-grip={question.id} className="sq-grip" disabled={count < 2} aria-describedby="sq-drag-help"
-                  aria-label={`移动${title}`} title="拖动换序，或按 ↑ ↓ 移动" {...grip(i, anchor => open("actions",i,anchor))}>
-                  <GripVertical size={17}/>{material ? <FileText size={15}/> : <span>{number}.</span>}
-                </button>
-                <span className="sq-kind">{material ? title : kindLabel(question.type)}</span>
-                <TextField field={question.id} label={`${title}${material ? "标题" : "题干"}`} value={question.title} limit={300}
-                  hint={material ? "材料标题" : "在这里写题目"} change={text => update(i, { title: text }, question.id)} report={report}/>
-                <div className="sq-tools">
-                  {!material && <button className="sq-required" aria-label={`${title}必答`} aria-pressed={question.required}
-                    onClick={() => update(i, { required: !question.required })}>
-                    {question.required && <Check size={15}/>}{question.required ? "必答" : "选答"}
-                  </button>}
-                  <button className="sq-tool" type="button" title={material ? "材料设置" : "题目设置"} aria-haspopup="dialog"
-                    aria-label={`${title}${material ? "设置" : "选项"}`} onClick={e => open("actions", i, e.currentTarget)}><Ellipsis size={20}/></button>
-                </div>
-              </div>
-              {material ? <div className="sq-material-body">
-                <TextField field={`${question.id}:body`} label={`${title}正文`} hint="输入或粘贴材料正文，可分段" value={question.body!}
-                  limit={materialLimit} change={body => update(i, { body }, `${question.id}:body`)} report={report}/>
-              </div> : question.options ? <>
-                <OptionFields {...fields}/>
-                {question.rows && <MatrixRows {...fields} remaining={remaining}/>}
-              </> : !compact && <AnswerShape question={question}/>}
-              {compact && rule}
-            </div>
-          </li>;
-        })}
-      </ol>
-      <div className="sq-append-row" data-drop={marker(count)}>
+      {pages.map((page, p) => <div className="sq-page" key={p}>
+        <PageHeading edit={edit} at={p} report={report} visible={visible}/>
+        <ol className="sq-questions">
+          {page.questions.map((question, i) => renderQuestion(question, starts[p] + i, p))}
+        </ol>
+        {p < pages.length - 1 && <div className="sq-page-end" data-drop={marker(starts[p + 1], p)}>
+          {!full && <button className="sq-action" aria-label={`在第 ${p + 1} 页末尾插入`} aria-haspopup="dialog"
+            onClick={e => open("insert", starts[p + 1], e.currentTarget, p)}><Plus size={16}/>本页加题</button>}
+          <PageLock edit={edit} at={p} visible={visible}/>
+        </div>}
+      </div>)}
+      <div className="sq-append-row" data-drop={marker(count, pages.length - 1)}>
         <button className="sq-append" type="button" aria-haspopup="dialog" disabled={full} onClick={e => open("insert",count,e.currentTarget)}>
           {!full && <Plus size={18}/>}{full ? `已达 ${questionLimit} 个内容块` : count ? "添加题目" : "添加第一题"}
         </button>
