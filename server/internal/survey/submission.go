@@ -19,11 +19,13 @@ type form struct {
 }
 
 type studyInvitation struct {
-	Title     string    `json:"title"`
-	Language  string    `json:"language"`
-	PageCount int       `json:"pageCount"`
-	Notice    string    `json:"notice"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Title     string                 `json:"title"`
+	Language  string                 `json:"language"`
+	PageCount int                    `json:"pageCount"`
+	Notice    string                 `json:"notice"`
+	ExpiresAt time.Time              `json:"expiresAt"`
+	Style     surveyStyle            `json:"style,omitzero"`
+	Cover     optional[illustration] `json:"cover,omitzero"`
 }
 
 // Only the invitation in the path selects the language. Both invitations
@@ -66,7 +68,17 @@ func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
 		if inv.language == "en" {
 			notice = b.EnglishNotice
 		}
-		respond(w, r, studyInvitation{Title: *d.Title, Language: inv.language, PageCount: len(d.Pages), Notice: notice, ExpiresAt: timestamp(b.ExpiresAt)}, nil)
+		info := studyInvitation{Title: *d.Title, Language: inv.language, PageCount: len(d.Pages), Notice: notice, ExpiresAt: timestamp(b.ExpiresAt)}
+		if a := d.Appearance.value; a != nil {
+			info.Style = a.surveyStyle
+			if a.Cover.set {
+				info.Cover = a.Cover
+				info.Cover.value.ID, err = h.q.GetSurveyCoverTicket(r.Context(), store.GetSurveyCoverTicketParams{
+					BatchID: b.ID, Language: inv.language,
+				})
+			}
+		}
+		respond(w, r, info, err)
 		return
 	}
 	respond(w, r, form{Definition: json.RawMessage(b.Definition), Notice: b.Notice, ExpiresAt: timestamp(b.ExpiresAt)}, nil)

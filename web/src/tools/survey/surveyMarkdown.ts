@@ -246,12 +246,22 @@ export function readSurveyMarkdown(text: string): FileSource {
         page.questions.push(readQuestion(line, at));
       }
     }
+    if (line?.trimStart().startsWith("> appearance")) {
+      throw new SurveyFileError("填写外观只能写一次。请在 > survey:3 后、首个页名前顶格写「> appearance 单行 JSON」。", "appearance", row);
+    }
     if (!pages.length) throw new SurveyFileError("请在卷名和版本后用「## 页名」开始第一页。", `${prefix}pages`, row);
     return pages;
   }
 
   const format = `noel-survey/${version.at(-1)}`;
-  const value = { format, title: heading.slice(2), pages: readPages("") };
+  const value: Record<string, unknown> = { format, title: heading.slice(2) };
+  const marker = "> appearance ";
+  if (line?.startsWith(marker)) {
+    lines.set("appearance", row);
+    value.appearance = readSurveyMetadata(line.slice(marker.length), "appearance", row);
+    line = nextLine();
+  }
+  value.pages = readPages("");
   if (line !== "> english") {
     if (line !== undefined) unexpected(line, row);
     return { value, lines };
@@ -262,9 +272,9 @@ export function readSurveyMarkdown(text: string): FileSource {
   if (!englishHeading?.startsWith("# ")) throw new SurveyFileError("请在 > english 的下一行写「# 英文卷名」。", "english.title", row);
   lines.set("english.title", row);
   line = nextLine();
-  const english = { title: englishHeading.slice(2), pages: readPages("english.") };
+  value.english = { title: englishHeading.slice(2), pages: readPages("english.") };
   if (line !== undefined) unexpected(line, row);
-  return { value: { ...value, english }, lines };
+  return { value, lines };
 }
 
 function writePredicate(rule: SurveyPredicate) {
@@ -327,6 +337,7 @@ function writePage(lines: string[], page: SurveyPage) {
 
 export function writeSurveyMarkdown(definition: SurveyDefinition): string {
   const lines = [`# ${definition.title}`, `> survey:${definition.format.slice("noel-survey/".length)}`];
+  if (definition.appearance) lines.push(`> appearance ${JSON.stringify(definition.appearance)}`);
   for (const page of definition.pages) writePage(lines, page);
   if (definition.english) {
     lines.push("", "> english", `# ${definition.english.title}`);

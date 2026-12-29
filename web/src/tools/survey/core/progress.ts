@@ -1,9 +1,9 @@
 import type {
-  StudyInvitation, SurveyAnswers, SurveyProgress, SurveyProgressRequest, SurveyReceipt, SurveyStep,
+  StudyInvitation, SurveyAnswers, SurveyProgress, SurveyProgressRequest, SurveyReceipt, SurveyStep, SurveyStyle,
 } from "../api";
 import { answerPath, submittedAnswers, type AnswerPath } from "./answers";
 
-export type StudyHeader = Omit<StudyInvitation, "notice">;
+export type StudyHeader = Omit<StudyInvitation, "notice" | "cover">;
 export type Quote = SurveyProgressRequest["quote"];
 export type PageDraft = { revision: number; answers: SurveyAnswers; quote?: Quote };
 // A resume request carries no answers. Restore local edits only after the
@@ -22,10 +22,22 @@ export type Stage =
 export type ActivePage = Extract<Stage, { kind: "page" }>;
 export type Outcome = Stage | { kind: "finish"; result: SurveyReceipt | 400 | 403 | 404 | 410 };
 
+// Only immutable, known presentation tokens belong in local progress. Never
+// retain the invitation notice, cover ticket, caption or unrecognized fields.
+function header({ title, language, expiresAt, pageCount, style }: StudyHeader): StudyHeader {
+  const value: StudyHeader = { title, language, expiresAt, pageCount };
+  if (style) {
+    const safe: SurveyStyle = {};
+    if (style.palette === "cyanotype" || style.palette === "letter") safe.palette = style.palette;
+    if (style.font === "serif") safe.font = style.font;
+    if (style.progress === "bar" || style.progress === "hidden") safe.progress = style.progress;
+    if (safe.palette || safe.font || safe.progress) value.style = safe;
+  }
+  return value;
+}
+
 export function studyHeader(source: StudyInvitation | SavedStudy): StudyHeader {
-  if ("study" in source) return source.study;
-  const { title, language, expiresAt, pageCount } = source;
-  return { title, language, expiresAt, pageCount };
+  return "study" in source ? source.study : header(source);
 }
 
 export function initialStage(source: StudyInvitation | SavedStudy): Stage {
@@ -121,10 +133,11 @@ function validDraft({ revision, answers, quote }: Pick<SurveyProgressRequest, "r
 
 export function decodeStudy(saved: SavedStudy, now: number): SavedStudy | null {
   if (!saved) return null;
-  const { study, request, draft } = saved;
-  if (!study || !(Date.parse(study.expiresAt) > now) || (study.language !== "en" && study.language !== "zh") ||
-    !Number.isSafeInteger(study.pageCount) || study.pageCount < 1 || typeof study.title !== "string" ||
+  const { study: stored, request, draft } = saved;
+  if (!stored || !(Date.parse(stored.expiresAt) > now) || (stored.language !== "en" && stored.language !== "zh") ||
+    !Number.isSafeInteger(stored.pageCount) || stored.pageCount < 1 || typeof stored.title !== "string" ||
     !request || typeof request.sessionId !== "string" || !uuid.test(request.sessionId)) return null;
+  const study = header(stored);
   const { sessionId, action, client } = request;
   if (action === "start" && request.consented === true) {
     // Old pending starts predate client reporting. Preserve the original body.

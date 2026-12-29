@@ -79,6 +79,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/forms/covers/{image}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image: components["schemas"]["SurveyImageKey"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the cover of an open invitation by its edition-specific cover ticket
+         * @description Available before consent. Does not start an attempt. Never accepts an author image key, page ticket or invitation code.
+         */
+        get: operations["getSurveyInvitationCover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/surveys": {
         parameters: {
             query?: never;
@@ -1462,11 +1484,43 @@ export interface components {
         /** Format: uuid */
         SurveyKey: string;
         SurveyImageKey: string;
-        /** @description Version 3 only. Private immutable ID in documents; per-step key on the respondent origin. No URLs or external content. Alt and caption are trimmed single lines. */
+        /** @description Version 3 only. Private immutable ID in documents. Respondents receive a cover-only ticket on an invitation or a step-only key on a page. No URLs or external content. Alt and caption are trimmed single lines. */
         SurveyImage: {
             id: components["schemas"]["SurveyImageKey"];
             alt: string;
             caption?: string;
+        };
+        /** @description Frozen styling shared by both languages. Omission selects plain paper, default heading face and numeric progress. No arbitrary CSS or external resources. */
+        SurveyStyle: {
+            /** @enum {string} */
+            palette?: "cyanotype" | "letter";
+            /**
+             * @description Use the local serif face for headings
+             * @enum {string}
+             */
+            font?: "serif";
+            /**
+             * @description Add an answered-fields bar or hide this count. Page number and lock warnings remain.
+             * @enum {string}
+             */
+            progress?: "bar" | "hidden";
+        };
+        /** @description Private version 3 release settings. Covers are extra placements visible before consent and may not reference any in-form illustration in either edition. An absent English cover never inherits the other one. */
+        SurveyAppearance: {
+            /** @enum {string} */
+            palette?: "cyanotype" | "letter";
+            /**
+             * @description Use the local serif face for headings
+             * @enum {string}
+             */
+            font?: "serif";
+            /**
+             * @description Add an answered-fields bar or hide this count. Page number and lock warnings remain.
+             * @enum {string}
+             */
+            progress?: "bar" | "hidden";
+            cover?: components["schemas"]["SurveyImage"];
+            englishCover?: components["schemas"]["SurveyImage"];
         };
         SurveyMark: {
             start: number;
@@ -1639,6 +1693,7 @@ export interface components {
             title: string;
             pages: components["schemas"]["SurveyPage"][];
             english?: components["schemas"]["SurveyEdition"];
+            appearance?: components["schemas"]["SurveyAppearance"];
         };
         /** @enum {string} */
         SurveyLanguage: "zh" | "en";
@@ -1747,6 +1802,8 @@ export interface components {
             notice: string;
             /** Format: date-time */
             expiresAt: string;
+            style?: components["schemas"]["SurveyStyle"];
+            cover?: components["schemas"]["SurveyImage"];
         };
         /**
          * @description Self-declared interface
@@ -2437,6 +2494,32 @@ export interface operations {
         };
     };
     getSurveyStepImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image: components["schemas"]["SurveyImageKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A static illustration, never cached */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getSurveyInvitationCover: {
         parameters: {
             query?: never;
             header?: never;

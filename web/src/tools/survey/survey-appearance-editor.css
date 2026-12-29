@@ -1,0 +1,101 @@
+.site-modal[open]:has(> .sq-appearance) {
+  display: flex;
+  flex-direction: column;
+  height: min(46rem, 100dvh - 32px);
+}
+.site-modal.wide:has(> .sq-appearance) { width: min(55rem, 100vw - 24px); }
+.site-modal:has(> .sq-appearance) > header { flex: none; margin-bottom: 0; }
+.sq-appearance {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: .75rem;
+}
+.sq-appearance-tabs.respondent-settings {
+  flex: none;
+  margin: 0;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sq-appearance-tabs > :only-child { margin-inline: auto; }
+.sq-appearance-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.sq-appearance[data-split=true] :is(.sq-appearance-body, .sq-appearance-tabs) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  column-gap: 1.5rem;
+}
+.sq-appearance[data-split=true] .sq-appearance-tabs > :last-child { grid-column: 2; justify-content: center; }
+.sq-appearance-options, .sq-appearance-body .sq-reader {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: .75rem;
+}
+.sq-appearance-body .sq-reader > .respondent { min-height: 100%; }
+.sq-appearance-body .sq-reader > .sq-action { margin-inline-start: auto; }
+.sq-appearance fieldset { min-width: 0; }
+.sq-appearance-options { padding: 4px; }
+.sq-appearance-options fieldset + fieldset { margin-top: .625rem; }
+.sq-appearance-options legend, .sq-appearance-options .sq-content-description label { font-weight: 600; }
+.sq-appearance-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sq-appearance-choices label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.sq-appearance-choices input { flex: none; width: 1.125rem; height: 1.125rem; cursor: inherit; }
+.sq-appearance-choices[data-choice="palette"] input { border-radius: 50%; }
+@media not (forced-colors: active) {
+  .sq-appearance-choices[data-choice="palette"] input {
+    appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    background: var(--swatch, #006e5a);
+    border: 3px solid var(--surface-low);
+  }
+  .sq-appearance-choices[data-choice="palette"] input[value="cyanotype"] { --swatch: #1c459f; }
+  .sq-appearance-choices[data-choice="palette"] input[value="letter"] { --swatch: #943c2d; }
+  .sq-appearance-choices[data-choice="palette"] input:checked { box-shadow: 0 0 0 1.5px var(--ink); }
+  .sq-appearance-choices[data-choice="palette"] label:has(:checked) { font-weight: 650; }
+}
+.sq-appearance-choices[data-choice="font"] label:has(input[value="serif"]) {
+  font-family: 'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', serif;
+  font-weight: 600;
+}
+.sq-appearance-choices label:has(:disabled) { cursor: not-allowed; }
+.sq-appearance-cover legend { margin-bottom: .25rem; }
+.sq-appearance-cover p { font-size: .875rem; }
+.sq-appearance-cover p + p { color: var(--ink-muted); }
+.sq-appearance-cover .survey-figure img { max-height: 22dvh; }
+.sq-appearance-cover .site-input { width: 100%; min-width: 0; min-height: 44px; margin-top: 5px; font-size: 1rem; font-weight: 400; }
+.sq-appearance > :is(footer, [role=status], .workspace-error) {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 .75rem;
+}
+.sq-appearance > [role=status] progress { max-width: 40%; }
+.sq-appearance > footer > :first-child { margin-inline-end: auto; }
+@media (max-width: 400px) {
+  .sq-appearance-tabs.respondent-settings { column-gap: .25rem; }
+  .sq-appearance-tabs.respondent-settings > div { gap: 0; }
+  .sq-appearance-tabs button { padding-inline: .25rem; }
+  .sq-appearance-choices label { gap: .375rem; }
+  .sq-appearance > footer { column-gap: .25rem; }
+  .sq-appearance > footer .sq-action { padding-inline: .375rem; }
+}
+@media (max-height: 500px) {
+  .site-modal[open]:has(> .sq-appearance) { height: auto; }
+  .sq-appearance { flex: none; }
+  .sq-appearance-body { flex: none; height: 64dvh; }
+}

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createRoot } from "react-dom/client";
 import "../../styles/theme.css";
 import { ApiError } from "../../lib/api";
-import { surveyApi, type PublicSurvey, type StudyInvitation, type SurveyLanguage, type SurveyReceipt, type SurveySubmission } from "./api";
+import { surveyApi, type PublicSurvey, type StudyInvitation, type SurveyLanguage, type SurveyReceipt, type SurveyStyle, type SurveySubmission } from "./api";
+import { surveyLook } from "./SurveyLook";
 import { decodeResponse, submission, type ResponseDraft, type SavedResponse } from "./core/answers";
 import { Respondent } from "./ResponseForm";
 import { StudyReader } from "./StudyReader";
@@ -85,7 +86,7 @@ function unavailable(status: number, language?: SurveyLanguage): Screen | null {
   return null;
 }
 
-function Invitation() {
+function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => void }) {
   const [screen, setScreen] = useState(initial.screen);
   const [language, setLanguage] = useState(initial.language);
   const [remember, setRemember] = useState(initial.remember);
@@ -170,6 +171,7 @@ function Invitation() {
         setScreen({ ...screen, kind: "form", form });
       } else {
         setLanguage(form.language);
+        setLook(form.style);
         setScreen({ kind: "study", source: form });
       }
     }, error => {
@@ -180,7 +182,7 @@ function Invitation() {
         translation: !language ? "Unable to open the survey. Check your connection and reload." : undefined });
     });
     return () => { active = false; };
-  }, [screen, remember, language, save]);
+  }, [screen, remember, language, save, setLook]);
 
   async function send(body: SurveySubmission, expiresAt: string) {
     const pending = { kind: "pending", body, expiresAt } as const;
@@ -249,6 +251,12 @@ function Invitation() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <div className="survey-surface respondent-page"><Invitation /></div>,
-);
+function Reader() {
+  const [look, setLook] = useState<SurveyStyle | undefined>(() => {
+    const { screen } = initial;
+    if (screen.kind === "study" && "study" in screen.source) return screen.source.study.style;
+  });
+  return <div className="survey-surface respondent-page" {...surveyLook(look)}><Invitation setLook={setLook}/></div>;
+}
+
+createRoot(document.getElementById("root")!).render(<Reader/>);

@@ -107,7 +107,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 			Definition: s.Definition, Notice: in.Notice, CreatedAt: now, ExpiresAt: now + lifetime,
 			EnglishID: englishID, EnglishNotice: in.EnglishNotice.value, Purpose: purpose})
 		if err == nil && d.Format == studyFormat {
-			err = q.PublishSurveyImages(ctx, store.PublishSurveyImagesParams{BatchID: id, SurveyCode: code})
+			err = d.publishImages(ctx, q, code, id)
 		}
 		return batch{ID: id, Revision: s.Revision, Title: *d.Title, Notice: in.Notice, CreatedAt: timestamp(now), ExpiresAt: timestamp(now + lifetime),
 			EnglishID: englishID, EnglishNotice: in.EnglishNotice.value, Purpose: purpose}, err

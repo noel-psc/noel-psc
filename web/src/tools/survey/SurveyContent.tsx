@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useState } from "react";
-import type { SurveyImage, SurveyMark } from "./api";
+import type { SurveyImage, SurveyLanguage, SurveyMark } from "./api";
 import { textRuns } from "./core/content";
 import "./survey-content.css";
 
@@ -28,6 +28,7 @@ interface ImageProps {
   image: SurveyImage;
   control?: string;
   review?: boolean;
+  publicCover?: SurveyLanguage;
 }
 
 export function SurveyFigure(props: ImageProps) {
@@ -35,14 +36,15 @@ export function SurveyFigure(props: ImageProps) {
   return <Picture key={props.image.id} {...props} view={view}/>;
 }
 
-function Picture({ image, control, review, view }: ImageProps & { view: Presentation | null }) {
+function Picture({ image, control, review, publicCover, view }: ImageProps & { view: Presentation | null }) {
   const [status, setStatus] = useState<"waiting" | "failed" | "ready">("waiting");
   const failed = status === "failed";
   // A branch that reappears must load again, even if the same URL was shown
   // earlier or is also used by a different choice. Review is not a page load.
-  const wait = !review && status !== "ready" ? view?.waitForImage : undefined;
+  const wait = !review && !publicCover && status !== "ready" ? view?.waitForImage : undefined;
   useLayoutEffect(() => wait?.(), [wait]);
-  const base = view?.respondent ? "/api/v1/forms/images/" : "/api/v1/workspace/survey-images/";
+  const base = publicCover ? "/api/v1/forms/covers/" : view?.respondent ? "/api/v1/forms/images/" : "/api/v1/workspace/survey-images/";
+  const english = publicCover ? publicCover === "en" : view?.english;
   const content = <>
     {failed ? <span role="img" aria-label={image.alt}>{image.alt}</span> :
       <img src={base + encodeURIComponent(image.id)} alt={image.alt} referrerPolicy="no-referrer"
@@ -52,9 +54,9 @@ function Picture({ image, control, review, view }: ImageProps & { view: Presenta
   return <span className="survey-figure">
     {control ? <label htmlFor={control}>{content}</label> : content}
     {failed && <span className="survey-image-error" role="alert">
-      {view?.english ? "Image unavailable." : "插图未加载。"}
+      {english ? "Image unavailable." : publicCover ? "封面未加载。" : "插图未加载。"}
       <button type="button" className="sq-action" onClick={() => setStatus("waiting")}>
-        {view?.english ? "Retry image" : "重新加载图片"}
+        {english ? "Retry image" : "重新加载图片"}
       </button>
     </span>}
   </span>;

@@ -7,6 +7,7 @@ import { groupQuestions, type PageTransfer } from "./questionOrder";
 import { SurveyFileError } from "./fileSource";
 import { checkSaveSize } from "./surveyFiles";
 import { shuffleIssue } from "./shuffle";
+import { coverConflict, removeEnglishEdition } from "./appearance";
 import { allQuestions, answerFieldCount, editionFor, materialLimit, maxFields } from "./surveyModel";
 import { useToast } from "../../components/ToastContext";
 
@@ -89,7 +90,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
 
   function change(next: SurveyDefinition, { typing, target, report }: EditOptions = {}, version = language) {
     if (!typing) {
-      const issue = shuffleIssue(editionFor(next, version).pages);
+      const issue = shuffleIssue(editionFor(next, version).pages) ?? coverConflict(next);
       if (issue) {
         if (report) report(issue.message);
         else notify(issue.message, "error");
@@ -137,9 +138,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
   }
 
   function removeEnglish() {
-    const next = { ...definition };
-    delete next.english;
-    change(next, { target: { field: "" } }, "zh");
+    change(removeEnglishEdition(definition), { target: { field: "" } }, "zh");
   }
 
   function restore(redo: boolean) {

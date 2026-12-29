@@ -1,7 +1,8 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ScaleProgress, ScaleTrack, type Level } from "./ScaleAnswers";
 import { FormattedText, SurveyFigure, SurveyPresentation } from "./SurveyContent";
-import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveySubmission } from "./api";
+import { surveyLook } from "./SurveyLook";
+import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveyStyle, SurveySubmission } from "./api";
 import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
 import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
 import "./survey-theme.css";
@@ -119,6 +120,7 @@ interface FormProps {
   page: SurveyPage;
   questions?: SurveyQuestion[];
   language?: SurveyLanguage;
+  look?: SurveyStyle;
   preview?: { submit: string; empty: string };
   pages?: Pagination;
   path: AnswerPath;
@@ -131,7 +133,7 @@ interface FormProps {
   onSubmit: () => void;
 }
 
-export function ResponseForm({ title, page, questions, language = "zh", preview, pages, path, errors, live,
+export function ResponseForm({ title, page, questions, language = "zh", look, preview, pages, path, errors, live,
   offline = live?.offline, error = live?.error, onAnswer, onInvalid, onSubmit }: FormProps) {
   const prefix = useId();
   const consentId = `${prefix}-consent`;
@@ -208,7 +210,7 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
 
   return (
     <SurveyPresentation value={{ respondent: !preview, english, waitForImage }}>
-    <form className="respondent" lang={english ? "en" : "zh-CN"} data-grid={wide || undefined} onSubmit={submit} noValidate autoComplete="off">
+    <form className="respondent" lang={english ? "en" : "zh-CN"} {...surveyLook(look)} data-grid={wide || undefined} onSubmit={submit} noValidate autoComplete="off">
       <div className="respondent-body">
         <Title ref={heading} tabIndex={pages ? -1 : undefined} className="respondent-title">{title.trim() || (english ? "Untitled survey" : "未命名问卷")}</Title>
         {serverError && <p ref={rejection} tabIndex={-1} role="alert">{serverError}</p>}
@@ -254,7 +256,10 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
               onClick={() => proceed(true)}>{english ? "Previous page" : "上一页"}</button>}
             <button className="respondent-submit" type="submit" id={submitId} disabled={disabled}
               aria-describedby={!last && page.lockAfter ? `${prefix}-lock` : undefined}>{submitLabel}</button>
-            {eligible > 0 && <p role="status">{english ? `${answered} of ${eligible} answered` : `已答 ${answered} / ${eligible} ${hasGrid ? "项" : "题"}`}</p>}
+            {eligible > 0 && look?.progress !== "hidden" && <p role="status">
+              {english ? `${answered} of ${eligible} answered` : `已答 ${answered} / ${eligible} ${hasGrid ? "项" : "题"}`}
+              {look?.progress === "bar" && <progress className="respondent-meter" aria-hidden="true" value={answered} max={eligible}/>}
+            </p>}
           </div>
         ) : preview && <p className="respondent-empty">{preview.empty}</p>}
         {pages?.storage}

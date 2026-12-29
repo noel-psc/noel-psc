@@ -26,15 +26,18 @@ export function answerFieldCount(questions: SurveyQuestion[]) {
   return count;
 }
 
-export function imageCount(questions: SurveyQuestion[]) {
+export function imageCount(questions: SurveyQuestion[], id?: string) {
   let total = 0;
+  function count(image: SurveyQuestion["image"]) {
+    if (image && (id === undefined || image.id === id)) total++;
+  }
   for (const q of questions) {
-    if (q.image) total++;
-    if (q.alternativeImage) total++;
-    for (const option of q.options ?? []) if (option.image) total++;
+    count(q.image);
+    count(q.alternativeImage);
+    for (const option of q.options ?? []) count(option.image);
     for (const row of q.rows ?? []) {
-      if (row.image) total++;
-      if (row.special?.image) total++;
+      count(row.image);
+      count(row.special?.image);
     }
   }
   return total;

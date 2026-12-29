@@ -702,7 +702,10 @@ describe("version 3 text styles and private images", () => {
       { title: "出发", questions: [{ type: "matrix" as const, id: "visit", title: "经历", required: false, options, rows }] },
       { title: "导览", questions: [{ type: "material" as const, id: "guide", title: "入口", required: false, body: "东", alternative: "西", image, alternativeImage: image }] },
     ];
-    const draft: SurveyDefinition = { format: "noel-survey/3", title: "展厅", pages, english: { title: "Visit", pages: structuredClone(pages) } };
+    const draft: SurveyDefinition = {
+      format: "noel-survey/3", title: "展厅", pages, english: { title: "Visit", pages: structuredClone(pages) },
+      appearance: { cover: other, englishCover: other },
+    };
     const md = serializeSurvey(draft, "md");
     expect(parseSurveyFile(md)).toStrictEqual(draft);
     draft.english!.pages[0].questions[0].image = image;
@@ -729,6 +732,111 @@ const libraryStudy = [
   "## Guide", "### [material leaflet] Finding the desk", "| East door.", "> alternative", "| West door.",
   "### [short note] Any comments?", "> when prior <= 2", "> quote",
 ].join("\n");
+
+describe("version 3 survey appearance", () => {
+  const cover = { id: "abcdefghijkmnpqrstuvwxyz", alt: "图书馆的拱门", caption: "东门" };
+  const englishCover = { id: "234567892345678923456789", alt: "West gate" };
+  const source = (json: string) => libraryStudy.replace("> survey:3", `> survey:3\n> appearance ${json}`);
+
+  it("keeps one shared appearance and independent covers through both formats", () => {
+    const study = parseSurveyFile(libraryStudy);
+    for (const appearance of [
+      { palette: "cyanotype", font: "serif", progress: "bar", cover, englishCover },
+      { palette: "letter", progress: "hidden" }, { cover }, { englishCover },
+      { cover, englishCover: { ...cover, alt: "Archway" } },
+    ] as const) {
+      const text = source(JSON.stringify(appearance));
+      const draft = parseSurveyFile(text.replaceAll("\n", "\r\n"));
+      expect(draft).toStrictEqual({ ...study, appearance });
+      expect(publishIssue(draft)).toBeUndefined();
+      const json = parseSurveyFile(serializeSurvey(draft, "json"));
+      const md = serializeSurvey(json, "md");
+      expect(md.replaceAll("\n\n", "\n").trimEnd()).toBe(text);
+      expect(parseSurveyFile(md)).toStrictEqual(draft);
+    }
+  });
+
+  it("locates malformed, repeated and misplaced appearance directives", () => {
+    const directive = '> appearance {"font":"serif"}';
+    for (const bad of ["", "{\n}", '{"font":"serif",}', '{"font":"serif"} {}', '{/* note */}',
+      '{"font":"serif","\\u0066ont":"serif"}', `{"cover":{"alt":"x","alt":"y","id":"${cover.id}"}}`]) {
+      expect(issue(source(bad)).line, bad).toBe(3);
+    }
+    for (const [before, extra, line] of [
+      ["> survey:3", "> appearance", 3], ["> survey:3", `  ${directive}`, 3], ["> survey:3", `${directive}\n${directive}`, 4],
+      ["> lock", directive, 5], ["+ hall: 阅览室", `  ${directive}`, 10], ["# Library route", directive, 41],
+    ] as const) {
+      expect(issue(libraryStudy.replace(before, `${before}\n${extra}`)).line).toBe(line);
+    }
+    const draft = parseSurveyFile(libraryStudy);
+    const json = JSON.stringify(draft);
+    expect(issue(json.replace("{", '{"appearance":{"font":"serif"},\n"appearance":{},')))
+      .toMatchObject({ path: "appearance", line: 2 });
+    expect(issue(json.replace('"english":{', '"english":{"appearance":{"font":"serif"},')).path).toBe("english.appearance");
+    expect(issue(json.replace('"pages":[{', '"pages":[{"appearance":{"font":"serif"},')).path).toBe("pages[0].appearance");
+  });
+
+  it("rejects empty or unsupported settings and external resources before import, export or publication", () => {
+    const study = parseSurveyFile(libraryStudy);
+    for (const [appearance, suffix] of [
+      [null, ""], [[], ""], [{}, ""], [{ css: "color:red" }, ".css"], [{ palette: "plain" }, ".palette"],
+      [{ palette: null }, ".palette"], [{ font: "url(https://example.org/font)" }, ".font"], [{ font: [] }, ".font"],
+      [{ progress: "numeric" }, ".progress"], [{ progress: false }, ".progress"], [{ cover: [cover] }, ".cover"],
+      [{ cover: { ...cover, id: "https://example.org/picture" } }, ".cover.id"], [{ cover: { id: cover.id } }, ".cover.alt"],
+      [{ cover: { ...cover, alt: "东\n门" } }, ".cover.alt"], [{ englishCover: null }, ".englishCover"],
+      [{ englishCover: { ...englishCover, url: "data:image/png;base64," } }, ".englishCover.url"],
+      [{ englishCover: { ...englishCover, caption: " " } }, ".englishCover.caption"],
+    ] as const) {
+      const draft = { ...study, appearance } as SurveyDefinition;
+      const error = issue(JSON.stringify(draft));
+      expect(error.path).toBe(`appearance${suffix}`);
+      expect(issue(source(JSON.stringify(appearance)))).toMatchObject({ line: 3, message: error.message });
+      expect(publishIssue(draft)).toBe(error.message);
+      for (const format of ["md", "json"] as const) expect(() => serializeSurvey(draft, format)).toThrow(error.message);
+    }
+    const invalid = JSON.stringify({ ...study, appearance: { cover } }).replace('"caption":"东门"', '\n"caption":""');
+    expect(issue(invalid)).toMatchObject({ line: 2, path: "appearance.cover.caption" });
+  });
+
+  it("requires an English edition and keeps covers separate from either edition's illustrations", () => {
+    const text = source(JSON.stringify({ cover, englishCover }));
+    const study = parseSurveyFile(text);
+    const single = { ...study, english: undefined };
+    expect(issue(JSON.stringify(single)).path).toBe("appearance.englishCover");
+    expect(issue(text.split("\n> english\n")[0])).toMatchObject({ line: 3, message: expect.stringContaining("英文版") });
+    for (const [key, title, marker] of [
+      ["cover", "How well do you know the library?", "> image"], ["cover", "Finding the desk", "> alternativeImage"],
+      ["englishCover", "- yes: 去过", "  > image"], ["englishCover", "+ hall: 阅览室", "  > image"],
+      ["englishCover", "  - na 97: 无法判断", "    > image"], ["cover", "借书路线", "> image"],
+    ] as const) {
+      const image = { id: study.appearance![key]!.id, alt: "正文示意图" };
+      const body = libraryStudy.replace(title, `${title}\n${marker} ${JSON.stringify(image)}`);
+      const draft = { ...parseSurveyFile(body), appearance: study.appearance };
+      const error = issue(JSON.stringify(draft));
+      expect(error.path).toBe(`appearance.${key}.id`);
+      expect(issue(body.replace("> survey:3", `> survey:3\n> appearance ${JSON.stringify(draft.appearance)}`)))
+        .toMatchObject({ line: 3, message: error.message });
+      expect(publishIssue(draft)).toBe(error.message);
+      for (const format of ["md", "json"] as const) expect(() => serializeSurvey(draft, format)).toThrow(error.message);
+    }
+  });
+
+  it("preserves plain documents and never upgrades earlier versions to apply an appearance", () => {
+    for (const version of [1, 2, 3] as const) {
+      const plain = markdown.replace("survey:1", `survey:${version}`);
+      const draft = parseSurveyFile(plain);
+      expect(draft).toStrictEqual({ ...feedback, format: `noel-survey/${version}` });
+      expect(serializeSurvey(draft, "md")).toBe(plain);
+      if (version === 3) continue;
+      draft.appearance = { cover };
+      expect(issue(plain.replace("\n\n", `\n> appearance ${JSON.stringify(draft.appearance)}\n\n`)))
+        .toMatchObject({ line: 3, message: expect.stringContaining("第 3 版") });
+      expect(issue(JSON.stringify(draft)).path).toBe("appearance");
+      expect(publishIssue(draft)).toContain("第 3 版");
+      expect(() => serializeSurvey(draft, "md")).toThrow(/第 3 版/);
+    }
+  });
+});
 
 describe("version 3 study documents", () => {
   it("keeps each edition's pages, branch sources and private settings through either notation", () => {

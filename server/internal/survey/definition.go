@@ -26,10 +26,11 @@ var (
 )
 
 type definition struct {
-	Format  string            `json:"format"`
-	Title   *string           `json:"title"`
-	Pages   []page            `json:"pages"`
-	English optional[edition] `json:"english,omitzero"`
+	Format     string                `json:"format"`
+	Title      *string               `json:"title"`
+	Pages      []page                `json:"pages"`
+	English    optional[edition]     `json:"english,omitzero"`
+	Appearance optional[*appearance] `json:"appearance,omitzero"`
 }
 
 type edition struct {
@@ -258,16 +259,14 @@ func validBody(body string, publish bool) bool {
 }
 
 func (d definition) forLanguage(language string) (definition, error) {
-	switch language {
-	case "zh":
-		return definition{Format: d.Format, Title: d.Title, Pages: d.Pages}, nil
-	case "en":
-		if d.English.set {
-			e := d.English.value
-			return definition{Format: d.Format, Title: e.Title, Pages: e.Pages}, nil
-		}
+	if language == "en" && d.English.set {
+		d.Title, d.Pages = d.English.value.Title, d.English.value.Pages
+	} else if language != "zh" {
+		return definition{}, invalid("这份问卷没有所选语言的入口")
 	}
-	return definition{}, invalid("这份问卷没有所选语言的入口")
+	d.English = optional[edition]{}
+	d.Appearance = d.Appearance.value.forLanguage(language)
+	return d, nil
 }
 
 func (d definition) questions() []question {
@@ -371,12 +370,21 @@ func (d definition) validate(publish bool) error {
 	if !study && (d.Format != "noel-survey/1" && d.Format != "noel-survey/2" || d.English.set) {
 		return invalid("请使用支持的问卷版本，双语问卷需要第 3 版")
 	}
+	if d.Appearance.set {
+		if !study {
+			return invalid("填写外观需要第 3 版问卷")
+		}
+		if err := d.Appearance.value.validate(d.English.set); err != nil {
+			return err
+		}
+	}
 	if err := d.validateEdition(publish); err != nil {
 		return err
 	}
 	if d.English.set {
-		en, _ := d.forLanguage("en")
-		if err := en.validateEdition(publish); err != nil {
+		// Keep both cover IDs in scope while validating the English illustrations.
+		d.Title, d.Pages = d.English.value.Title, d.English.value.Pages
+		if err := d.validateEdition(publish); err != nil {
 			return invalid("英文版：" + err.Error())
 		}
 	}
@@ -453,7 +461,13 @@ func (d definition) validateEdition(publish bool) error {
 			if images > 40 {
 				return invalid("每个语言版本最多插入 40 处图片，重复使用也计入次数")
 			}
-			return img.validate()
+			if err := img.validate(); err != nil {
+				return err
+			}
+			if a := d.Appearance.value; a != nil && (img.ID == a.Cover.value.ID || img.ID == a.EnglishCover.value.ID) {
+				return invalid("正文插图不能与任一语言的封面使用同一张图片")
+			}
+			return nil
 		}); err != nil {
 			return invalid(fmt.Sprintf("第 %d 页：%s", index+1, err))
 		}

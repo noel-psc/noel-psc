@@ -246,6 +246,13 @@ type SurveyCheck struct {
 	CreatedAt  int64
 }
 
+type SurveyCover struct {
+	BatchID  string
+	Language string
+	ImageID  string
+	Ticket   string
+}
+
 type SurveyDraftImage struct {
 	SurveyCode string
 	ImageID    string

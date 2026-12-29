@@ -1,4 +1,5 @@
 import type { SurveyDefinition, SurveyRow } from "./api";
+import { coverConflict } from "./appearance";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError } from "./fileSource";
 import { typeNames } from "./questionLabels";
@@ -97,6 +98,10 @@ function checkImage(value: unknown, path: string, label: string, ctx: Context) {
   if (value === undefined) return;
   if (ctx.version !== 3) throw new SurveyFileError(`${label}的插图需要第 3 版问卷。`, path);
   if (++ctx.images > maxImages) throw new SurveyFileError(`每个语言版本最多 ${maxImages} 处插图，同一张图重复使用也计数。`, path);
+  checkImageFields(value, path, label);
+}
+
+function checkImageFields(value: unknown, path: string, label: string) {
   const { id, alt, caption } = fields(value, path, ["id", "alt", "caption"]);
   if (typeof id !== "string" || !/^[a-z2-9]{24}$/.test(id)) {
     throw new SurveyFileError(`${label}请填写本站问卷插图的 24 位标识，不能使用图片网址。`, `${path}.id`);
@@ -107,6 +112,25 @@ function checkImage(value: unknown, path: string, label: string, ctx: Context) {
   if (caption !== undefined && checkText(caption, `${path}.caption`, `${label}的图注`, 240, true) !== caption) {
     throw new SurveyFileError(`${label}的图注首尾不能有空白。`, `${path}.caption`);
   }
+}
+
+function checkAppearance(value: unknown, version: Version) {
+  if (version !== 3) throw new SurveyFileError("填写外观需要第 3 版问卷。", "appearance");
+  const { palette, font, progress, cover, englishCover } = fields(value, "appearance", ["palette", "font", "progress", "cover", "englishCover"]);
+  if (palette === undefined && font === undefined && progress === undefined && cover === undefined && englishCover === undefined) {
+    throw new SurveyFileError("填写外观至少需要一项设置。使用默认外观时请省略 appearance。", "appearance");
+  }
+  if (palette !== undefined && palette !== "cyanotype" && palette !== "letter") {
+    throw new SurveyFileError("色板只能填 cyanotype（蓝晒）或 letter（信笺）。素纸请省略 palette。", "appearance.palette");
+  }
+  if (font !== undefined && font !== "serif") {
+    throw new SurveyFileError("标题字体只能填 serif（宋体）。使用默认字体时请省略 font。", "appearance.font");
+  }
+  if (progress !== undefined && progress !== "bar" && progress !== "hidden") {
+    throw new SurveyFileError("进度只能填 bar（加进度条）或 hidden（隐藏本页已答数）。只显示数字时请省略 progress。", "appearance.progress");
+  }
+  if (cover !== undefined) checkImageFields(cover, "appearance.cover", "中文版封面");
+  if (englishCover !== undefined) checkImageFields(englishCover, "appearance.englishCover", "英文版封面");
 }
 
 function checkContent(item: Record<string, unknown>, path: string, label: string, ctx: Context) {
@@ -363,10 +387,11 @@ export function validateDefinition(value: unknown, usage: "file" | "publish"): a
   if (value && typeof value === "object" && "format" in value && value.format === "noel-survey-analysis/1") {
     throw new SurveyFileError("这是答卷分析包，不能直接导入。请在问卷编辑器中导出 Markdown 或 JSON 文稿。", "format");
   }
-  const root = fields(value, "", ["format", "title", "pages", "english"]);
+  const root = fields(value, "", ["format", "title", "pages", "english", "appearance"]);
   const version = root.format === "noel-survey/3" ? 3 : root.format === "noel-survey/2" ? 2 : root.format === "noel-survey/1" ? 1 : 0;
   if (!version) throw new SurveyFileError("问卷版本请填写 noel-survey/1、noel-survey/2 或 noel-survey/3。", "format");
   if (root.english !== undefined && version !== 3) throw new SurveyFileError("英文版需要第 3 版问卷。", "english");
+  if (root.appearance !== undefined) checkAppearance(root.appearance, version);
   try {
     checkEdition(root, "", version, usage === "file");
     if (root.english !== undefined) checkEdition(fields(root.english, "english", ["title", "pages"]), "english.", version, usage === "file");
@@ -376,6 +401,10 @@ export function validateDefinition(value: unknown, usage: "file" | "publish"): a
     const page = /^(?:english\.)?pages\[(\d+)\]/.exec(error.path);
     const location = page ? `${language}第 ${Number(page[1]) + 1} 页` : language;
     throw new SurveyFileError(`${location}，${error.message}`, error.path);
+  }
+  if (root.appearance !== undefined) {
+    const issue = coverConflict(value as SurveyDefinition);
+    if (issue) throw new SurveyFileError(issue.message, issue.path);
   }
 }
 

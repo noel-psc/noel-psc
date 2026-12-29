@@ -147,8 +147,12 @@ func TestSurveyContentPlacementLimitPerEdition(t *testing.T) {
 		return strings.TrimSuffix(zh, "}") + `,"english":{` + strings.TrimPrefix(en, `{"format":"noel-survey/3",`) + "}"
 	}
 	forty, extra := withCopies(32), withCopies(33)
-	if _, err := readDefinition(bilingual(forty, forty)); err != nil {
-		t.Fatal(err)
+	const cover = `{"id":"cccccccccccccccccccccccc","alt":"航线"}`
+	full := bilingual(forty, forty)
+	for _, raw := range []string{full, withAppearance(full, `{"cover":`+cover+`,"englishCover":`+cover+`}`)} {
+		if _, err := readDefinition(raw); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, raw := range []string{bilingual(extra, forty), bilingual(forty, extra)} {
 		if err := decodeDraft(raw); err == nil || !strings.Contains(err.Error(), "40") {

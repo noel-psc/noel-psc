@@ -87,6 +87,21 @@ describe("study progress", () => {
   };
   const receipt = { receipt: "delivered", submittedAt: "2027-01-01T09:00:00Z" };
 
+  it("stores only the selected heading, palette and progress tokens when leaving the cover", () => {
+    const style = { palette: "cyanotype", font: "serif", progress: "bar" } as const;
+    const invitation = { ...study, style, notice: "Only on entry", cover: { id: "a".repeat(24), alt: "Cover", caption: "Shore" } };
+    const header = studyHeader(invitation);
+    expect(header).toEqual({ ...study, style });
+    const saved = savePage(header, sessionId, 4, { rating: "3" });
+    const restored = decodeStudy(JSON.parse(JSON.stringify(saved)), 0)!;
+    expect(studyHeader(restored)).toEqual(header);
+    expect(JSON.stringify(saved)).not.toMatch(/cover|Shore|Only on entry|a{24}/i);
+    const untrusted = { ...invitation, style: { ...style, palette: "url(bad)", cover: invitation.cover } };
+    expect(decodeStudy(JSON.parse(JSON.stringify({ ...saved, study: untrusted })), 0)?.study).toEqual({
+      ...study, style: { font: "serif", progress: "bar" },
+    });
+  });
+
   it("retries an interrupted start with its original client, including a pre-client start", () => {
     const invitation = { ...study, notice: "Read this first." };
     expect(studyHeader(invitation)).toEqual(study);

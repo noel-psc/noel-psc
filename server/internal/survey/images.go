@@ -60,6 +60,20 @@ func (h *Handler) ownerImage(w http.ResponseWriter, r *http.Request) {
 	writeImage(w, r, row.Mime, row.Data)
 }
 
+func (h *Handler) coverImage(w http.ResponseWriter, r *http.Request) {
+	if !h.sameOrigin(w, r) {
+		return
+	}
+	row, err := h.q.GetSurveyCoverImage(r.Context(), store.GetSurveyCoverImageParams{
+		Ticket: r.PathValue("image"), NowMs: time.Now().UnixMilli(),
+	})
+	if err != nil {
+		respond(w, r, nil, err)
+		return
+	}
+	writeImage(w, r, row.Mime, row.Data)
+}
+
 func (h *Handler) stepImage(w http.ResponseWriter, r *http.Request) {
 	if !h.sameOrigin(w, r) {
 		return
@@ -116,7 +130,26 @@ func (d definition) syncImages(ctx context.Context, q *store.Queries, code strin
 			}
 		}
 	}
-	return nil
+	return d.Appearance.value.visitCovers(func(_ string, img *illustration) error { return reference(img) })
+}
+
+// Freeze every image reference first. Only the two cover placements receive
+// pre-consent grants, even when both point to the same upload.
+func (d definition) publishImages(ctx context.Context, q *store.Queries, surveyCode, batchID string) error {
+	if err := q.PublishSurveyImages(ctx, store.PublishSurveyImagesParams{BatchID: batchID, SurveyCode: surveyCode}); err != nil {
+		return err
+	}
+	return d.Appearance.value.visitCovers(func(language string, img *illustration) error {
+		// GenerateCode excludes 'i', keeping these tickets disjoint from
+		// both author keys and step tickets within the 24-character format.
+		suffix, err := httpx.GenerateCode(imageKeyLength - 1)
+		if err != nil {
+			return err
+		}
+		return q.GrantSurveyCover(ctx, store.GrantSurveyCoverParams{
+			BatchID: batchID, Language: language, ImageID: img.ID, Ticket: "i" + suffix,
+		})
+	})
 }
 
 // Only grant images left on the projected page. Resumes and repeated uses of

@@ -7,6 +7,7 @@ import {
   type Quote, type SavedStudy, type Stage, type Transfer,
 } from "./core/progress";
 import { Consent, Remember, ResponseForm } from "./ResponseForm";
+import { SurveyMasthead } from "./SurveyLook";
 
 interface Props {
   batchId: string;
@@ -37,7 +38,7 @@ function Introduction({ invitation, remember, storageError, offline, save, begin
     }
   }}>
     <div className="respondent-body">
-      <h1 className="respondent-title">{title}</h1>
+      <SurveyMasthead title={title} language={language} cover={invitation.cover}/>
       <div className="respondent-notice">
         <p>{notice}</p>
         <p>{english ? <>This survey is anonymous. The researcher can see your answers, including your written responses. Please leave out identifying details.</>
@@ -173,7 +174,7 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
     <button className="respondent-clear" type="button" disabled={offline}
       onClick={() => setStage(retry)}>{english ? "Retry confirmation" : "重试确认"}</button>
   </div> : <p className="respondent-empty" role="status">{english ? "Confirming that the passage was displayed…" : "正在确认材料已显示…"}</p>);
-  return <ResponseForm key={step.revision} title={study.title} language={study.language} page={step.page} path={path}
+  return <ResponseForm key={step.revision} title={study.title} language={study.language} look={study.style} page={step.page} path={path}
     errors={stage.errors} offline={offline} error={stage.rejected ? english ? "Check your answers and try again." : "请检查本页答案后重试。" : undefined}
     pages={{
       pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status,

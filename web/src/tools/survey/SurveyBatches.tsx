@@ -237,6 +237,9 @@ function BatchManager(props: Props) {
           {study && <>
             <EditionSummary edition={definition} label="中文版"/>
             {definition.english && <EditionSummary edition={definition.english} label="英文版"/>}
+            {(definition.appearance?.cover || definition.appearance?.englishCover) && <p className="survey-batch-note">
+              持邀请者在同意参与前就能看到{definition.appearance.cover && definition.appearance.englishCover ? "各自语言的" : definition.appearance.cover ? "中文" : "英文"}封面。请勿在封面放入实验材料或个人信息。
+            </p>}
             <div className="survey-batch-picker">
               <label htmlFor="survey-purpose">批次用途</label>
               <select id="survey-purpose" className="site-input" disabled={busy || !!retry} value={purpose}

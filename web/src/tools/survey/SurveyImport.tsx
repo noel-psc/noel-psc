@@ -2,11 +2,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Copy, Download, Upload } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { Modal } from "../../components/Modal";
-import type { SurveyDefinition, SurveyEdition } from "./api";
+import type { SurveyDefinition, SurveyEdition, SurveyImage } from "./api";
 import { useSurveyCreation } from "./useSurveyCreation";
 import { SurveyFileError } from "./fileSource";
 import { QuestionReview } from "./QuestionReview";
-import { FormattedText } from "./SurveyContent";
+import { FormattedText, SurveyFigure } from "./SurveyContent";
 import { researchExample } from "./researchExample";
 import { studyExample } from "./studyExample";
 import { downloadSurvey, parseSurveyFile, readSurveyText, serializeSurvey } from "./surveyFiles";
@@ -16,6 +16,8 @@ function conversionGuide() {
   return `请将我的原稿整理成一份 UTF-8 Markdown 问卷。保留措辞、题序、分页、行列对应关系、各语言独有的题目和材料分段。只转换原文明示的规则，不推测必答、跳题、锁答、计分、摘引范围或材料分组。遇到歧义、缺项或无法表达的规则，先列出原文和待确认事项，暂不生成文件。全部明确后只输出文件正文，不加解释或代码围栏。不要包含答卷、个人信息、凭证或发放信息。
 
 首行 # 卷名，下一行 > survey:3。每页以 ## 页名 开始。要锁定本页及之前的回答，在页名下一行单独写 > lock，末页不能锁答。有英文版时在中文版结束后单独写 > english，下一行 # 英文卷名，然后直接写 ## 页名，不再写版本。不要自行翻译、补题或合并两版。已有第 1、2 版单页文稿请保留原版本，若需要新功能请先确认升级。
+第 3 版只在原稿指定填写外观时，在版本后、首个页名前顶格写一行 > appearance {"palette":"cyanotype","font":"serif","progress":"bar"}。两版共用色板 palette（cyanotype 蓝晒、letter 信笺）、标题字体 font（serif 宋体）和进度 progress（bar 在数字旁加进度条、hidden 隐藏本页已答数）。素纸、默认字体和数字进度分别省略对应字段。没有设置就省略整行，不写空对象、CSS 或网址。
+中文版封面 cover 和英文版封面 englishCover 写在同一行的 JSON 对象里，各用一张本站私图，写法同 image，不占每版 40 处正文插图的名额。无英文版时省略 englishCover。两版可明确指定同一张图，缺图时不要沿用另一版封面。持有邀请链接的人在同意前就能看到封面，不能用任一版的题目或材料插图作封面。
 每种语言各 1–12 页，每页至少一道题或一份材料。卷名、页名各最多 100 字。每版题目和材料合计最多 40 个。每版共 1–200 个作答项，普通题各算一个，矩阵和量表每行各算一个，材料不计。除材料正文外均为非空单行纯文本。
 标识用小写字母开头，只含小写字母、数字和下划线，最多 64 个字符。每版题目和材料的标识跨页唯一，选项和行的标识分别在同题内唯一。两版含义相同的题和取值沿用同一标识，含义不同的题分开命名。语法标记和文字之间用一个半角空格。
 
@@ -66,6 +68,7 @@ function Templates() {
       <button type="button" onClick={() => downloadSurvey(studyExample, "md")}><Download size={15}/>研究卷 Markdown</button>
       <button type="button" onClick={() => downloadSurvey(studyExample, "json")}><Download size={15}/>研究卷 JSON</button>
     </div>
+    <p>在 <code>&gt; survey:3</code> 后、首个页名前写一行 <code>{'> appearance {"palette":"cyanotype","font":"serif","progress":"bar"}'}</code>，可选蓝晒、宋体标题和进度条。两版共用外观。中文封面 <code>cover</code> 和英文封面 <code>englishCover</code> 分别写在同一对象内。封面在同意前就能看到，请与正文插图分开选用。</p>
     <p>第 3 版可在题干下一行写 <code>&gt; label P2(b).</code> 保留原卷题号。不计分的普通单选题可在选项下一行缩进两个空格写 <code>&gt; when visits.east = yes</code>，按前答显示该项。</p>
     <p>第 3 版可在同页至少两题各写一行 <code>&gt; shuffleGroup sights</code> 随机交换题序，不能跨阅读材料。单选、多选题用 <code>&gt; shuffleOptions east,west</code> 指定换位选项。两种设置都顶格写在其他规则之后、图文和选项之前。</p>
     <p>请外部工具整理时，只附上脱敏且允许外发的文稿。私有计分键可在导入后补填。答卷分析包不能导入。</p>
@@ -76,7 +79,9 @@ function Templates() {
   </details>;
 }
 
-function EditionReview({ edition, language }: { edition: SurveyEdition; language: string }) {
+type ReviewEdition = { edition: SurveyEdition; language: string; cover?: SurveyImage };
+
+function EditionReview({ edition, language, cover }: ReviewEdition) {
   const questions = allQuestions(edition);
   let count = 0;
   for (const q of questions) {
@@ -87,6 +92,10 @@ function EditionReview({ edition, language }: { edition: SurveyEdition; language
   return <section>
     <h3>{language && `${language}　`}<bdi>{edition.title}</bdi></h3>
     <small>共 {language && `${edition.pages.length} 页，`}{surveySize(questions)}{count > 0 && `，${count} 处有显示条件`}</small>
+    {cover && <>
+      <p className="survey-file-rule">{language}封面</p>
+      <SurveyFigure image={cover} review/>
+    </>}
     {edition.pages.map((page, index) => <section key={index}>
       <h4 data-review-page={`${language}${index}`} tabIndex={-1}>{language && `第 ${index + 1} 页　`}<bdi>{page.title}</bdi></h4>
       {page.lockAfter && <p className="survey-file-rule">进入下一页后，不能返回修改本页和之前的回答。</p>}
@@ -103,13 +112,16 @@ function EditionReview({ edition, language }: { edition: SurveyEdition; language
 function Review({ definition }: { definition: SurveyDefinition }) {
   const region = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { region.current?.focus(); }, []);
-  const editions: { language: string; edition: SurveyEdition }[] = [
-    { language: definition.format === "noel-survey/3" ? "中文版" : "", edition: definition },
+  const { appearance, english } = definition;
+  const editions: ReviewEdition[] = [
+    { language: definition.format === "noel-survey/3" ? "中文版" : "", edition: definition, cover: appearance?.cover },
   ];
-  if (definition.english) editions.push({ language: "英文版", edition: definition.english });
+  if (english) editions.push({ language: "英文版", edition: english, cover: appearance?.englishCover });
   return <>
-    <p className="survey-file-note">导入后创建私人草稿，不覆盖已有问卷。</p>
-    {(definition.english || definition.pages.length > 1) && <select aria-label="跳到页面" className="site-input survey-file-jump" defaultValue=""
+    <p className="survey-file-note">导入后创建私人草稿，不覆盖已有问卷。
+      {(appearance?.cover || appearance?.englishCover) && "发放后，持有邀请链接的人在同意前就能看到对应语言的封面。"}
+    </p>
+    {(english || definition.pages.length > 1) && <select aria-label="跳到页面" className="site-input survey-file-jump" defaultValue=""
       onChange={event => {
         const select = event.currentTarget;
         region.current?.querySelector<HTMLElement>(`[data-review-page="${select.value}"]`)?.focus();
@@ -121,7 +133,12 @@ function Review({ definition }: { definition: SurveyDefinition }) {
       </optgroup>)}
     </select>}
     <div className="survey-file-review" ref={region} role="region" aria-label="整卷预览" tabIndex={0}>
-      {editions.map(({ language, edition }) => <EditionReview key={language} edition={edition} language={language}/>)}
+      {appearance && <p className="survey-file-note">
+        填写外观{english && "（两版共用）"}　{appearance.palette === "cyanotype" ? "蓝晒" : appearance.palette === "letter" ? "信笺" : "素纸"}，
+        {appearance.font === "serif" ? "宋体标题" : "默认标题字体"}，
+        {appearance.progress === "bar" ? "本页已答数和进度条" : appearance.progress === "hidden" ? "隐藏本页已答数" : "数字进度"}
+      </p>}
+      {editions.map(item => <EditionReview key={item.language} {...item}/>)}
     </div>
   </>;
 }

@@ -8,6 +8,7 @@ import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyDraft } from "./api";
 import { SurveyPreview } from "./Respondent";
+import { SurveyAppearanceEditor } from "./SurveyAppearanceEditor";
 import type { TrialRecord } from "./previewAnswers";
 import { SaveCheckDialog, SurveyChecks } from "./SurveyChecks";
 import { SurveyBatches } from "./SurveyBatches";
@@ -101,7 +102,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [phone, setPhone] = useState(true);
   const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
-  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks">();
+  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks" | "appearance">();
   const [trialToSave, setTrialToSave] = useState<TrialRecord>();
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -257,11 +258,14 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     {visible && panel?.kind === "actions" && <QuestionPanel title="问卷操作" anchor={panel.anchor} onClose={closePanel}>
       <button className="sq-item" disabled={!canSave} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
       {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
+      {editing && <button className="sq-item" type="button" aria-haspopup="dialog" onClick={() => { closePanel(); setConfirm("appearance"); }}>填写外观</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("checks"); }}><List size={17}/>路径检查</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("copy"); }}><Copy size={17}/>复制问卷</button>}
       {editing && <ExportActions definition={definition} close={closePanel}/>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
     </QuestionPanel>}
+    {editing && confirm === "appearance" && <SurveyAppearanceEditor definition={definition} language={author.language} visible={visible}
+      close={() => setConfirm(undefined)} onUnauthorized={onUnauthorized} apply={(next, report) => author.change(next, { report })}/>}
     {visible && (blocker.state === "blocked" ? <ConfirmDialog title="离开编辑页？" confirmLabel="放弃并离开" cancelLabel="继续编辑" danger
       busy={busy} onConfirm={blocker.proceed} onClose={blocker.reset}>离开后，当前未保存的内容会丢失。</ConfirmDialog>
       : confirm === "copy" && draft ? <CopySurvey definition={draft.definition} close={() => setConfirm(undefined)}/>

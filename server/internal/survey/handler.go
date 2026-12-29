@@ -44,6 +44,7 @@ func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 
 func (h *Handler) RegisterPublicRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/forms/images/{image}", h.stepImage)
+	mux.HandleFunc("GET /api/v1/forms/covers/{image}", h.coverImage)
 	mux.HandleFunc("GET /api/v1/forms/{batch}", h.form)
 	mux.HandleFunc("POST /api/v1/forms/{batch}/responses", h.submit)
 	mux.HandleFunc("POST /api/v1/forms/{batch}/progress", h.progress)

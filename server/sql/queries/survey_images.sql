@@ -15,6 +15,18 @@ SELECT sqlc.arg(survey_code), id FROM survey_images WHERE id = sqlc.arg(image_id
 INSERT INTO survey_batch_images (batch_id, image_id)
 SELECT sqlc.arg(batch_id), image_id FROM survey_draft_images WHERE survey_code = sqlc.arg(survey_code);
 
+-- name: GrantSurveyCover :exec
+INSERT INTO survey_covers (batch_id, language, image_id, ticket) VALUES (?, ?, ?, ?);
+
+-- name: GetSurveyCoverTicket :one
+SELECT ticket FROM survey_covers WHERE batch_id = ? AND language = ?;
+
+-- name: GetSurveyCoverImage :one
+SELECT i.mime, i.data FROM survey_covers c
+JOIN survey_batches b ON b.id = c.batch_id
+JOIN survey_images i ON i.id = c.image_id
+WHERE c.ticket = sqlc.arg(ticket) AND b.closed = 0 AND b.expires_at > sqlc.arg(now_ms);
+
 -- name: SurveyImageTicket :one
 SELECT ticket FROM survey_step_images WHERE session_hash = ? AND revision = ? AND image_id = ?;
 

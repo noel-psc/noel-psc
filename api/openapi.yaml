@@ -102,6 +102,21 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /api/v1/forms/covers/{image}:
+    servers:
+      - url: https://q.noel-psc.cn
+    parameters: *surveyImagePath
+    get:
+      operationId: getSurveyInvitationCover
+      tags: [surveys]
+      summary: Read the cover of an open invitation by its edition-specific cover ticket
+      description: Available before consent. Does not start an attempt. Never accepts an author image key, page ticket or invitation code.
+      responses:
+        '200': *surveyPicture
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /api/v1/workspace/surveys:
     get:
       operationId: listSurveys
@@ -2106,11 +2121,29 @@ components:
       type: object
       additionalProperties: false
       required: [id, alt]
-      description: Version 3 only. Private immutable ID in documents; per-step key on the respondent origin. No URLs or external content. Alt and caption are trimmed single lines.
+      description: Version 3 only. Private immutable ID in documents. Respondents receive a cover-only ticket on an invitation or a step-only key on a page. No URLs or external content. Alt and caption are trimmed single lines.
       properties:
         id: { $ref: '#/components/schemas/SurveyImageKey' }
         alt: { type: string, minLength: 1, maxLength: 160 }
         caption: { type: string, minLength: 1, maxLength: 240 }
+    SurveyStyle:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Frozen styling shared by both languages. Omission selects plain paper, default heading face and numeric progress. No arbitrary CSS or external resources.
+      properties: &surveyStyleFields
+        palette: { type: string, enum: [cyanotype, letter] }
+        font: { type: string, enum: [serif], description: Use the local serif face for headings, not controls. }
+        progress: { type: string, enum: [bar, hidden], description: Add an answered-fields bar or hide this count. Page number and lock warnings remain. }
+    SurveyAppearance:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Private version 3 release settings. Covers are extra placements visible before consent and may not reference any in-form illustration in either edition. An absent English cover never inherits the other one.
+      properties:
+        <<: *surveyStyleFields
+        cover: { $ref: '#/components/schemas/SurveyImage' }
+        englishCover: { $ref: '#/components/schemas/SurveyImage' }
     SurveyMark:
       type: object
       additionalProperties: false
@@ -2300,6 +2333,7 @@ components:
         title: { type: string, maxLength: 100 }
         pages: *surveyPages
         english: { $ref: '#/components/schemas/SurveyEdition' }
+        appearance: { $ref: '#/components/schemas/SurveyAppearance' }
     SurveyLanguage: { type: string, enum: [zh, en] }
     SurveyPurpose: { type: string, enum: [pilot, live, demo] }
     SurveySummary:
@@ -2431,6 +2465,8 @@ components:
         pageCount: { type: integer, minimum: 1 }
         notice: { type: string }
         expiresAt: { type: string, format: date-time }
+        style: { $ref: '#/components/schemas/SurveyStyle' }
+        cover: { $ref: '#/components/schemas/SurveyImage' }
     SurveyClient: { type: string, enum: [web, wechat], description: Self-declared interface, never a credential, identifier or allocation stratum. }
     SurveyProgressRequest:
       type: object

@@ -1,0 +1,124 @@
+/* Palette and face belong to the invitation and paper, never the tools around it. */
+:is(.respondent-page, .respondent)[data-paper="cyanotype"] {
+  --survey-canvas: #f6f8fd;
+  --ink: #18263d;
+  --ink-muted: #505f78;
+  --primary: #1c459f;
+  --primary-soft: #e1eafb;
+  --survey-edge: #7181a3;
+  --border-subtle: #c7d3e8;
+  --surface-hover: #ebf0fa;
+  --input-bg: #fff;
+}
+:is(.respondent-page, .respondent)[data-paper="letter"] {
+  --survey-canvas: #faf4e9;
+  --ink: #352b25;
+  --ink-muted: #706054;
+  --primary: #943c2d;
+  --primary-soft: #f7e1d7;
+  --survey-edge: #917e6c;
+  --border-subtle: #d9cbbc;
+  --surface-hover: #f3e8d9;
+  --input-bg: #fffdf8;
+}
+:is(.respondent-page, .respondent)[data-paper] {
+  --survey-heading: var(--ink);
+  --survey-focus: var(--primary);
+  --primary-ink: white;
+  --surface-low: var(--survey-canvas);
+  --surface-high: var(--surface-hover);
+  --survey-dialog: var(--survey-canvas);
+  color: var(--ink);
+  background-color: var(--survey-canvas);
+}
+[data-theme="dark"] :is(.respondent-page, .respondent)[data-paper="cyanotype"] {
+  --survey-canvas: #1a2332;
+  --ink: #e0e6f1;
+  --ink-muted: #aab8cd;
+  --primary: #a7c4ff;
+  --primary-soft: #303e5a;
+  --survey-edge: #8293af;
+  --border-subtle: #42516a;
+  --surface-hover: #283449;
+  --input-bg: #111a29;
+}
+[data-theme="dark"] :is(.respondent-page, .respondent)[data-paper="letter"] {
+  --survey-canvas: #2c231f;
+  --ink: #f2e3d7;
+  --ink-muted: #c2aca0;
+  --primary: #edaa93;
+  --primary-soft: #51382f;
+  --survey-edge: #a98b7d;
+  --border-subtle: #5c453b;
+  --surface-hover: #412f29;
+  --input-bg: #211915;
+}
+[data-theme="dark"] :is(.respondent-page, .respondent)[data-paper] {
+  --primary-ink: var(--survey-canvas);
+  --survey-action: var(--primary);
+  --survey-action-ink: var(--primary-ink);
+  --survey-action-hover: var(--ink);
+}
+:is(.respondent-page, .respondent)[data-heading="serif"] :is(.respondent-title, .respondent-page-heading h2, .respondent-page-heading h3, .respondent-material h2, .respondent-material h3) {
+  font-family: 'Iowan Old Style', Georgia, 'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', serif;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.survey-masthead .respondent-title { text-wrap: balance; white-space: pre-wrap; }
+.survey-masthead .survey-figure { margin: 1.25rem 0 0; }
+.survey-masthead .survey-figure img { max-height: min(48dvh, 28rem); }
+.survey-masthead .survey-figure .survey-caption { text-align: start; }
+[data-paper] .survey-masthead {
+  border-top: 5px solid var(--primary);
+  padding-block-start: 1.125rem;
+}
+[data-paper] .survey-masthead .respondent-title {
+  color: var(--primary);
+  font-size: clamp(1.75rem, 7.5cqi, 2.875rem);
+  line-height: 1.22;
+}
+[data-paper="letter"] .survey-masthead {
+  border-top: 3px double var(--primary);
+  padding-block-start: 1.5rem;
+}
+[data-paper="letter"] .survey-masthead .respondent-title { font-size: clamp(1.625rem, 7cqi, 2.5rem); }
+@container respondent (min-width: 42rem) {
+  [data-paper="cyanotype"] .survey-masthead:has(.survey-figure) {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    gap: 1.25rem;
+    align-items: start;
+  }
+  [data-paper="cyanotype"] .survey-masthead:lang(zh) .respondent-title { text-wrap: pretty; }
+  [data-paper="cyanotype"] .survey-masthead .survey-figure { margin: 0; }
+}
+.respondent[data-paper] .respondent-body > .respondent-title {
+  color: var(--primary);
+  font-size: 1.0625rem;
+  letter-spacing: 0;
+  line-height: 1.5;
+}
+.respondent[data-paper] .respondent-page-heading { margin-top: .75rem; border-color: var(--primary); }
+.respondent[data-paper] .respondent-page-heading :is(h2,h3) { font-size: 1.375rem; }
+.respondent[data-paper] .respondent-page-heading + .respondent-material { margin-top: 0; border-top: 0; }
+.respondent[data-paper] :is(.respondent-submit, .respondent-rating span) { border-radius: 3px; }
+.respondent-meter {
+  display: block;
+  appearance: none;
+  height: 4px;
+  width: 100%;
+  min-width: 5.5rem;
+  margin-top: .375rem;
+  border: none;
+  background: var(--border-subtle);
+  color: var(--primary);
+}
+.respondent-meter::-moz-progress-bar { background: var(--primary); }
+.respondent-meter::-webkit-progress-bar { background: var(--border-subtle); }
+.respondent-meter::-webkit-progress-value { background: var(--primary); }
+@media (prefers-contrast: more) {
+  :is(.respondent-page, .respondent)[data-paper] { --ink-muted: var(--ink); --border-subtle: var(--survey-edge); }
+}
+@media (forced-colors: active) {
+  .respondent-meter { appearance: auto; }
+}

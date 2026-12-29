@@ -28,7 +28,7 @@ export function EditionTitle({ edit, visible, report }: HeadingProps) {
       change={title => edit.changeEdition({ title, pages: edition.pages }, { typing: "title" })} report={report}/>
     {visible && removing && <ConfirmDialog title="移除英文版？" danger confirmLabel="移除英文版"
       onClose={() => setRemoving(false)} onConfirm={() => { setRemoving(false); edit.removeEnglish(); }}>
-      英文版的题目、材料和设置会从草稿中删除。中文版和已发放的批次保持不变。
+      英文版的题目、材料和封面会从草稿中删除。中文版和已发放的批次保持不变。
     </ConfirmDialog>}
   </div>;
 }

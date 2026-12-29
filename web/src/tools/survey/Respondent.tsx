@@ -83,7 +83,7 @@ export function SurveyPreview({ definition, state, onChange, settingsHost, onChe
   const back = pageIndex > 0 && !edition.pages[pageIndex - 1].lockAfter;
   return <>{settings}<ResponseForm key={`${language}-${variant}-${state.shuffle?.round ?? 0}`} language={language} title={edition.title}
     preview={{ submit: english ? "Finish preview" : "提交试填", empty: "添加第一题后，可以在这里试填。" }}
-    page={page} questions={study ? questions : undefined} path={path} errors={state.errors}
+    page={page} look={definition.appearance} questions={study ? questions : undefined} path={path} errors={state.errors}
     pages={study ? {
       pageIndex, pageCount,
       onBack: back ? () => onChange({ ...state, pageIndex: pageIndex - 1, answers: path.answers, errors: false, quote: undefined }) : undefined,

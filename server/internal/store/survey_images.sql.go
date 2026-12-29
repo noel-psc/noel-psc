@@ -47,6 +47,46 @@ func (q *Queries) DeleteUnusedSurveyImages(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const getSurveyCoverImage = `-- name: GetSurveyCoverImage :one
+SELECT i.mime, i.data FROM survey_covers c
+JOIN survey_batches b ON b.id = c.batch_id
+JOIN survey_images i ON i.id = c.image_id
+WHERE c.ticket = ?1 AND b.closed = 0 AND b.expires_at > ?2
+`
+
+type GetSurveyCoverImageParams struct {
+	Ticket string
+	NowMs  int64
+}
+
+type GetSurveyCoverImageRow struct {
+	Mime string
+	Data []byte
+}
+
+func (q *Queries) GetSurveyCoverImage(ctx context.Context, arg GetSurveyCoverImageParams) (GetSurveyCoverImageRow, error) {
+	row := q.db.QueryRowContext(ctx, getSurveyCoverImage, arg.Ticket, arg.NowMs)
+	var i GetSurveyCoverImageRow
+	err := row.Scan(&i.Mime, &i.Data)
+	return i, err
+}
+
+const getSurveyCoverTicket = `-- name: GetSurveyCoverTicket :one
+SELECT ticket FROM survey_covers WHERE batch_id = ? AND language = ?
+`
+
+type GetSurveyCoverTicketParams struct {
+	BatchID  string
+	Language string
+}
+
+func (q *Queries) GetSurveyCoverTicket(ctx context.Context, arg GetSurveyCoverTicketParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSurveyCoverTicket, arg.BatchID, arg.Language)
+	var ticket string
+	err := row.Scan(&ticket)
+	return ticket, err
+}
+
 const getSurveyImage = `-- name: GetSurveyImage :one
 SELECT mime, data FROM survey_images WHERE id = ?
 `
@@ -87,6 +127,27 @@ func (q *Queries) GetSurveyStepImage(ctx context.Context, arg GetSurveyStepImage
 	var i GetSurveyStepImageRow
 	err := row.Scan(&i.Mime, &i.Data)
 	return i, err
+}
+
+const grantSurveyCover = `-- name: GrantSurveyCover :exec
+INSERT INTO survey_covers (batch_id, language, image_id, ticket) VALUES (?, ?, ?, ?)
+`
+
+type GrantSurveyCoverParams struct {
+	BatchID  string
+	Language string
+	ImageID  string
+	Ticket   string
+}
+
+func (q *Queries) GrantSurveyCover(ctx context.Context, arg GrantSurveyCoverParams) error {
+	_, err := q.db.ExecContext(ctx, grantSurveyCover,
+		arg.BatchID,
+		arg.Language,
+		arg.ImageID,
+		arg.Ticket,
+	)
+	return err
 }
 
 const grantSurveyImage = `-- name: GrantSurveyImage :exec
