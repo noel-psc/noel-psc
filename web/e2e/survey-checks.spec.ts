@@ -143,6 +143,7 @@ test("an English B rehearsal checks only its passage and follows the original sc
   await click("材料 B");
   await choose("Using a map");
   await click("Lock answers and continue");
+  await expect(page.getByRole("heading", { name: "Reading a ferry guide" })).toBeFocused();
   await choose("I cannot remember");
   await click("Next page");
   await choose("Pine Island");

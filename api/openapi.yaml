@@ -110,6 +110,24 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /api/v1/workspace/surveys/{code}/source:
+    parameters: *surveyPath
+    get:
+      operationId: getSurveySource
+      tags: [surveys]
+      summary: Read only the current private definition for reusing questions, without opening the survey or exposing batches
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: Snapshot for selection, not a live link to the other draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveySource' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /api/v1/workspace/surveys/{code}/checks:
     parameters: *surveyPath
     get:
@@ -2201,6 +2219,13 @@ components:
         batches:
           type: array
           items: { $ref: '#/components/schemas/SurveyBatch' }
+    SurveySource:
+      type: object
+      additionalProperties: false
+      required: [revision, definition]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        definition: { $ref: '#/components/schemas/SurveyDefinition' }
     SaveSurvey:
       type: object
       additionalProperties: false

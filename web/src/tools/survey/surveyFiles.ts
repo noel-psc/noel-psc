@@ -52,8 +52,8 @@ export function parseSurveyFile(text: string, format?: SurveyFormat): SurveyDefi
 }
 
 // A compact Markdown document can exceed the HTTP limit after conversion.
-function checkSaveSize(definition: SurveyDefinition) {
-  if (exceedsLimit(JSON.stringify({ revision: 0, definition }))) {
+export function checkSaveSize(definition: SurveyDefinition, revision = 0) {
+  if (exceedsLimit(JSON.stringify({ revision, definition }))) {
     throw new SurveyFileError("转换后的问卷超过 1 MiB，无法保存，请缩短题目、选项或材料正文。");
   }
 }

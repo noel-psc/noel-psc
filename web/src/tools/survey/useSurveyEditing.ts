@@ -121,7 +121,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
 
   return {
     hasEnglish: !!definition.english, language, switchLanguage, removeEnglish, edition, starts,
-    questions, changeEdition, changeQuestions, selection, select, target, focus,
+    questions, change, changeEdition, changeQuestions, selection, select, target, focus,
     preview, setPreview, restartPreview, canUndo: !!history.past.length, canRedo: !!history.future.length, restore,
     endTyping: useCallback(() => { group.current = undefined; }, []),
   };
@@ -139,6 +139,7 @@ export interface SurveyEditing {
   target?: FocusTarget;
   select: (id: string) => void;
   focus: (target: FocusTarget) => void;
+  change: (value: SurveyDefinition, options?: EditOptions) => void;
   changeEdition: (value: SurveyEdition, options?: EditOptions) => void;
   changeQuestions: (items: SurveyQuestion[], options?: EditOptions & PageTransfer) => void;
 }

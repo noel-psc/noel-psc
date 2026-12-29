@@ -27,6 +27,7 @@ func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 	const batchPath = path + "/{code}/batches"
 	mux.HandleFunc("GET "+path, h.list)
 	mux.HandleFunc("GET "+path+"/{code}", h.get)
+	mux.HandleFunc("GET "+path+"/{code}/source", h.source)
 	mux.HandleFunc("PUT "+path+"/{code}", h.save)
 	mux.HandleFunc("DELETE "+path+"/{code}", h.remove)
 	mux.HandleFunc("GET "+path+"/{code}/checks", h.runChecks)

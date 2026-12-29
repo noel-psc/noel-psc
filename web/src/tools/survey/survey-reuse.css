@@ -1,0 +1,25 @@
+.survey-reuse { gap: .75rem; }
+.survey-reuse > label select { display: block; max-width: 100%; min-width: 0; margin-top: .375rem; }
+.survey-reuse > .site-segmented { align-self: start; }
+.survey-reuse .reuse-rows { padding: 0; max-height: clamp(10rem, 100dvh - 28rem, 30rem); }
+.reuse-page, .reuse-dependencies { display: flex; gap: 0 .5rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.reuse-page h3 { font-weight: 600; }
+.reuse-page button, .reuse-dependencies button { color: var(--primary); }
+.reuse-rows ol > li { position: relative; padding-block: .375rem; }
+.reuse-rows ol > li > label { display: flex; min-height: 44px; gap: .75rem; align-items: baseline; cursor: pointer; padding: .375rem .25rem; }
+.reuse-rows input { flex-shrink: 0; width: 1.125rem; height: 1.125rem; align-self: flex-start; margin-top: .25rem; }
+.reuse-rows label small { display: block; padding-right: 5.5rem; }
+.reuse-rows label bdi { display: block; margin-top: .25rem; font-size: 1rem; }
+.reuse-rows details { padding-inline: 2.125rem .375rem; }
+.reuse-rows summary { cursor: pointer; position: absolute; top: 0; right: 0; min-height: 44px; padding: .625rem .25rem; color: var(--primary); font-size: .875rem; }
+.reuse-rows details[open] { padding-block: .5rem; }
+.reuse-rows details ul { list-style: disc; padding-left: 1.25rem; margin-top: .5rem; }
+.reuse-rows details li + li { margin-top: .25rem; }
+.reuse-dependencies { font-size: .9375rem; }
+.survey-reuse footer span { color: var(--ink-muted); font-size: .875rem; }
+.survey-reuse footer button { padding-inline: .75rem; }
+.survey-reuse footer button:first-of-type { margin-left: auto; }
+@media (max-width: 380px) {
+  .survey-reuse footer button { padding-inline: .625rem; }
+  .survey-reuse { gap: .5rem; }
+}

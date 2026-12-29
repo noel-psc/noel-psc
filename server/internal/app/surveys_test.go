@@ -96,6 +96,24 @@ func feedbackWorkspace(t *testing.T) (*workspaceTest, map[string]string, map[str
 	return w, owner, map[string]string{"Host": "q.localhost", "Origin": "http://q.localhost"}
 }
 
+func TestSurveyQuestionSource(t *testing.T) {
+	w, owner, respondent := feedbackWorkspace(t)
+	w.request("POST", feedbackBatches, feedbackPublication(1, 1), owner, 200)
+	w.request("PUT", feedbackPath, feedbackSave(1, 3), owner, 200)
+	const source = feedbackPath + "/source"
+	w.request("GET", source, nil, nil, 401)
+	w.request("GET", source, nil, respondent, 404)
+	w.request("GET", source, nil, map[string]string{"Cookie": owner["Cookie"], "Origin": "http://q.localhost"}, 403)
+	got := noteRequest[map[string]jsontext.Value](w, "GET", source, nil, owner, 200)
+	if len(got) != 2 || string(got["revision"]) != "2" {
+		t.Fatal("reuse must return only the latest revision and its editable definition")
+	}
+	definition := got["definition"]
+	expectDocument(t, &definition, feedbackDefinition(3))
+	w.request("DELETE", feedbackPath, map[string]int{"revision": 2}, owner, 204)
+	w.request("GET", source, nil, owner, 404)
+}
+
 func TestSurveyAnonymousFeedback(t *testing.T) {
 	w, owner, respondent := feedbackWorkspace(t)
 	publish := feedbackPublication(1, 1)

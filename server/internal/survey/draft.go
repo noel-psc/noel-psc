@@ -55,6 +55,21 @@ func snapshot(ctx context.Context, q *store.Queries, s store.Survey) (draft, err
 	return draft{Code: s.Code, Revision: s.Revision, UpdatedAt: timestamp(s.UpdatedAt), Definition: json.RawMessage(s.Definition), Batches: batches}, nil
 }
 
+// Browsing another draft to reuse a question does not open that project or
+// require its collection history, notices or invitations.
+func (h *Handler) source(w http.ResponseWriter, r *http.Request) {
+	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
+		s, err := q.GetSurvey(r.Context(), r.PathValue("code"))
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			Revision   int64           `json:"revision"`
+			Definition json.RawMessage `json:"definition"`
+		}{s.Revision, json.RawMessage(s.Definition)}, nil
+	})
+}
+
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
 		ctx, code := r.Context(), r.PathValue("code")

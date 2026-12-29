@@ -217,7 +217,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
         {draft && conflict === "changed" && <button className="site-btn-secondary" onClick={() => setConfirm("reload")}>读取最新稿</button>}
       </div>}
       <div hidden={!editing} className="sq-work" onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onBlur={author.endTyping}>
-        <SurveyEditor edit={author} compact={split}/>
+        <SurveyEditor edit={author} compact={split} definition={definition} draft={draft} onUnauthorized={onUnauthorized}/>
         {split && editing && !preview && <aside className="sq-preview" aria-label="实时试填区">
           <header><span>{author.preview.done ? "试填核对" : <><Smartphone size={16}/>手机试填</>}</span>
             {canTry && <button className="sq-action" onClick={author.restartPreview}><RotateCcw size={15}/>重新填</button>}

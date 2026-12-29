@@ -62,6 +62,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/surveys/{code}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        /** Read only the current private definition for reusing questions, without opening the survey or exposing batches */
+        get: operations["getSurveySource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/surveys/{code}/checks": {
         parameters: {
             query?: never;
@@ -1560,6 +1579,10 @@ export interface components {
             definition: components["schemas"]["SurveyDefinition"];
             batches: components["schemas"]["SurveyBatch"][];
         };
+        SurveySource: {
+            revision: number;
+            definition: components["schemas"]["SurveyDefinition"];
+        };
         SaveSurvey: {
             revision: number;
             definition: components["schemas"]["SurveyDefinition"];
@@ -2330,6 +2353,32 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getSurveySource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Snapshot for selection, not a live link to the other draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveySource"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };

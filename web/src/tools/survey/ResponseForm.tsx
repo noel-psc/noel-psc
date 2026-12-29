@@ -145,15 +145,17 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
   const rejection = useRef<HTMLParagraphElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const pageIndex = pages?.pageIndex;
-  const previous = useRef(pageIndex);
+  // The editor can change page count or upgrade a draft under a live preview.
+  // Only a turn requested by the reader may move focus into that preview.
+  const turning = useRef(false);
   const previewing = !!preview;
   useLayoutEffect(() => {
     if (rejection.current) rejection.current.focus();
-    else if (pageIndex !== undefined && (!previewing || previous.current !== pageIndex)) {
+    else if (pageIndex !== undefined && (!previewing || turning.current)) {
       heading.current?.focus({ preventScroll: true });
       heading.current?.scrollIntoView({ block: "start" });
     }
-    previous.current = pageIndex;
+    turning.current = false;
   }, [pageIndex, previewing]);
   const { answers, visible, eligible, answered } = path;
   const wide = page.questions.some(question => question.type === "matrix" || question.type === "matrix_multiple");
@@ -181,8 +183,11 @@ export function ResponseForm({ title, page, questions, language = "zh", preview,
       const control = document.getElementById(target);
       control?.focus({ preventScroll: true });
       control?.scrollIntoView({ block: "center" });
-    } else if (back) pages?.onBack?.();
-    else onSubmit();
+    } else {
+      turning.current = true;
+      if (back) pages?.onBack?.();
+      else onSubmit();
+    }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {

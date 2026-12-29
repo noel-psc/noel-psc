@@ -51,6 +51,7 @@ export function surveyUrl(id: string) {
 export const surveyApi = {
   list: () => requestJSON<SurveySummary[]>(catalogue),
   get: (code: string) => requestJSON<SurveyDraft>(survey(code)),
+  source: (code: string) => requestJSON<Schemas["SurveySource"]>(`${survey(code)}/source`),
   save: (code: string, body: Schemas["SaveSurvey"]) =>
     requestJSON<SurveyDraft>(survey(code), { method: "PUT", body }),
   delete: (code: string, revision: number) =>

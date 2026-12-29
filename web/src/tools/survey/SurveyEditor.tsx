@@ -5,7 +5,8 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import type { SurveyOption, SurveyQuestion, SurveyRow } from "./api";
+import type { SurveyDefinition, SurveyDraft, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
+import { ReuseQuestions } from "./ReuseQuestions";
 import { insertionIssue, makeQuestion, questionLimit } from "./choiceEditing";
 import { MatrixRows } from "./MatrixRows";
 import { moveQuestion, removeQuestion, splitPage } from "./questionOrder";
@@ -70,12 +71,15 @@ export function SurveyOutline({ anchor, edit, close }: {
   </QuestionPanel>;
 }
 
-export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: boolean }) {
+export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized }: {
+  edit: SurveyEditing; compact: boolean; definition: SurveyDefinition; draft: SurveyDraft | null; onUnauthorized: () => void;
+}) {
   const { questions, edition, starts, target } = edit;
   const { pages } = edition;
   function pageOf(index: number) { return starts.findLastIndex(start => start <= index); }
   const scroll = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Panel>();
+  const [reuse, setReuse] = useState<{ page: number; offset: number }>();
   const [issue, report] = useState("");
   const [remove, setRemove] = useState<Removal>();
   const { concealed, error } = useWorkspace();
@@ -204,6 +208,10 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
         {canSplit && <button className="sq-item sq-split-page" aria-label="在此分页" disabled={pages.length >= maxPages} onClick={() => split(index, page)}>
           <FileText size={18}/>在此分页{pages.length >= maxPages && <small>最多 {maxPages} 页</small>}
         </button>}
+        {!full && <button type="button" className="sq-item sq-split-page" onClick={() => {
+          close();
+          setReuse({ page, offset: index - starts[page] });
+        }}><Copy size={18}/>复用题目</button>}
         {full ? <p className="sq-setting-note">已达 {questionLimit} 个内容块。</p> :
           !remaining && <p className="sq-setting-note">全卷已达 {maxFields} 个作答项，还可添加阅读材料。</p>}
         {!full && kinds.map(type => {
@@ -351,6 +359,8 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
       <button type="button" className="sq-tool" onClick={() => report("")} aria-label="关闭提示"><X size={17}/></button>
     </div>}
     {visible && panel && menu(panel)}
+    {visible && reuse && <ReuseQuestions {...reuse} code={draft?.code} revision={draft?.revision} definition={definition} edit={edit}
+      onUnauthorized={onUnauthorized} close={() => setReuse(undefined)}/>}
     {visible && remove && removeDialog(remove)}
   </div>;
 }
