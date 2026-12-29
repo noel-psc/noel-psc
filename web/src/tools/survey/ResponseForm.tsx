@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ScaleGuide, ScaleTrack, type Level } from "./ScaleAnswers";
+import { ScaleProgress, ScaleTrack, type Level } from "./ScaleAnswers";
 import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveySubmission } from "./api";
 import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
 import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
@@ -341,7 +341,7 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
           onClick={event => setReview(event.currentTarget)}>{english ? "Review passage" : "回看材料"}</button>}
       </span>
     </legend>
-    {scale?.compact && <ScaleGuide levels={scale.levels} fields={block.fields} answers={answers} english={english} />}
+    {scale?.compact && <ScaleProgress fields={block.fields} answers={answers} english={english} />}
     {block.fields.map((field, index) => <AnswerField key={field.key} english={english} question={block.question} field={field} scale={scale}
       rowNumber={index + 1} number={number} control={controlId(field.key)} next={next} value={answers[field.key] ?? ""}
       errors={errors} onChange={value => onChange(field.key, value)} />)}

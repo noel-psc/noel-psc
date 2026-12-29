@@ -1,33 +1,21 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { AnswerPath } from "./core/answers";
 
 type Block = AnswerPath["visible"][number];
 export type Level = { id: string; name: string; description: string; score: number };
 
-export function ScaleGuide({ levels, fields, answers, english }: {
-  levels: Level[]; fields: Block["fields"]; answers: AnswerPath["answers"]; english: boolean;
+export function ScaleProgress({ fields, answers, english }: {
+  fields: Block["fields"]; answers: AnswerPath["answers"]; english: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const key = useId();
   const total = fields.length;
-  const labelled = levels.some(level => level.description);
-  if (!labelled && total === 1) return null;
+  if (total === 1) return null;
   const count = fields.reduce((n, { key }) => answers[key]?.length ? n + 1 : n, 0);
-  const progress = english ? `Answered ${count} / ${total}` : `已答 ${count} / ${total}`;
   return <>
-    <div className="scale-summary">
-      {total > 1 && <span aria-hidden="true">{progress}</span>}
-      {labelled && <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={key}>
-        {english ? expanded ? "Hide labels" : "Scale labels" : expanded ? "收起分值" : "查看分值"}
-      </button>}
-    </div>
-    {labelled && <ol id={key} className="scale-key" hidden={!expanded}>
-      {levels.map(level => <li key={level.id}>{level.name}</li>)}
-    </ol>}
-    {total > 1 && <div className="scale-completion" role="img" aria-label={english
+    <div className="scale-summary" aria-hidden="true">{english ? "Answered" : "已答"} {count} / {total}</div>
+    <div className="scale-completion" role="img" aria-label={english
       ? `Scale: ${count} of ${total} rows answered` : `量表已答 ${count} / ${total} 行`}>
       {fields.map(field => <i key={field.key} data-filled={!!answers[field.key]?.length} />)}
-    </div>}
+    </div>
   </>;
 }
 
@@ -106,16 +94,18 @@ export function ScaleTrack({ levels, extra, radio }: {
     target.click();
   }
 
-  function choice(id: string, name: string, text: string, index: number) {
+  function choice(id: string, name: string, description: string, index: number, score?: number) {
     return <label key={id} data-aim={index === preview || undefined}>
-      {radio(id, name)}<span className="scale-term" data-number={levels[index]?.description === "" || undefined}>{term(text)}</span>
+      {radio(id, name)}
+      {score !== undefined && <span className="scale-score">{score}</span>}
+      {description && <span className="scale-term">{term(description)}</span>}
     </label>;
   }
 
   return <div className="scale-track" data-tracing={tracing || undefined}
     data-phrases={phrases || undefined} onPointerDown={begin} onPointerMove={locate} onPointerUp={locate}
     onLostPointerCapture={cancel} onPointerCancel={cancel}>
-    {levels.map(({ id, name, description, score }, i) => choice(id, name, description || String(score), i))}
+    {levels.map(({ id, name, description, score }, i) => choice(id, name, description, i, score))}
     {extra && choice(extra.id, extra.title, extra.title, levels.length)}
   </div>;
 }

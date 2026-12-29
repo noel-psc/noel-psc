@@ -210,23 +210,11 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 }
 .respondent-levels input:checked ~ .respondent-definition { color: var(--primary); }
 .respondent-levels input:is(:focus-visible, [aria-invalid="true"]:focus) + .respondent-mark { outline: 2px solid var(--survey-focus); outline-offset: 2px; }
-/* Each prompt owns its answers. The key explains scoring but isn't needed to read them. */
-.scale-summary {
-  display: flex;
-  align-items: center;
-  min-height: 2rem;
-  margin-top: -.75rem;
-  color: var(--ink-muted);
-  font-size: .875rem;
-  font-weight: 500;
-}
-.scale-summary button { margin-inline-start: auto; padding-inline: .5rem; color: var(--primary); }
-.scale-summary button[aria-expanded=true] { text-decoration: underline; text-underline-offset: .25em; }
-.scale-key { margin-bottom: .75rem; padding: 0; line-height: 1.85; font-size: .9375rem; list-style: none; white-space: pre-wrap; }
+.scale-summary { margin: -.375rem 0 .5rem; color: var(--ink-muted); font-size: .875rem; font-weight: 500; }
 .scale-completion { position: sticky; top: 0; z-index: 2; display: flex; gap: 3px; background: var(--survey-canvas); }
 .scale-completion i { flex: 1; height: 3px; background: var(--border-subtle); }
 .scale-completion [data-filled=true] { background: var(--primary); }
-.scale-line { container: scale / inline-size; padding-block: .375rem .625rem; border-bottom: 1px solid var(--border-subtle); }
+.scale-line { container: scale / inline-size; padding-block: .5rem 1rem; border-bottom: 1px solid var(--border-subtle); }
 .scale-line:has([aria-invalid=true]) { border-color: var(--danger); }
 .scale-line + .scale-line { margin-top: 0; }
 .scale-prompt { display: flex; align-items: baseline; gap: .625rem; }
@@ -243,68 +231,87 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 .scale-clear { width: 3.25rem; align-self: center; }
 .scale-clear button { font-size: .875rem; padding: 0; width: 100%; }
 .respondent-question[data-uniform] .respondent-row .respondent-required { display: none; }
+/* The inset frame belongs to one answer. Touch targets meet so horizontal movement stays continuous. */
 .scale-track {
-  --gutter: .625rem;
+  --seam: .25rem;
   display: flex;
   flex-wrap: wrap;
+  margin: .125rem calc(-1 * var(--seam)) 0;
+  row-gap: .375rem;
   touch-action: pan-y pinch-zoom;
   user-select: none;
 }
 .scale-track label {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   position: relative;
+  isolation: isolate;
   cursor: pointer;
-  min-height: 52px;
+  min-height: 3.625rem;
   min-width: 44px;
   max-width: 100%;
-  flex: 1 0 auto;
-  padding: .5rem var(--gutter);
+  flex: 1 1 0;
+  padding: .625rem .5rem;
+  font-size: .9375rem;
   line-height: 1.35;
   font-weight: 500;
-  color: color-mix(in srgb, var(--ink) 55%, var(--ink-muted));
   text-align: center;
   touch-action: pan-y pinch-zoom;
 }
-.scale-term { position: relative; min-width: 0; white-space: pre-wrap; text-wrap: balance; }
-.scale-term::after {
+/* Native radio hit testing is elliptical even when the input is transparent. */
+.scale-track input { appearance: none; }
+.scale-track label::before {
+  content: "";
   position: absolute;
-  pointer-events: none;
-  inset: -.375rem calc(1px - var(--gutter));
-  border: 2px solid currentColor;
-  border-radius: 38% 45% 42% 40% / 41% 38% 42% 45%;
-  transform: rotate(-2deg);
+  z-index: -1;
+  inset: 0 var(--seam);
+  background: var(--input-bg);
+  border: 1px solid var(--survey-edge);
+  border-radius: 5px;
 }
-.scale-term[data-number] { display: grid; place-items: center; width: 2.125rem; min-height: 2rem; font-size: 1.1875rem; font-weight: 600; }
-.scale-term[data-number]::after { inset: 0; border-radius: 50%; transform: rotate(-9deg); }
-.scale-track:not([data-tracing]) :checked + .scale-term, .scale-track [data-aim] .scale-term { color: var(--primary); }
-.scale-track:not([data-tracing]) :checked + .scale-term::after, .scale-track [data-aim] .scale-term::after { content: ""; }
-.scale-track [data-aim] .scale-term::after { border-style: dashed; }
-.scale-track label:has(input:is(:focus-visible, [aria-invalid=true]:focus)) { outline: 2px solid var(--survey-focus); outline-offset: -2px; }
-/* An odd list starts with three so that the last answer doesn't get a line to itself. */
-.scale-track[data-phrases] label { flex-basis: 45%; flex-shrink: 1; }
+.scale-score { font-size: 1.3125rem; font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.scale-term { max-width: 100%; white-space: pre-wrap; text-wrap: balance; }
+.scale-score + .scale-term { margin-top: .25rem; }
+.scale-track:not([data-tracing]) label:has(:checked), .scale-track label[data-aim] { color: var(--primary); }
+.scale-track:not([data-tracing]) label:has(:checked)::before, .scale-track label[data-aim]::before {
+  border: 2px solid var(--primary);
+  background: var(--primary-soft);
+}
+.scale-track[data-tracing] label[data-aim]::before { border-style: dashed; }
+.scale-track label:has(input:is(:focus-visible, [aria-invalid=true]:focus)) { outline: 2px dashed var(--survey-focus); outline-offset: 0; }
+/* Keep longer labels in balanced groups instead of stranding the last answer. */
+.scale-track[data-phrases] label { flex-basis: 45%; }
 .scale-track[data-phrases]:has(> :last-child:nth-child(odd)) label:nth-child(-n+3) { flex-basis: 30%; }
-.scale-track[data-phrases] .scale-term:not([data-number])::after { border-radius: 1rem 1.25rem 1.125rem 1.375rem; transform: rotate(-1deg); }
+.scale-track[data-phrases] label:has(.scale-score + .scale-term) { justify-content: flex-start; }
 @container scale (max-width: 35rem) {
-  .scale-track { --gutter: .375rem; font-size: .9375rem; }
-  .scale-track label { min-height: 57px; }
+  .scale-track { --seam: 3px; }
+  .scale-track label { padding: .5625rem 7px; }
+  .scale-track:not([data-phrases]) label { flex: 1 0 auto; }
+  .scale-score { font-size: 1.25rem; }
   .scale-term > span { display: block; }
-  .scale-term:not([data-number])::after { inset-block: -.3125rem; border-radius: 32% / 30%; }
+  .scale-score + .scale-term {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 2.7em;
+    margin-top: .1875rem;
+  }
 }
 @container scale (min-width: 35rem) {
   .scale-track[data-phrases]:has(> :nth-child(6):last-child) label { flex-basis: 30%; }
 }
 @container scale (max-width: 25rem) {
   .scale-track { margin-inline: -.5rem; }
-  .scale-track:not([data-phrases]):has(> :nth-child(7)) label { flex-basis: 23%; flex-shrink: 1; }
+  .scale-track:not([data-phrases]):has(> :nth-child(7)) label { flex: 1 1 23%; }
 }
-@container scale (max-width: 18.1rem) {
-  .scale-track { --gutter: .25rem; font-size: .875rem; }
-  .scale-term:not([data-number])::after { inset-inline: -.25rem; }
+@container scale (max-width: 21rem) {
+  .scale-track { --seam: 2px; }
+  .scale-track label { font-size: .875rem; padding-inline: 6px; }
 }
-@container scale (max-width: 17.25rem) {
-  .scale-track:not([data-phrases]):has(> :nth-child(6):last-child) label { flex-basis: 30%; flex-shrink: 1; }
+@container scale (max-width: 18rem) {
+  .scale-track:not([data-phrases]):has(> :nth-child(6):last-child) label { flex: 1 1 30%; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .respondent-mark { transition: transform 120ms ease-out, background-color 100ms; }
@@ -450,7 +457,7 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 @media (forced-colors: active) {
   .respondent-rating input:checked + span, .respondent-levels input:checked + .respondent-mark { border: 3px solid Highlight; text-decoration: underline; }
   .respondent-rating input:focus-visible + span, .respondent-levels input:focus-visible + .respondent-mark { outline-color: Highlight; }
-  .scale-track input:checked + .scale-term { color: Highlight; text-decoration: underline; }
+  .scale-track label:has(input:checked) { color: Highlight; text-decoration: underline; }
   .scale-track label:has(:focus-visible) { outline: 2px dashed CanvasText; }
   .respondent-submit { border: 1px solid ButtonText; }
 }
