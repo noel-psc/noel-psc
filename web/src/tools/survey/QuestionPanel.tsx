@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Plus, X } from "lucide-react";
-import type { SurveyCondition, SurveyPredicate, SurveyQuestion, SurveyRow } from "./api";
-import { triggerLabel } from "./questionLabels";
+import { Check, ChevronDown, GitBranch, Plus, X } from "lucide-react";
+import type { SurveyCondition, SurveyPredicate, SurveyQuestion } from "./api";
+import { conditionText, triggerLabel } from "./questionLabels";
 import { answerKey, blockLabel, fieldOptions, isGridType, isMultipleType, predicates } from "./surveyModel";
 import "./survey-condition.css";
 
@@ -52,6 +52,24 @@ export function QuestionPanel({ anchor, title, children, onClose }: {
       {children}
     </div>
   </dialog>;
+}
+
+export function DisplayRule({ questions, when, label, connect, open }: {
+  questions: SurveyQuestion[];
+  when: SurveyCondition;
+  label: string;
+  connect?: boolean;
+  open: (anchor: HTMLElement) => void;
+}) {
+  return <button type="button" className="sq-rule" aria-haspopup="dialog" aria-label={`${label}显示条件`}
+    onClick={event => open(event.currentTarget)}>
+    {connect && when.op === "lte" && <span className="sq-bracket" aria-hidden>
+      <span style={{ gridColumn: `1 / span ${when.value}` }} />
+    </span>}
+    <span className="sq-rule-text"><GitBranch size={15} aria-hidden/>
+      <bdi>{conditionText(when, questions)}</bdi><ChevronDown size={14} aria-hidden/>
+    </span>
+  </button>;
 }
 
 function canTrigger({ type }: SurveyQuestion) {
@@ -138,13 +156,12 @@ function RuleFields({ sources, rule, change }: {
 
 const ruleLimit = 8;
 
-export function ConditionForm({ questions, index, row, confirm }: {
+export function ConditionForm({ questions, index, when, confirm }: {
   questions: SurveyQuestion[];
   index: number;
-  row?: SurveyRow;
+  when: SurveyCondition | undefined;
   confirm: (value?: SurveyCondition) => void;
 }) {
-  const when = row ? row.when : questions[index].when;
   const sources: RuleSource[] = [];
   for (let i = 0; i < index; i++) {
     const question = questions[i];

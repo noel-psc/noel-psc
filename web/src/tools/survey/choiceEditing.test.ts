@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import type { SurveyRow } from "./api";
-import { insertionIssue, makeQuestion, pasteOptions, pasteRows, rowIssue } from "./choiceEditing";
-import { answerFieldCount, answerKey } from "./surveyModel";
+import type { SurveyDefinition, SurveyQuestion, SurveyRow } from "./api";
+import { insertionIssue, makeQuestion, pasteOptions, pasteRows, replaceEdition, rowIssue } from "./choiceEditing";
+import { answerFieldCount, answerKey, blockPosition } from "./surveyModel";
 
 const options = [
   { id: "entry", title: "线上场" },
@@ -22,11 +22,46 @@ it("pastes into the active selection and reuses a blank referenced option withou
 });
 
 it("refuses an oversized paste as a whole and counts supplementary characters once", () => {
-  const text = "𠮷".repeat(120);
+  const text = "𠮷".repeat(240);
   expect(pasteOptions(options, 0, `${text}\n甲`, 0, 3)).toMatchObject({ options: [{title:text}, {title:"甲"}, options[2]] });
-  expect(pasteOptions(options, 0, `${text}一\n甲`, 0, 3)).toMatch(/120 字/);
+  expect(pasteOptions(options, 0, `${text}一\n甲`, 0, 3)).toMatch(/240 字/);
   expect(pasteOptions(options, 0, "项\n".repeat(30), 0, 3)).toMatch(/30 个选项/);
   expect(options.map(option => option.title)).toEqual(["线上场", "", "暂不参加"]);
+});
+
+const rating: SurveyQuestion = { id: "hall", title: "展馆评分", type: "rating", required: true };
+const followUp: SurveyQuestion = {
+  id: "visit", title: "想参加哪一场？", type: "single", required: false,
+  options: [options[0], { ...options[1], when: { question: rating.id, op: "lte", value: 3 } }, options[2]],
+};
+
+it("keeps a copied choice condition on its blank slot through a multi-line paste without changing the source", () => {
+  const original = { ...followUp, label: "E.5(b)" };
+  const copy = makeQuestion(original);
+  const result = pasteOptions(copy.options!, 0, "导览\n讲座\n展映", 0, 3);
+  if (!result || typeof result === "string") throw new Error(result);
+  expect(result.options).toEqual([
+    { id: "entry", title: "导览" }, { id: "venue", title: "讲座", when: { question: "hall", op: "lte", value: 3 } },
+    { id: expect.any(String), title: "展映" }, options[2],
+  ]);
+  expect(original.options![1].title).toBe("");
+  expect(answerKey(copy)).not.toBe(answerKey(original));
+  const questions = [rating, original, makeQuestion("material"), copy, makeQuestion("short")];
+  expect(blockPosition(questions, 1)).toEqual({ label: "E.5(b)", number: 2 });
+  expect(blockPosition(questions, 3)).toEqual({ label: "E.5(b)", number: 3 });
+  expect(blockPosition(questions, 4).label).toBe("第 4 题");
+});
+
+it.each(["noel-survey/1", "noel-survey/2"] as const)("upgrades %s for a source label or a conditional option independently", format => {
+  const page = { title: "展览", questions: [rating] };
+  const draft: SurveyDefinition = { format, title: "意向", pages: [page] };
+  const revise = (question: SurveyQuestion) => replaceEdition(draft, "zh", {
+    title: draft.title, pages: [{ ...page, questions: [rating, question] }],
+  });
+  const plain = { ...followUp, options: [{ ...options[0], title: "讲".repeat(240) }, options[2]], title: "展".repeat(600) };
+  expect(revise(plain).format).toBe(format);
+  expect(revise({ ...plain, label: "E.5(b)" }).format).toBe("noel-survey/3");
+  expect(revise(followUp).format).toBe("noel-survey/3");
 });
 
 it("limits each scale to ten scored columns and retains exclusive flags when filling blank multiple-choice columns", () => {

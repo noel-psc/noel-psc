@@ -6,6 +6,7 @@ import { SurveyFileError } from "./fileSource";
 import { researchExample } from "./researchExample";
 import { studyExample } from "./studyExample";
 import { parseSurveyFile, serializeSurvey, readSurveyText } from "./surveyFiles";
+import { optionTitleLimit, questionLabelLimit, questionTitleLimit } from "./surveyModel";
 
 const feedback: SurveyDefinition = {
   format: "noel-survey/1", title: "工作坊反馈", pages: [{ title: "活动体验", questions: [
@@ -113,8 +114,8 @@ describe("survey file exchange", () => {
     const page = data.pages[0];
     data.title = "𠮷".repeat(100);
     const first = page.questions[0];
-    first.title = "𠮷".repeat(300);
-    first.options = Array.from({ length: 30 }, (_, i) => ({ id: i ? `choice_${i}` : "walk", title: String(i).padStart(120, "中") }));
+    first.title = "𠮷".repeat(questionTitleLimit);
+    first.options = Array.from({ length: 30 }, (_, i) => ({ id: i ? `choice_${i}` : "walk", title: String(i).padStart(optionTitleLimit, "中") }));
     const extra = Array.from({ length: 35 }, (_, i) => ({ ...page.questions[3], id: `s_${i}` }));
     page.questions.push(...extra);
     expect(parseSurveyFile(serializeSurvey(data, "md"))).toEqual(data);
@@ -136,7 +137,7 @@ describe("survey file exchange", () => {
     expect(issue(markdown.replace("long reason", "long " + "a".repeat(65))).line).toBe(8);
     expect(issue(JSON.stringify({ ...feedback, pages: [...feedback.pages, ...feedback.pages] })).path).toBe("pages");
     expect(issue(JSON.stringify({ ...feedback, pages: [{ title: "无题", questions: [] }] })).path).toBe("pages[0].questions");
-    const badOption = serializeSurvey(workshopExample, "md").replace("- review: 线上讲评", "- review: " + "甲".repeat(121));
+    const badOption = serializeSurvey(workshopExample, "md").replace("- review: 线上讲评", "- review: " + "甲".repeat(optionTitleLimit + 1));
     expect(issue(badOption).line).toBe(8);
   });
 
@@ -312,6 +313,26 @@ describe("version 2 survey documents", () => {
     expect(() => serializeSurvey(valid, "json")).toThrow(/第 1 题的题干包含换行/);
   });
 
+  it("allows long material titles and special choices without changing the row title limit", () => {
+    const draft = parseSurveyFile(routeText);
+    const [visits, map] = draft.pages[0].questions;
+    const row = visits.rows![1];
+    map.title = "𠮷".repeat(questionTitleLimit);
+    row.title = "𠮷".repeat(300);
+    row.special!.title = "𠮷".repeat(optionTitleLimit);
+    expect(parseSurveyFile(serializeSurvey(draft, "md"))).toStrictEqual(draft);
+    expect(publishIssue(draft)).toBeUndefined();
+    for (const [field, path] of [
+      [map, "[1].title"], [row, "[0].rows[1].title"], [row.special!, "[0].rows[1].special.title"],
+    ] as const) {
+      const title = field.title;
+      field.title += "字";
+      expect(issue(JSON.stringify(draft)).path).toBe(`pages[0].questions${path}`);
+      expect(publishIssue(draft)).toContain("最多");
+      field.title = title;
+    }
+  });
+
   it("counts 200 answer fields independently of material and enforces row and scale limits", () => {
     const options = Array.from({ length: 10 }, (_, i) => ({ id: `c${i}`, title: `等级 ${i}` }));
     const rows = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, title: `路段 ${i}` }));
@@ -333,6 +354,120 @@ describe("version 2 survey documents", () => {
     expect(parseSurveyFile(serializeSurvey(definition, "md"))).toStrictEqual(definition);
     value.push("extra");
     expect(issue(JSON.stringify(definition)).path).toBe("pages[0].questions[1].when.value");
+  });
+});
+
+const exhibition = [
+  "# 展览回访", "> survey:3", "## 参观经历",
+  "### [matrix visits] 你去过哪些展厅？", "> label A 1.", "- yes: 去过", "- no: 没去过", "+ east: 东厅", "+ west: 西厅",
+  "### [rating score] 体验如何？", "## 回顾",
+  "### [single hall required] 你最想再去哪个展厅？", "> label P2(b).", "> when score <= 4",
+  "- east: 东厅", "  > when visits.east = yes",
+  "- west: 西厅", "  > when all: visits.west in yes | score <= 3",
+  "### [long reason] 为什么？", "> label P2(b).", "> when hall = east",
+].join("\n");
+
+describe("version 3 source labels and conditional single choices", () => {
+  it("round-trips repeated labels, cross-page option rules and a follow-up without changing identifiers", () => {
+    const draft = parseSurveyFile(exhibition);
+    expect(draft.pages[0].questions[0].label).toBe("A 1.");
+    expect(draft.pages[1].questions).toStrictEqual([
+      { id: "hall", type: "single", required: true, title: "你最想再去哪个展厅？", label: "P2(b).",
+        when: { question: "score", op: "lte", value: 4 }, options: [
+          { id: "east", title: "东厅", when: { question: "visits.east", op: "eq", value: "yes" } },
+          { id: "west", title: "西厅", when: { op: "all", rules: [
+            { question: "visits.west", op: "in", value: ["yes"] }, { question: "score", op: "lte", value: 3 },
+          ] } },
+        ] },
+      { id: "reason", type: "long", required: false, title: "为什么？", label: "P2(b).", when: { question: "hall", op: "eq", value: "east" } },
+    ]);
+    const fromJson = parseSurveyFile(serializeSurvey(draft, "json"));
+    expect(fromJson).toStrictEqual(draft);
+    const md = serializeSurvey(fromJson, "md");
+    expect(md).toContain("> label P2(b).\n> when score <= 4\n- east: 东厅\n  > when visits.east = yes");
+    expect(parseSurveyFile(md)).toStrictEqual(draft);
+    expect(publishIssue(draft)).toBeUndefined();
+  });
+
+  it("locates malformed, misplaced and duplicate markers and invalid nested rules on the original line", () => {
+    for (const [part, replacement, line] of [
+      ["> label A 1.", "> label", 5], ["> label A 1.", "> label  A 1.", 5], ["> label A 1.", "> label A 1. ", 5],
+      ["> label A 1.", "> label A\n> label B", 6], ["> label A 1.", "\n> label A", 6],
+      ["> when score <= 4", "> when score <= 4\n> label A", 15], ["> label P2(b).", "  > label P2(b).", 13],
+      ["  > when visits.east", " > when visits.east", 16], ["  > when visits.east", "\n  > when visits.east", 17],
+      ["  > when visits.east", "  > when score <= 2\n  > when visits.east", 17],
+      ["visits.east = yes", "visits.east == yes", 16], ["visits.east = yes", "hall = west", 16],
+      ["visits.east = yes", "reason = yes", 16], ["visits.east = yes", "A.east = yes", 16],
+      ["visits.west in yes", "visits.west in yes,yes", 18], ["score <= 3", "score <= 6", 18],
+      ["single hall", "multiple hall", 16], ["> when score <= 4", "> correct west", 16],
+    ] as const) expect(issue(exhibition.replace(part, replacement)).line, replacement).toBe(line);
+    expect(issue(exhibition + "\n> english\n# Visit\n## Rooms\n### [single pick] Which?\n- east: East\n  > when visits.east = yes\n- west: West"))
+      .toMatchObject({ line: 27, message: expect.stringContaining("英文版第 1 页") });
+  });
+
+  it("reports the exact JSON member and rejects invalid drafts before export or publication", () => {
+    const draft = parseSurveyFile(exhibition);
+    const [hall] = draft.pages[1].questions;
+    const at = "pages[1].questions[0]";
+    const label = "𠮷".repeat(questionLabelLimit);
+    hall.label = label;
+    hall.title = "𠮷".repeat(questionTitleLimit);
+    hall.options![0].title = "𠮷".repeat(optionTitleLimit);
+    const json = serializeSurvey(draft, "json");
+    expect(parseSurveyFile(serializeSurvey(parseSurveyFile(json), "md"))).toStrictEqual(draft);
+    for (const invalid of [null, 12, "", "  ", " A", "A　", "A\nB", "A\u2028B", label + "字"]) {
+      expect(issue(json.replace(JSON.stringify(label), JSON.stringify(invalid))).path).toBe(`${at}.label`);
+    }
+    const source = JSON.stringify(draft);
+    for (const [part, replacement, path] of [
+      ['"question":"visits.east"', '"question":"hall"', "options[0].when.question"],
+      ['"question":"visits.east"', '"question":"visits.east","hidden":true', "options[0].when.hidden"],
+      ['"op":"eq","value":"yes"', '"op":"eq","value":"missing"', "options[0].when.value"],
+      ['"value":["yes"]', '"value":["yes","yes"]', "options[1].when.rules[0].value[1]"],
+      ['"value":3', '"value":false', "options[1].when.rules[1].value"],
+      ['"when":{"question":"visits.east"', '"when":null,"when":{"question":"visits.east"', "options[0].when"],
+      ['"when":{"question":"visits.east"', '"when":{"question":"visits.east","op":"all"', "options[0].when.op"],
+    ]) expect(issue(source.replace(part, replacement)).path, replacement).toBe(`${at}.${path}`);
+
+    const condition = hall.options![0].when!;
+    const [visits] = draft.pages[0].questions;
+    const special = { id: "skip", title: "记不清", when: condition };
+    const invalid: [SurveyQuestion, string][] = [
+      [{ ...hall, label: "A\nB" }, "label"], [{ ...hall, label: "A " }, "label"],
+      [{ ...hall, title: hall.title + "字" }, "title"],
+      [{ ...hall, options: [{ ...hall.options![0], title: hall.options![0].title + "字" }, hall.options![1]] }, "options[0].title"],
+      [{ ...hall, when: undefined, correct: "west" }, "options[0].when"],
+      [{ type: "material", title: "展厅", id: "map", label: "A", body: "请从东门入场。", required: false }, "label"],
+      [{ ...visits, id: "recall", rows: [{ id: "visit", title: "上次参观", special }] }, "rows[0].special.when"],
+    ];
+    for (const type of ["multiple", "matrix", "matrix_multiple", "scale"] as const) {
+      invalid.push([{ ...hall, type, rows: type === "multiple" ? undefined : visits.rows }, "options[0].when"]);
+    }
+    for (const [question, path] of invalid) {
+      draft.pages[1].questions = [question];
+      expect(issue(JSON.stringify(draft)).path).toBe(`${at}.${path}`);
+      expect(publishIssue(draft)).toContain("中文版第 2 页");
+      expect(() => serializeSurvey(draft, "md")).toThrow(SurveyFileError);
+      expect(() => serializeSurvey(draft, "json")).toThrow(SurveyFileError);
+    }
+  });
+
+  it("keeps both features out of older versions even with a valid source", () => {
+    for (const version of [1, 2]) {
+      const base = `# 展览\n> survey:${version}\n## 体验\n### [rating score] 满意吗？\n### [single room] 想去哪里？`;
+      for (const [body, line, field] of [
+        ["> label A.\n- east: 东厅\n- west: 西厅", 6, "label"],
+        ["- east: 东厅\n  > when score <= 2\n- west: 西厅", 7, "options[0].when"],
+      ] as const) {
+        const text = `${base}\n${body}`;
+        expect(issue(text)).toMatchObject({ line, message: expect.stringContaining("第 3 版") });
+        const legacy = parseSurveyFile(text.replace(`survey:${version}`, "survey:3"));
+        legacy.format = version === 1 ? "noel-survey/1" : "noel-survey/2";
+        expect(issue(JSON.stringify(legacy)).path).toBe(`pages[0].questions[1].${field}`);
+        expect(publishIssue(legacy)).toContain("第 3 版");
+        expect(() => serializeSurvey(legacy, "md")).toThrow(SurveyFileError);
+      }
+    }
   });
 });
 

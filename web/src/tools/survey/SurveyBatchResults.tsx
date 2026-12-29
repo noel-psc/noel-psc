@@ -123,10 +123,12 @@ function Distribution({ question, item, special }: { question: SurveyQuestion; i
         : !answered ? (scale ? "暂无有效评分" : "暂无有效选择")
         : special ? `选择人数 / 有效${scale ? "评分" : "选择"}人数（不含「${special.title}」）` : "选择人数 / 作答人数"}
       {answered > 0 && isMultipleType(question.type) && "，多选比例之和可能超过 100%。"}
+      {question.options?.some(option => option.when) && "。选项因前答而异，比例按本题全部作答人数计算。"}
     </figcaption>
     <ol className="survey-distribution" data-rating={rating}>
       {rating ? distribution!.map((count, index) => row(index, `${index + 1} 分`, count))
-        : question.options!.map(({ id, title }, index) => row(id, scale ? `${index + 1} 分 · ${title}` : title, optionCounts![id]))}
+        : question.options!.map(({ id, title }, index) => row(id,
+          scale && title.trim() !== String(index + 1) ? `${index + 1} 分 · ${title}` : title, optionCounts![id]))}
     </ol>
   </figure>;
 }

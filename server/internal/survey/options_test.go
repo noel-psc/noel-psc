@@ -10,7 +10,7 @@ func TestChoiceLimitsAndFrozenOrder(t *testing.T) {
 	var choices options
 	var selected []any
 	var order []string
-	prefix := strings.Repeat("𠮷", 118)
+	prefix := strings.Repeat("𠮷", 238)
 	for i := range 30 {
 		id := fmt.Sprintf("option_%02d", 30-i)
 		choices = append(choices, option{ID: id, Title: new(fmt.Sprintf("%s%02d", prefix, i))})
@@ -26,7 +26,7 @@ func TestChoiceLimitsAndFrozenOrder(t *testing.T) {
 	if choices[:1].validate(1, false) == nil || append(choices, option{ID: "extra", Title: new("更多")}).validate(1, false) == nil {
 		t.Fatal("draft accepted fewer than 2 or more than 30 choices")
 	}
-	choices[0].Title = new(strings.Repeat("𠮷", 121))
+	choices[0].Title = new(strings.Repeat("𠮷", 241))
 	if choices.validate(1, false) == nil {
 		t.Fatal("draft accepted an overlong option label")
 	}

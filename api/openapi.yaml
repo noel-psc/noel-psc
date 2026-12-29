@@ -1962,7 +1962,11 @@ components:
       required: [id, title]
       properties:
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Unique within a question. Stable when renamed or moved. }
-        title: { type: string, maxLength: 120, description: Must be nonempty and unique after trimming when publishing. }
+        title: { type: string, maxLength: 240, description: Must be nonempty and unique after trimming when publishing. }
+        when:
+          description: Version 3 non-scored single choices only. Evaluate against earlier fields. If no option is available the field is skipped, even if required.
+          allOf:
+            - $ref: '#/components/schemas/SurveyCondition'
         exclusive: { type: boolean, enum: [true], description: Multiple-choice options from version 2. Selecting this option excludes every other option. }
         code: { type: integer, enum: [96, 97], description: Version 3 single and matrix options only. Optional analysis code for uncertain or unable to judge. }
     SurveyPredicate:
@@ -2025,18 +2029,19 @@ components:
           description: One additional unscored choice for this matrix or scale row only. ID and label must differ from all shared columns.
           properties:
             id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
-            title: { type: string, maxLength: 120 }
+            title: { type: string, maxLength: 240 }
             code: { type: integer, enum: [96, 97], description: Optional version 3 analysis code. }
-    SurveyQuestion:
+    SurveyQuestion: &surveyQuestion
       type: object
       additionalProperties: false
       required: [id, type, title, required]
-      properties:
+      properties: &surveyQuestionFields
         id: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
         type: { type: string, enum: [single, multiple, rating, short, long, matrix, matrix_multiple, scale, material] }
-        title: { type: string, maxLength: 300 }
+        title: { type: string, maxLength: 600 }
+        label: { type: string, minLength: 1, maxLength: 24, description: Optional v3 source number shown as supplied instead of sequential position. Single line, no surrounding whitespace. Not an ID. Not allowed on materials. }
         required: { type: boolean }
-        options:
+        options: &surveyOptions
           type: array
           description: Required on single and multiple choice questions and on all matrices and scales. A scale has 2 to 10 ordered levels scored by position from 1, not by label or ID.
           minItems: 2
@@ -2054,17 +2059,31 @@ components:
         correct: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$', description: Private v3 answer key for an unconditional required single choice. Exact match earns one point. }
         quote: { type: boolean, enum: [true], description: Version 3 short or long text eligible for optional anonymous quotation. }
         when: { $ref: '#/components/schemas/SurveyCondition' }
-    SurveyPage:
+    SurveyPage: &surveyPage
       type: object
       additionalProperties: false
       required: [title, questions]
-      properties:
+      properties: &surveyPageFields
         title: { type: string, maxLength: 100 }
         lockAfter: { type: boolean, enum: [true], description: Version 3 non-final page. Advancing permanently locks this and all preceding pages. }
         questions:
           type: array
           maxItems: 40
           items: { $ref: '#/components/schemas/SurveyQuestion' }
+    SurveyStepQuestion:
+      <<: *surveyQuestion
+      description: Earlier-page choices can leave just one eligible option. Private authoring fields are never returned.
+      properties:
+        <<: *surveyQuestionFields
+        options:
+          <<: *surveyOptions
+          minItems: 1
+          description: Only eligible or locally conditional options. A single choice with no eligible options is skipped.
+      not:
+        anyOf:
+          - required: [correct]
+          - required: [alternative]
+          - required: [quote]
     SurveyEdition:
       type: object
       additionalProperties: false
@@ -2138,8 +2157,8 @@ components:
       properties:
         revision: { type: integer, minimum: 1 }
         requestId: { $ref: '#/components/schemas/SurveyKey' }
-        notice: { type: string, minLength: 1, maxLength: 600, description: Purpose and contact instructions for respondents }
-        englishNotice: { type: string, minLength: 1, maxLength: 600, description: Required exactly when the English edition exists. }
+        notice: { type: string, minLength: 1, maxLength: 2000, description: Purpose and contact instructions for respondents }
+        englishNotice: { type: string, minLength: 1, maxLength: 2000, description: Required exactly when the English edition exists. }
         purpose: { $ref: '#/components/schemas/SurveyPurpose' }
         retentionDays: { type: integer, minimum: 1, maximum: 365, description: Days from publication until the batch and responses expire }
     PublicSurvey:
@@ -2184,9 +2203,14 @@ components:
         revision: { type: integer, minimum: 1 }
         pageIndex: { type: integer, minimum: 0, description: Zero-based current page. }
         page:
+          <<: *surveyPage
           description: Current edition and page only. No alternative, private codes, scoring key or quote flags. Earlier conditions are resolved by the server.
-          allOf:
-            - $ref: '#/components/schemas/SurveyPage'
+          properties:
+            <<: *surveyPageFields
+            questions:
+              type: array
+              maxItems: 40
+              items: { $ref: '#/components/schemas/SurveyStepQuestion' }
         answers: { $ref: '#/components/schemas/SurveyAnswers' }
         canBack: { type: boolean }
         confirmDisplay: { type: boolean, enum: [true], description: Confirm rendering of this page before navigation. }

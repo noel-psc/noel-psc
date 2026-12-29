@@ -75,7 +75,7 @@ export function SurveyPreview({ definition, state, onChange, settingsHost }: Pre
     pages={study ? {
       pageIndex, pageCount,
       onBack: back ? () => onChange({ ...state, pageIndex: pageIndex - 1, answers: path.answers, errors: false, quote: undefined }) : undefined,
-      quoteTitles: last ? questions.filter(q => q.quote).map(q => q.title) : undefined,
+      quoteTitles: last ? questions.filter(q => q.quote).map(q => q.label ? `${q.label} ${q.title}` : q.title) : undefined,
       quote: state.quote, onQuote: quote => onChange({ ...state, quote }),
     } : undefined}
     onAnswer={next => onChange({ ...state, answers: next.answers })}

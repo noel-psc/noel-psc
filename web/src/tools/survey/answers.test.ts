@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SurveyOption, SurveyQuestion } from "./api";
 import { answerPath, decodeResponse, submission, toggleChoice } from "./answers";
+import { restorePage } from "./studyProgress";
 
 const questions: SurveyQuestion[] = [
   { id: "constructor", title: "整体体验", type: "rating", required: true },
@@ -219,6 +220,61 @@ describe("paged trial answers", () => {
     const reverted = answerPath(sequence, { ...changed.answers, weather: "1" }, "en", second);
     expect(reverted.answers).toEqual({ weather: "1", "route.bank": "no" });
     expect(reverted.visible[0].fields[0].error).toBe("Please answer this row.");
+  });
+});
+
+describe("conditional single choices", () => {
+  const visits: SurveyQuestion = { id: "visits", type: "matrix", title: "去过哪些展厅？", required: false,
+    options: [{ id: "yes", title: "去过" }, { id: "no", title: "没去过" }],
+    rows: [{ id: "east", title: "东厅" }, { id: "west", title: "西厅" }] };
+  const east = { question: "visits.east", op: "eq" as const, value: "yes" };
+  const west = { ...east, question: "visits.west" };
+  const choice: SurveyQuestion = { id: "hall", type: "single", title: "想再去哪里？", label: "H(b).", required: true,
+    options: [{ id: "east", title: "东厅", when: east }, { id: "west", title: "西厅", when: west },
+      { id: "both", title: "两厅都想去", when: { op: "all", rules: [east, west] } }] };
+  const reason: SurveyQuestion = { id: "why", type: "long", title: "东厅哪里吸引你？", required: true,
+    when: { question: "hall", op: "in", value: ["east", "both"] } };
+  const first = { title: "参观", questions: [visits] };
+  const last = { title: "重游", questions: [choice, reason] };
+  const form = [visits, choice, reason];
+  const both = { "visits.east": "yes", "visits.west": "yes", hall: "east", why: "壁画" };
+
+  it("skips a required question with no matching choices and never preselects the only remaining choice", () => {
+    const empty = answerPath(form, { "visits.west": "no", hall: "east", why: "旧答" }, "zh", last);
+    expect(empty).toEqual({ answers: { "visits.west": "no" }, visible: [], eligible: 0, answered: 0 });
+    const one = answerPath(form, { "visits.west": "yes" }, "zh", last);
+    expect(one).toMatchObject({ answers: { "visits.west": "yes" }, eligible: 1, answered: 0 });
+    expect(one.visible[0].question.options?.map(option => option.id)).toEqual(["west"]);
+    expect(one.visible[0].error).toBe("请回答这道题");
+    const gated = { ...choice, when: east };
+    expect(answerPath([visits, gated, reason], { "visits.west": "yes", hall: "west" }).visible.map(block => block.question.id))
+      .toEqual(["visits"]);
+  });
+
+  it("keeps valid selections across pages and clears invalid ones before deciding downstream visibility", () => {
+    const retained = { ...both, "visits.west": "no" };
+    expect(answerPath(form, retained, "zh", first).answers).toEqual(retained);
+    const changed = answerPath(form, { ...both, "visits.east": "no" }, "zh", first);
+    expect(changed.answers).toEqual({ "visits.east": "no", "visits.west": "yes" });
+    const reverted = answerPath(form, { ...changed.answers, "visits.east": "yes" }, "zh", last);
+    expect(reverted.answers).toEqual({ "visits.east": "yes", "visits.west": "yes" });
+    expect(reverted.visible.map(block => block.question.id)).toEqual(["hall"]);
+    expect(reverted.visible[0].question.options?.map(option => option.id)).toEqual(["east", "west", "both"]);
+  });
+
+  it("rechecks local choices on recovery, including a hidden source row with a saved answer", () => {
+    const study = { title: "展览", language: "zh" as const, pageCount: 1, expiresAt: "2027-04-01T00:00:00Z" };
+    const entry: SurveyQuestion = { id: "entry", type: "rating", title: "入口体验", required: false };
+    const partial = { ...visits, rows: [{ id: "east", title: "东厅", when: { question: "entry", op: "lte" as const, value: 2 } },
+      { id: "west", title: "西厅" }] };
+    const page = { title: "参观", questions: [entry, partial, choice, reason] };
+    const step = { revision: 2, pageIndex: 0, page, answers: {}, canBack: false };
+    const { path } = restorePage(study, step, { revision: 2, answers: { ...both, entry: "5", hall: "both" } });
+    expect(path.answers).toEqual({ entry: "5", "visits.west": "yes" });
+    expect(path.visible.map(block => block.question.id)).toEqual(["entry", "visits", "hall"]);
+    expect(path.visible[2].question.options?.map(option => option.id)).toEqual(["west"]);
+    expect(path.answered).toBe(2);
+    expect(path.eligible).toBe(3);
   });
 });
 

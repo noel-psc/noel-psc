@@ -3,7 +3,7 @@ import { FileText, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { TextField } from "./QuestionFields";
 import { mergeWithPrevious } from "./questionOrder";
-import { blockLabel } from "./surveyModel";
+import { blockLabel, questionLabelLimit } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 
 interface HeadingProps {
@@ -84,6 +84,41 @@ export function PageLock({ edit, at, visible }: Pick<HeadingProps, "edit" | "vis
   </div>;
 }
 
+export function QuestionLabel({ edit, index }: { edit: SurveyEditing; index: number }) {
+  const question = edit.questions[index];
+  const [text, setText] = useState(question.label ?? "");
+  const [issue, report] = useState("");
+  const lineBreak = /[\r\n\u0085\u2028\u2029]/;
+  return <>
+    <label className="sq-setting">原卷题号
+      <input type="text" autoComplete="off" placeholder="留空自动编号" value={text}
+        onPaste={event => {
+          if (!lineBreak.test(event.clipboardData.getData("text/plain"))) return;
+          event.preventDefault();
+          report("题号不能换行。");
+        }}
+        onBlur={() => setText(question.label ?? "")}
+        onChange={event => {
+          // Keep an in-progress space for a multi-word label, but never save it at either edge.
+          const value = event.currentTarget.value;
+          if (lineBreak.test(value)) return report("题号不能换行。");
+          const label = value.trim();
+          if (label.length > questionLabelLimit && (label.length > 2 * questionLabelLimit || Array.from(label).length > questionLabelLimit)) {
+            return report(`题号最多 ${questionLabelLimit} 字，本次输入未写入。`);
+          }
+          report("");
+          setText(value);
+          if (label === (question.label ?? "")) return;
+          const next = { ...question };
+          if (label) next.label = label;
+          else delete next.label;
+          edit.changeQuestions(edit.questions.with(index, next), { typing: `label:${question.id}` });
+        }}/>
+    </label>
+    {issue && <p className="sq-setting-note workspace-error" role="alert">{issue}</p>}
+  </>;
+}
+
 export function StudySettings({ edit, index, close, removeAlternative }: {
   edit: SurveyEditing;
   index: number;
@@ -106,9 +141,10 @@ export function StudySettings({ edit, index, close, removeAlternative }: {
         "添加前请先取消本材料的显示条件。" : "两份正文共用标题，每位填写者随机看到一份。请将材料放在第二页或之后。"}</p>
     </>;
   }
+  const conditionalOptions = q.type === "single" && q.options!.some(option => option.when);
   if (q.type === "single") return <>
     <label className="sq-setting">正确选项
-      <select aria-label="正确选项" disabled={!q.required || !!q.when} value={q.correct ?? ""} onChange={event => {
+      <select aria-label="正确选项" disabled={!q.required || !!q.when || conditionalOptions} value={q.correct ?? ""} onChange={event => {
         const next = { ...q };
         const id = event.currentTarget.value;
         if (id) next.correct = id;
@@ -121,7 +157,8 @@ export function StudySettings({ edit, index, close, removeAlternative }: {
         </option>)}
       </select>
     </label>
-    <p className="sq-setting-note">{!q.required || q.when ? "只有无显示条件的必答单选题可以计分。" :
+    <p className="sq-setting-note">{conditionalOptions ? "计分前请先取消各选项的显示条件。" :
+      !q.required || q.when ? "只有无显示条件的必答单选题可以计分。" :
       q.correct ? "答对得 1 分。要改为选答或设置显示条件，请先选「不计分」。" : "答对得 1 分，答错得 0 分。填写者看不到得分。"}</p>
   </>;
   if (q.type === "short" || q.type === "long") return <>

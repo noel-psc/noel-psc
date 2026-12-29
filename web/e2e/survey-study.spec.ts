@@ -281,6 +281,90 @@ test("preview selects an English passage and a real study retries a committed fi
   }
 });
 
+test("printed labels persist and unavailable single options clear only their own follow-up", async ({ page, browser }) => {
+  test.setTimeout(65_000);
+  const detail = "From the station, walk along the river to the pedestrian bridge and then continue to the courtyard behind the library, where the evening show takes place.";
+  const prompt = "Choose the venue you want to discuss. " + "Both visits can take place on the same day. ".repeat(7).trim();
+  const notice = "This is a fictional event survey. " + "Please contact the event team for the privacy policy. ".repeat(18).trim();
+  const guide = ["# 晚间展览", "> survey:3", "## 回想参观经历",
+    "### [multiple seen] 去过哪些地点？", "- hall: 展厅", "- court: 院子", "- none exclusive: 都没去过",
+    `### [single venue required] ${prompt}`, "- hall: 主展厅", `- court: ${detail}`, "  > when seen in court",
+    "### [long story] 记得的展品", "> label P2(b).", "> when venue = hall",
+    "### [single next] 还会再去吗？", "> label P3.", "- yes: 会", "- no: 不会"].join("\n");
+  await unlock(page);
+  await page.goto("/tools/survey");
+  await action(page, "导入文件");
+  await field(page, "文稿内容").fill(guide);
+  await action(page, "预览导入");
+  const sheet = page.getByRole("region", { name: "整卷预览" });
+  await expect(sheet).toContainText("P2(b).");
+  await expect(sheet).toContainText(detail);
+  await action(page, "导入为新问卷");
+  await action(page, "第 2 题选项");
+  await field(page, "原卷题号").fill("P2(a).");
+  await page.keyboard.press("Escape");
+  await action(page, "P2(a).选项 1操作");
+  await action(page, "显示条件");
+  await page.getByRole("dialog").getByRole("checkbox", { name: "展厅", exact: true }).check();
+  await action(page, "应用");
+  await expect(button(page, "P2(a).选项 1显示条件")).toContainText("展厅");
+  await saveDraft(page);
+  await page.reload();
+  await action(page, "问卷操作");
+  const saved = await downloadText(page, "导出 Markdown");
+  expect(saved.text).toContain("> label P2(a).");
+  expect(saved.text).toMatch(/- hall: 主展厅\n  > when seen in hall/);
+  await action(page, "预览与试填");
+  await expect(radio(page, "主展厅")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "展厅", exact: true }).check();
+  await expect(radio(page, "主展厅")).not.toBeChecked();
+  await expect(radio(page, detail)).toHaveCount(0);
+  await action(page, "返回编辑");
+  await action(page, "发放管理");
+  await field(page, "用途与联系方式").fill(notice);
+  await action(page, "确认发布");
+  const invitation = await field(page, "填写链接").inputValue();
+  const mobile = await browser.newPage({ viewport: { width: 320, height: 748 }, isMobile: true, hasTouch: true });
+  try {
+    await mobile.goto(invitation);
+    await expect(mobile.getByText(notice, { exact: true })).toBeVisible();
+    await field(mobile, "我已阅读以上说明，同意参与").check();
+    await action(mobile, "开始填写");
+    const venue = mobile.locator('[data-question="venue"]');
+    const story = mobile.getByRole("textbox", { name: "记得的展品" });
+    const hall = mobile.getByRole("checkbox", { name: "展厅", exact: true });
+    const court = mobile.getByRole("checkbox", { name: "院子", exact: true });
+    await expect(venue).toHaveCount(0);
+    await expect(mobile.getByText("P3.", { exact: true })).toBeVisible();
+    await hall.check();
+    await expect(venue).toContainText("P2(a).");
+    await expect(venue).toContainText(prompt);
+    await radio(mobile, "主展厅").check();
+    await story.fill("夜场节目单");
+    await court.check();
+    await expect(story).toHaveValue("夜场节目单");
+    await expect(radio(mobile, detail)).toBeVisible();
+    await expectPageToFit(mobile);
+    await hall.uncheck();
+    await expect(story).toHaveCount(0);
+    await expect(radio(mobile, detail)).not.toBeChecked();
+    await mobile.reload();
+    await hall.check();
+    await radio(mobile, "主展厅").check();
+    await expect(story).toHaveValue("");
+    await mobile.getByRole("checkbox", { name: "都没去过", exact: true }).check();
+    await expect(venue).toHaveCount(0);
+    await action(mobile, "提交问卷");
+    await expect(mobile.getByRole("heading", { name: "提交成功" })).toBeVisible();
+    await action(page, "查看结果");
+    const item = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /P2\(a\)/ }) });
+    await expect(item).toContainText("未触发 1 份");
+    await expect(button(page, "查看文字反馈")).toHaveCount(0);
+  } finally {
+    await mobile.close();
+  }
+});
+
 test("a second tab cannot overwrite progress and a shared device can forget the response", async ({ page, browser }) => {
   test.setTimeout(55_000);
   await importStudy(page);

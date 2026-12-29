@@ -56,16 +56,45 @@ func (f answerField) special() *option {
 	return nil
 }
 
-func (f answerField) hasOption(id string) bool {
-	special := f.special()
-	return f.Options.index(id) >= 0 || special != nil && special.ID == id
+func (f answerField) option(id string) *option {
+	if i := f.Options.index(id); i >= 0 {
+		return &f.Options[i]
+	}
+	if special := f.special(); special != nil && special.ID == id {
+		return special
+	}
+	return nil
+}
+
+func (f answerField) selectable(id string, answers map[string]string) bool {
+	opt := f.option(id)
+	return opt != nil && opt.When.matches(answers)
+}
+
+func (q *question) visible(answers map[string]string) bool {
+	if !q.When.matches(answers) {
+		return false
+	}
+	if q.Type != "single" {
+		return true
+	}
+	for i := range q.Options {
+		if q.Options[i].When.matches(answers) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f answerField) label(number int) string {
-	if f.row != nil {
-		return fmt.Sprintf("第 %d 题第 %d 行", number, f.rowNumber)
+	label := f.Label.value
+	if label == "" {
+		label = fmt.Sprintf("第 %d 题", number)
 	}
-	return fmt.Sprintf("第 %d 题", number)
+	if f.row != nil {
+		return fmt.Sprintf("%s第 %d 行", label, f.rowNumber)
+	}
+	return label
 }
 
 // IDs cannot contain commas, so a selection in frozen option order has a
@@ -99,7 +128,7 @@ func (o options) selection(raw any) (string, bool) {
 	return ordered.String(), true
 }
 
-func (f answerField) answer(raw any, number int) (string, error) {
+func (f answerField) answer(raw any, number int, answers map[string]string) (string, error) {
 	value, text := raw.(string)
 	switch f.Type {
 	case "multiple", "matrix_multiple":
@@ -112,7 +141,7 @@ func (f answerField) answer(raw any, number int) (string, error) {
 		}
 		return selection, nil
 	case "single", "matrix", "scale":
-		if !text || !f.hasOption(value) {
+		if !text || !f.selectable(value, answers) {
 			return "", invalid(f.label(number) + "请选择一个有效选项")
 		}
 	case "rating":
@@ -172,12 +201,12 @@ func (d definition) updatePage(answers map[string]string, current int, input map
 			if _, supplied := input[item.ID]; edit && supplied && len(item.Rows) != 0 {
 				return invalid(fmt.Sprintf("第 %d 题请按行作答", number))
 			}
-			visible := item.When.matches(answers)
+			visible := item.visible(answers)
 			for k := range item.fieldCount() {
 				field := item.field(k)
 				if !visible || field.row != nil && !field.row.When.matches(answers) {
 					delete(answers, field.key)
-					if _, supplied := input[field.key]; current < 0 && supplied {
+					if _, supplied := input[field.key]; current < 0 && d.Format != studyFormat && supplied {
 						unmatched--
 					}
 					continue
@@ -188,11 +217,14 @@ func (d definition) updatePage(answers map[string]string, current int, input map
 					if raw, supplied := input[field.key]; supplied {
 						unmatched--
 						var err error
-						value, err = field.answer(raw, number)
+						value, err = field.answer(raw, number, answers)
 						if err != nil {
 							return err
 						}
 					}
+				} else if item.Type == "single" && value != "" && !field.selectable(value, answers) {
+					// Editing an earlier page can invalidate just the saved option.
+					value = ""
 				}
 				if value == "" && require && field.required() {
 					return invalid("请完成" + field.label(number))

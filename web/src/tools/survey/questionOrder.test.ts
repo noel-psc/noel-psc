@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { SurveyPredicate, SurveyQuestion } from "./api";
+import type { SurveyDefinition, SurveyPredicate, SurveyQuestion } from "./api";
 import { hasConditionSource } from "./QuestionPanel";
 import { conditionText } from "./questionLabels";
-import { moveConflict, moveQuestion, removeQuestion } from "./questionOrder";
+import { groupQuestions, moveConflict, moveQuestion, removeQuestion } from "./questionOrder";
+import { allQuestions } from "./surveyModel";
+import { restoreEdit } from "./useSurveyEditing";
 
 const rating: SurveyQuestion = { id: "constructor", title: "整体体验", type: "rating", required: true };
 const other: SurveyQuestion = { ...rating, id: "other", title: "场地" };
@@ -79,6 +81,77 @@ const impressions: SurveyQuestion = {
   ],
 };
 const note: SurveyQuestion = { ...material, id: "note", when: unsure };
+
+describe("single-choice option conditions", () => {
+  const destination: SurveyQuestion = {
+    id: "destination", label: "R.4", title: "想重游哪里？", type: "single", required: true,
+    options: [
+      { id: "garden", title: "花园", when: { op: "all", rules: [park, lowRating] } },
+      { id: "lake", title: "湖畔", when: unsure }, { id: "river", title: "渡口", when: otherUnsure },
+    ],
+  };
+
+  it("blocks either crossing despite a repeated number and counts options in their current order", () => {
+    const source = { ...visits, label: destination.label };
+    const target = { ...destination, options: destination.options!.toReversed() };
+    const questions = [rating, source, material, target];
+    expect(moveQuestion(questions, 3, 1)).toContain("本题选项 1引用了R.4的回答");
+    expect(moveQuestion(questions, 0, 3)).toContain("R.4选项 3引用了本题");
+    expect(moveQuestion(questions, 3, 2)).toEqual([rating, source, target, material]);
+    expect(conditionText(unsure, questions)).toBe("R.4第 1 行「公园」选「记不清」时显示");
+  });
+
+  it("clears only matching row, special option or column references and leaves unrelated conditions intact", () => {
+    const choices = destination.options!;
+    const draft = [rating, visits, { ...destination, when: parks }];
+    const special = removeQuestion(draft, 1, "unsure", "park");
+    expect(special.affected).toEqual([3]);
+    expect(special.questions[2].when).toEqual(parks);
+    expect(special.questions[2].options!.map(item => item.when)).toEqual([choices[0].when, undefined, otherUnsure]);
+    const row = removeQuestion(draft, 1, undefined, "park");
+    expect(row.questions[2].options!.map(item => item.when)).toEqual([undefined, undefined, otherUnsure]);
+    const column = removeQuestion(draft, 1, "often");
+    expect(column.affected).toEqual([3]);
+    expect(column.questions[2].when).toBeUndefined();
+    expect(column.questions[2].options!.map(item => item.when)).toEqual([undefined, unsure, otherUnsure]);
+  });
+
+  it("detaches only uses of the deleted conditional option and preserves the remaining choices' own rules", () => {
+    const lake: SurveyPredicate = { question: destination.id, op: "eq", value: "lake" };
+    const route: SurveyQuestion = {
+      id: "route", type: "single", required: false, title: "想参加什么活动？", when: lake,
+      options: [
+        { id: "boat", title: "游船", when: { question: destination.id, op: "in", value: ["river", "lake"] } },
+        { id: "walk", title: "散步", when: { question: destination.id, op: "eq", value: "garden" } },
+      ],
+    };
+    const result = removeQuestion([rating, visits, destination, route], 2, "lake");
+    expect(result.affected).toEqual([4]);
+    expect(result.questions[2].options).toEqual([destination.options![0], destination.options![2]]);
+    expect(result.questions[3].when).toBeUndefined();
+    expect(result.questions[3].options).toEqual([{ id: "boat", title: "游船" }, route.options![1]]);
+  });
+
+  it("restores the source and all its later option conditions in one undo, without detaching downstream text", () => {
+    const detail: SurveyQuestion = { ...reason, when: { question: destination.id, op: "eq", value: "lake" } };
+    const definition: SurveyDefinition = { format: "noel-survey/3", title: "路线", pages: [
+      { title: "到访", questions: [rating, visits] }, { title: "计划", questions: [destination, detail] },
+    ] };
+    const removed = removeQuestion(allQuestions(definition), 1);
+    expect(removed.affected).toEqual([3]);
+    const pages = groupQuestions(definition.pages, removed.questions, { removeFrom: 0 });
+    expect(pages[1].questions[0].options!.map(item => item.when)).toEqual([undefined, undefined, undefined]);
+    expect(pages[1].questions[1].when).toEqual(detail.when);
+    const before = { definition, language: "zh" as const, field: visits.id };
+    const after = { ...before, definition: { ...definition, pages } };
+    const undo = restoreEdit({ past: [before], future: [] }, after, false)!;
+    expect(undo.next.definition.pages[0].questions[1].id).toBe(visits.id);
+    expect(undo.next.definition.pages[1].questions[0].options!.map(option => option.when)).toEqual([
+      { op: "all", rules: [park, lowRating] }, unsure, otherUnsure,
+    ]);
+    expect(restoreEdit(undo.history, undo.next, true)?.next.definition.pages).toEqual(pages);
+  });
+});
 
 describe("row and group conditions", () => {
   it("offers earlier answer sources only and numbers questions independently of materials", () => {

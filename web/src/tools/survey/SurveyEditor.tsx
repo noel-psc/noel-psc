@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
-  AlignLeft, ArrowDown, ArrowUp, Check, ChevronDown, CircleDot, Copy, Ellipsis, FileText, GitBranch,
+  AlignLeft, ArrowDown, ArrowUp, Check, CircleDot, Copy, Ellipsis, FileText, GitBranch,
   GripVertical, ListChecks, ListOrdered, Plus, SquareCheck, Star, Table2, TextCursorInput, Trash2, X,
 } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
@@ -10,10 +10,13 @@ import { insertionIssue, makeQuestion, questionLimit } from "./choiceEditing";
 import { MatrixRows } from "./MatrixRows";
 import { moveQuestion, removeQuestion, splitPage } from "./questionOrder";
 import { conditionText, typeNames } from "./questionLabels";
-import { ConditionForm, hasConditionSource, QuestionPanel } from "./QuestionPanel";
+import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import { OptionFields, TextField } from "./QuestionFields";
-import { EditionTitle, PageHeading, PageLock, StudySettings } from "./StudyControls";
-import { answerFieldCount, blockLabel, blockPosition, isGridType, isMultipleType, materialLimit, maxFields, maxPages, maxScale, surveySize } from "./surveyModel";
+import { EditionTitle, PageHeading, PageLock, QuestionLabel, StudySettings } from "./StudyControls";
+import {
+  answerFieldCount, blockLabel, blockPosition, isGridType, isMultipleType, materialLimit, maxFields, maxPages,
+  maxScale, questionTitleLimit, surveySize,
+} from "./surveyModel";
 import { useQuestionDrag } from "./useQuestionDrag";
 import type { SurveyEditing } from "./useSurveyEditing";
 import "./survey-editor.css";
@@ -28,25 +31,6 @@ type Removal = { index: number; option?: SurveyOption; row?: SurveyRow; alternat
 
 function kindLabel(type: SurveyQuestion["type"]) {
   return type === "material" || isGridType(type) ? typeNames[type] : `${typeNames[type]}题`;
-}
-
-function DisplayRule({ questions, index, connect, open }: {
-  questions: SurveyQuestion[];
-  index: number;
-  connect: boolean;
-  open: (anchor: HTMLElement) => void;
-}) {
-  const { when } = questions[index];
-  if (!when) return null;
-  return <button className="sq-rule" aria-haspopup="dialog" aria-label={`${blockLabel(questions, index)}显示条件`}
-    onClick={event => open(event.currentTarget)}>
-    {connect && when.op === "lte" && <span className="sq-bracket" aria-hidden>
-      <span style={{ gridColumn: `1 / span ${when.value}` }} />
-    </span>}
-    <span className="sq-rule-text"><GitBranch size={15} aria-hidden/>
-      <bdi>{conditionText(when, questions)}</bdi><ChevronDown size={14} aria-hidden/>
-    </span>
-  </button>;
 }
 
 function AnswerShape({ question }: { question: SurveyQuestion }) {
@@ -75,7 +59,7 @@ export function SurveyOutline({ anchor, edit, close }: {
             close();
             edit.focus({ field: question.id });
           }}>
-            <span>{blockLabel(edit.questions, i)}</span><span>{question.title.trim() || (question.type === "material" ? "未填标题" : "未填题干")}
+            <bdi>{blockLabel(edit.questions, i)}</bdi><span>{question.title.trim() || (question.type === "material" ? "未填标题" : "未填题干")}
               {question.when && <small>{conditionText(question.when, edit.questions)}</small>}
             </span><Icon size={16} aria-label={typeNames[question.type]}/>
           </button>
@@ -175,13 +159,15 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     const subject = row ? `${block}第 ${q.rows!.indexOf(row) + 1} 行` : block;
     const label = option ? row ? "特殊选项" : q.rows ? "列" : "选项" : row ? "行" : q.type === "material" ? "材料" : "题目";
     const affected: string[] = [];
-    // `affected` uses the original block order. A single deletion can clear
-    // both a block condition and several independent row conditions in it.
+    // `affected` uses the original order, before the source block is removed.
     for (const position of next.affected) {
       const before = questions[position - 1];
       const after = next.questions[position - 1 - (option || row ? 0 : 1)];
       const name = blockLabel(questions, position - 1);
       if (before.when && !after.when) affected.push(name);
+      if (before.type === "single") before.options!.forEach((item, at) => {
+        if (item.when && !after.options![at].when) affected.push(`${name}选项 ${at + 1}`);
+      });
       before.rows?.forEach((item, at) => {
         if (item.when && !after.rows![at].when) affected.push(`${name}第 ${at + 1} 行`);
       });
@@ -235,11 +221,12 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     }
     const block = blockLabel(questions, index);
     if (kind === "condition") return <QuestionPanel title={`${block}的显示条件`} anchor={anchor} onClose={close}>
-      <ConditionForm questions={questions} index={index} confirm={when => { update(index, { when }); close(); }}/>
+      <ConditionForm questions={questions} index={index} when={q.when} confirm={when => { update(index, { when }); close(); }}/>
     </QuestionPanel>;
     const copyIssue = insertionIssue(q, count, remaining);
     const noun = q.type === "material" ? "材料" : "题目";
     return <QuestionPanel title={`${block} · ${typeNames[q.type]}`} anchor={anchor} onClose={close}>
+      {q.type !== "material" && <QuestionLabel edit={edit} index={index}/>}
       <StudySettings edit={edit} index={index} close={close} removeAlternative={() => {
         close();
         setRemove({ index, alternative: true });
@@ -278,12 +265,12 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
     const { label: title, number } = blockPosition(questions, i);
     const material = question.type === "material";
     const double = question.alternative !== undefined;
-    const before = material || questions[i-1]?.type === "material" ? `在${title}前插入` :
+    const before = material || question.label || questions[i-1]?.label || questions[i-1]?.type === "material" ? `在${title}前插入` :
       i ? `在第 ${number-1}、${number} 题之间插入` : "在第一题前插入";
     const linked = i > starts[page] && question.when?.op === "lte" && question.when.question === questions[i-1].id;
     const fields = { index: i, block: title, edit, visible, report,
       remove: (option?: SurveyOption, row?: SurveyRow) => requestRemoval(i, option, row) };
-    const rule = question.when && <DisplayRule questions={questions} index={i} connect={!compact && linked}
+    const rule = question.when && <DisplayRule questions={questions} when={question.when} label={title} connect={!compact && linked}
       open={anchor => open("condition", i, anchor)}/>;
     return <li key={question.id} data-active={question.id === edit.selection} data-source={landing?.from === i}>
       <div className="sq-gap" data-drop={marker(i, page)}>
@@ -292,13 +279,13 @@ export function SurveyEditor({ edit, compact }: { edit: SurveyEditing; compact: 
         {!compact && rule}
       </div>
       <div className="sq-question" data-id={question.id}>
-        <div className="sq-prompt" data-labeled={material || !!question.rows}>
+        <div className="sq-prompt" data-labeled={material || !!question.rows || !!question.label}>
           <button type="button" data-grip={question.id} className="sq-grip" disabled={count < 2 && pages.length === 1} aria-describedby="sq-drag-help"
             aria-label={`移动${title}`} title="拖动换序，或按 ↑ ↓ 移动" {...grip(i, anchor => open("actions",i,anchor))}>
-            <GripVertical size={17}/>{material ? <FileText size={15}/> : <span>{number}.</span>}
+            <GripVertical size={17}/>{material ? <FileText size={15}/> : !question.label && <span>{number}.</span>}
           </button>
-          <span className="sq-kind">{material ? title : kindLabel(question.type)}</span>
-          <TextField field={question.id} label={`${title}${material ? "标题" : "题干"}`} value={question.title} limit={300}
+          <span className="sq-kind">{question.label && <bdi>{question.label}</bdi>}{material ? title : kindLabel(question.type)}</span>
+          <TextField field={question.id} label={`${title}${material ? "标题" : "题干"}`} value={question.title} limit={questionTitleLimit}
             hint={material ? "材料标题" : "在这里写题目"} change={text => update(i, { title: text }, question.id)} report={report}/>
           <div className="sq-tools">
             {!material && <button className="sq-required" aria-label={`${title}必答`} aria-pressed={question.required}

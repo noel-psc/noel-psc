@@ -48,11 +48,7 @@ func (f answerField) analysisValue(answer string, quotes bool, choice string) an
 		out.Value = answer
 	case "single", "matrix", "scale":
 		out.Value = answer
-		if special := f.special(); special != nil && special.ID == answer {
-			out.Code = special.Code.value
-		} else {
-			out.Code = f.Options[f.Options.index(answer)].Code.value
-		}
+		out.Code = f.option(answer).Code.value
 	}
 	return out
 }

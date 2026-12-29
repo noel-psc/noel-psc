@@ -1349,6 +1349,8 @@ export interface components {
             id: string;
             /** @description Must be nonempty and unique after trimming when publishing. */
             title: string;
+            /** @description Version 3 non-scored single choices only. Evaluate against earlier fields. If no option is available the field is skipped, even if required. */
+            when?: components["schemas"]["SurveyCondition"];
             /**
              * @description Multiple-choice options from version 2. Selecting this option excludes every other option.
              * @enum {boolean}
@@ -1411,6 +1413,8 @@ export interface components {
             /** @enum {string} */
             type: "single" | "multiple" | "rating" | "short" | "long" | "matrix" | "matrix_multiple" | "scale" | "material";
             title: string;
+            /** @description Optional v3 source number shown as supplied instead of sequential position. Single line */
+            label?: string;
             required: boolean;
             /** @description Required on single and multiple choice questions and on all matrices and scales. A scale has 2 to 10 ordered levels scored by position from 1, not by label or ID. */
             options?: components["schemas"]["SurveyOption"][];
@@ -1439,6 +1443,34 @@ export interface components {
              */
             lockAfter?: true;
             questions: components["schemas"]["SurveyQuestion"][];
+        };
+        /** @description Earlier-page choices can leave just one eligible option. Private authoring fields are never returned. */
+        SurveyStepQuestion: {
+            id: string;
+            /** @enum {string} */
+            type: "single" | "multiple" | "rating" | "short" | "long" | "matrix" | "matrix_multiple" | "scale" | "material";
+            title: string;
+            /** @description Optional v3 source number shown as supplied instead of sequential position. Single line */
+            label?: string;
+            required: boolean;
+            /** @description Only eligible or locally conditional options. A single choice with no eligible options is skipped. */
+            options?: components["schemas"]["SurveyOption"][];
+            /** @description Required only for matrix, matrix_multiple and scale. Rows share the block options. The row and block conditions must both hold. */
+            rows?: components["schemas"]["SurveyRow"][];
+            /** @description Optional limit per multiple-choice answer or matrix_multiple row. Cannot exceed the option count. */
+            maxSelections?: number;
+            /** @description Plain text with LF line breaks for a material block only. Material must have required=false and never accepts answers. */
+            body?: string;
+            /** @description Private v3 second body of one unconditional material outside the first page. Assigned once per response. */
+            alternative?: string;
+            /** @description Private v3 answer key for an unconditional required single choice. Exact match earns one point. */
+            correct?: string;
+            /**
+             * @description Version 3 short or long text eligible for optional anonymous quotation.
+             * @enum {boolean}
+             */
+            quote?: true;
+            when?: components["schemas"]["SurveyCondition"];
         };
         SurveyEdition: {
             title: string;
@@ -1537,7 +1569,15 @@ export interface components {
             /** @description Zero-based current page. */
             pageIndex: number;
             /** @description Current edition and page only. No alternative, private codes, scoring key or quote flags. Earlier conditions are resolved by the server. */
-            page: components["schemas"]["SurveyPage"];
+            page: {
+                title: string;
+                /**
+                 * @description Version 3 non-final page. Advancing permanently locks this and all preceding pages.
+                 * @enum {boolean}
+                 */
+                lockAfter?: true;
+                questions: components["schemas"]["SurveyStepQuestion"][];
+            };
             answers: components["schemas"]["SurveyAnswers"];
             canBack: boolean;
             /**

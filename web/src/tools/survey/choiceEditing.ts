@@ -1,12 +1,12 @@
 import type { SurveyDefinition, SurveyEdition, SurveyLanguage, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
-import { isGridType, maxFields, maxRows, maxScale, needsVersionTwo } from "./surveyModel";
+import { isGridType, maxFields, maxRows, maxScale, needsVersionTwo, optionTitleLimit } from "./surveyModel";
 
 export const optionLimit = 30;
 export const questionLimit = 40;
 
 function needsStudy(q: SurveyQuestion) {
-  return q.alternative !== undefined || q.correct || q.quote || q.options?.some(option => option.code) ||
-    q.rows?.some(row => row.special?.code);
+  return q.label !== undefined || q.alternative !== undefined || q.correct || q.quote ||
+    q.options?.some(option => option.code || option.when) || q.rows?.some(row => row.special?.code);
 }
 
 // Existing files keep their format until the author actually uses a new feature.
@@ -91,7 +91,7 @@ function pastePlan(items: { title: string }[], index: number, text: string, star
 
 export function pasteOptions(options: SurveyOption[], index: number, text: string, start: number, end: number,
   type: SurveyQuestion["type"] = "single") {
-  const plan = pastePlan(options, index, text, start, end, "选项", 120);
+  const plan = pastePlan(options, index, text, start, end, "选项", optionTitleLimit);
   if (!plan || typeof plan === "string") return plan;
   const { lines, reuse } = plan;
   const issue = optionIssue(type, options.length + lines.length - reuse);

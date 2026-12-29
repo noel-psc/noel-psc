@@ -4,9 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/noel-psc/noel-psc/server/internal/httpx"
 	"github.com/noel-psc/noel-psc/server/internal/store"
@@ -40,11 +38,12 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 		if !keyPattern.MatchString(in.RequestID) || in.Revision < 1 {
 			return nil, invalid("缺少有效的发放标识或修订号")
 		}
-		if strings.TrimSpace(in.Notice) == "" || utf8.RuneCountInString(in.Notice) > 600 {
-			return nil, invalid("请用 600 字以内说明用途和联系方式")
+		const maxNotice = 2000
+		if !validTitle(&in.Notice, maxNotice, true) {
+			return nil, invalid("请用 2000 字以内说明用途和联系方式")
 		}
-		if in.EnglishNotice.set && !validTitle(&in.EnglishNotice.value, 600, true) {
-			return nil, invalid("请用 600 字以内填写英文版的用途和联系方式")
+		if in.EnglishNotice.set && !validTitle(&in.EnglishNotice.value, maxNotice, true) {
+			return nil, invalid("请用 2000 字以内填写英文版的用途和联系方式")
 		}
 		purpose := in.Purpose.value
 		if in.Purpose.set && purpose != "pilot" && purpose != "live" && purpose != "demo" {

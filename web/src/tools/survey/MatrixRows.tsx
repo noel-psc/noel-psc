@@ -1,18 +1,16 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, EllipsisVertical, GitBranch, Minus, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, EllipsisVertical, GitBranch, Minus, Plus, Trash2 } from "lucide-react";
 import type { SurveyRow } from "./api";
 import { makeOption, makeRow, pasteRows, rowIssue } from "./choiceEditing";
-import { conditionText } from "./questionLabels";
-import { AnalysisCode, type ChoiceProps, TextField } from "./QuestionFields";
-import { ConditionForm, hasConditionSource, QuestionPanel } from "./QuestionPanel";
-
-type RowMenu = { at: number; anchor: HTMLElement; condition?: boolean };
+import { AnalysisCode, type ChoiceMenu, type ChoiceProps, TextField } from "./QuestionFields";
+import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
+import { optionTitleLimit } from "./surveyModel";
 
 export function MatrixRows({ index, block, edit, visible, remove, report, remaining }: ChoiceProps & { remaining: number }) {
   const question = edit.questions[index];
   const rows = question.rows!;
   const limit = rowIssue(rows.length, remaining);
-  const [menu, setMenu] = useState<RowMenu>();
+  const [menu, setMenu] = useState<ChoiceMenu>();
   function name(at: number) { return `${block}第 ${at + 1} 行`; }
   function field(id: string) { return `${question.id}:row:${id}`; }
   function close() { setMenu(undefined); }
@@ -32,10 +30,10 @@ export function MatrixRows({ index, block, edit, visible, remove, report, remain
     close();
     update(next, field(rows[from].id));
   }
-  function settings({ at, anchor, condition }: RowMenu) {
+  function settings({ at, anchor, condition }: ChoiceMenu) {
     const row = rows[at];
     if (condition) return <QuestionPanel title={`${name(at)}的显示条件`} anchor={anchor} onClose={close}>
-      <ConditionForm questions={edit.questions} index={index} row={row} confirm={when => {
+      <ConditionForm questions={edit.questions} index={index} when={row.when} confirm={when => {
         update(rows.with(at, { ...row, when }));
         close();
       }}/>
@@ -102,15 +100,11 @@ export function MatrixRows({ index, block, edit, visible, remove, report, remain
               onClick={event => setMenu({ at, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
           </div>
         </div>
-        {row.when && <button type="button" className="sq-rule" aria-label={`${label}显示条件`} aria-haspopup="dialog"
-          onClick={event => setMenu({ at, anchor: event.currentTarget, condition: true })}>
-          <span className="sq-rule-text"><GitBranch size={15} aria-hidden/>
-            <bdi>{conditionText(row.when, edit.questions)}</bdi><ChevronDown size={14} aria-hidden/>
-          </span>
-        </button>}
+        {row.when && <DisplayRule questions={edit.questions} when={row.when} label={label}
+          open={anchor => setMenu({ at, anchor, condition: true })}/>}
         {special && <div className="sq-special">
           <span>特殊选项{special.code && ` ${special.code}`}</span>
-          <TextField field={`${key}:special`} label={`${label}特殊选项`} hint="例如，无法判断" value={special.title} limit={120}
+          <TextField field={`${key}:special`} label={`${label}特殊选项`} hint="例如，无法判断" value={special.title} limit={optionTitleLimit}
             change={title => update(rows.with(at, { ...row, special: { ...special, title } }), `${key}:special`, true)} report={report}/>
         </div>}
       </div>;

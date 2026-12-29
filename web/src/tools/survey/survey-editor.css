@@ -45,7 +45,9 @@
 .sq-page-heading > span + .sq-line { color: var(--ink); font-weight: 600; }
 .sq-prompt { display: grid; align-items: start; position: relative; gap: 8px; grid-template-columns: minmax(0,1fr) auto; }
 .sq-prompt > .sq-line { font-size: 1.125rem; font-weight: 595; letter-spacing: -.01em; }
-.sq-kind { display: none; color: var(--ink-muted); font-size: .875rem; }
+.sq-kind { display: none; color: var(--ink-muted); font-size: .875rem; overflow-wrap: anywhere; }
+.sq-kind bdi { margin-inline-end: .625rem; font-size: 1rem; font-weight: 600; color: var(--ink); white-space: pre-wrap; }
+[data-theme="light"] .sq-questions li[data-active=true] .sq-kind bdi { color: var(--primary); }
 .sq-tools, .sq-required { display: flex; align-items: center; color: var(--ink-muted); }
 .sq-tools { margin-block: -9px; }
 .sq-required { padding-inline: 8px; gap: 3px; font-weight: 475; white-space: nowrap; }
@@ -61,7 +63,8 @@
 .sq-grip:hover:enabled, .sq-grip:focus-visible { background: var(--primary-soft); }
 .sq-rule { color: var(--primary); max-width: 100%; text-align: left; font-weight: 480; }
 .sq-rule-text { display: flex; gap: 6px; align-items: center; min-height: 44px; padding-inline: 5px; }
-.sq-rule-text bdi { overflow-wrap: anywhere; }
+.sq-rule-text svg { flex: none; }
+.sq-rule-text bdi { overflow-wrap: anywhere; white-space: pre-wrap; }
 .sq-rule:enabled:hover { background: var(--primary-soft); }
 .sq-bracket, .sq-scale { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; max-width: 28rem; }
 .sq-bracket { height: 14px; }
@@ -75,7 +78,8 @@
 }
 .sq-answer { border-radius: var(--radius-sm); padding: 12px 16px; background: var(--survey-desk); font-size: .875rem; }
 .sq-answer[data-long=true] { min-height: 70px; }
-.sq-option { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; align-items: start; gap: 12px; min-height: 44px; }
+.sq-option { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; align-items: start; column-gap: 12px; min-height: 44px; }
+.sq-option > .sq-rule { grid-column: 2/-1; justify-self: start; margin-left: -5px; }
 .sq-options { margin-top: .5rem; }
 .sq-option > svg { margin-top: 14px; color: var(--ink-muted); }
 .sq-option .sq-line { margin-block: 10px; }
@@ -135,7 +139,7 @@
 [data-theme="dark"] .sq-titles .sq-line[data-field=title] { color: var(--survey-heading); font-weight: 615; }
 [data-theme="dark"] .sq-prompt > .sq-line { color: var(--survey-heading); font-weight: 600; }
 /* The outline remembers the last selection even when focus moves to the reader. */
-[data-theme="dark"] .sq-sheet[data-dragging=false] .sq-question:focus-within .sq-grip {
+[data-theme="dark"] .sq-sheet[data-dragging=false] .sq-question:focus-within :is(.sq-grip, .sq-kind bdi) {
   color: var(--survey-heading);
   font-weight: 700;
 }
@@ -164,6 +168,7 @@
 .sq-page-end[data-drop]::before, .sq-page-end[data-drop]::after { top: -8px; }
 .sq-gap[data-drop] .sq-rule { visibility: hidden; }
 .sq-ghost, .sq-issue {
+  overflow-wrap: anywhere;
   position: fixed; border-radius: 8px; z-index: 10; background: var(--primary); color: var(--primary-ink);
   font-size: .875rem; padding: 9px 14px; box-shadow: 0 4px 16px #141a2026; max-width: min(290px,100vw - 20px);
 }
@@ -185,7 +190,7 @@
 .sq-panel > div { padding: 6px; }
 .sq-panel header, .sq-panel footer, .sq-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .sq-panel header { padding: 0 3px 4px 12px; }
-.sq-panel h2 { font-weight: 630; font-size: 1rem; }
+.sq-panel h2 { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-weight: 630; font-size: 1rem; }
 .sq-panel footer { margin-top: 16px; padding: 0 10px 10px; }
 .sq-panel footer button:last-child { margin-left: auto; }
 .sq-item { width: 100%; padding: 10px 12px; text-align: left; justify-content: flex-start; gap: 12px; font-size: .9375rem; font-weight: 480; }
@@ -197,7 +202,7 @@
 .sq-condition > label, .sq-condition fieldset { display: block; min-width: 0; margin: 8px 10px 16px; color: var(--ink-muted); font-size: .875rem; }
 .sq-setting { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 12px; align-items: center; margin: 4px 12px 10px; font-size: .9375rem; }
 .sq-setting-note { margin: 0 12px 10px; }
-.sq-condition select, .sq-setting select { width: 100%; min-width: 0; padding: 6px; min-height: 44px; border-radius: 8px; border: 1px solid var(--survey-edge); background: var(--input-bg); font-size: 1rem; color: var(--ink); }
+.sq-condition select, .sq-setting :is(select, input) { width: 100%; min-width: 0; padding: 6px; min-height: 44px; border-radius: 8px; border: 1px solid var(--survey-edge); background: var(--input-bg); font-size: 1rem; color: var(--ink); }
 .sq-condition select, .sq-condition .sq-scale { margin-top: 8px; }
 .sq-scale label { min-width: 0; display: block; position: relative; }
 .sq-scale input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -206,6 +211,8 @@
 .sq-scale input:checked + span { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 650; }
 .sq-scale input:focus-visible + span { outline: 2px solid var(--survey-focus); outline-offset: 3px; }
 .sq-index button { display: grid; grid-template-columns: 4.5rem minmax(0,1fr) 16px; width: 100%; align-items: baseline; text-align: left; gap: 8px; padding: 12px; overflow-wrap: anywhere; font-size: .9375rem; }
+.sq-questions, .sq-index { list-style: none; }
+.sq-index button > bdi { white-space: pre-wrap; }
 .sq-index button > svg { align-self: start; margin-top: 4px; }
 .sq-index small { display: block; margin-top: 3px; color: var(--primary); font-size: .875rem; }
 .sq-index button[aria-current] { background: var(--primary-soft); color: var(--primary); }
@@ -226,7 +233,7 @@
   .sq-tools { margin-block: -10px; }
   .sq-required { min-width: 44px; padding-inline: 4px; }
   .sq-required svg { display: none; }
-  .sq-option { gap: 8px; }
+  .sq-option { column-gap: 8px; }
   .sq-rows { --row-indent: 24px; }
   .sq-option-actions { display: none; }
   .sq-tool.sq-option-menu { display: flex; }

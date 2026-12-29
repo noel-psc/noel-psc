@@ -286,7 +286,7 @@ interface QuestionProps {
 function Question({ english, block, controlId, next, answers, errors, onChange }: QuestionProps) {
   const [review, setReview] = useState<HTMLButtonElement>();
   const { number, material } = block;
-  const { id, title, type, required, maxSelections } = block.question;
+  const { id, label, title, type, required, maxSelections } = block.question;
   const control = controlId(id);
   const grid = isGridType(type);
   // Keep a single reading order for the whole block, even if just one
@@ -305,8 +305,10 @@ function Question({ english, block, controlId, next, answers, errors, onChange }
     <legend>
       <span className="respondent-heading">
         <span>
-          <span className="respondent-number" aria-hidden="true">{number}.</span>
-          <span id={`${control}-label`}>{title.trim() || (english ? `Question ${number}` : `第 ${number} 题`)}</span>
+          <span id={`${control}-label`}>
+            <span className="respondent-number" aria-hidden={!label}>{label ?? `${number}.`}</span>{" "}
+            <span>{title.trim() || (!label && (english ? `Question ${number}` : `第 ${number} 题`))}</span>
+          </span>
           {hint && <span id={`${control}-hint`} className="respondent-required">{hint}</span>}
         </span>
         {material && <button type="button" className="respondent-recall" aria-haspopup="dialog"
@@ -349,7 +351,8 @@ function AnswerField({ english, question, field, number, rowNumber, control, nex
   const placeholder = english ? `Up to ${limit} characters` : `最多 ${limit} 字`;
   const clearButton = !required && !multiple && !limit && value && (
     <button type="button" className="respondent-clear" aria-label={english
-      ? `Clear ${clear} for question ${number}${rowTitle ? `, ${rowTitle}` : ""}` : `清除第 ${number} 题${rowTitle ?? ""}${clear}`}
+      ? `Clear ${clear} for question ${question.label ?? number}${rowTitle ? `, ${rowTitle}` : ""}`
+      : `清除${question.label ?? `第 ${number} 题`}${rowTitle ?? ""}${clear}`}
       onClick={() => { onChange(""); document.getElementById(control)?.focus(); }}>{english ? `Clear ${clear}` : `清除${clear}`}</button>
   );
   const message = invalid && <p id={errorId} role="alert">{error}</p>;
@@ -366,7 +369,7 @@ function AnswerField({ english, question, field, number, rowNumber, control, nex
     const choices = <div className="respondent-choices">
       {fieldOptions(question, row).map((option, index) => {
         const label = option.title.trim() || (english ? `Option ${index + 1}` : `选项 ${index + 1}`);
-        const score = type === "scale" && option.id !== row?.special?.id ? points(index + 1) : "";
+        const score = type === "scale" && option.id !== row?.special?.id && label !== String(index + 1) ? points(index + 1) : "";
         const warning = blocked === option.id && value.length === maxSelections;
         const note = warning ? english ? `Choose up to ${maxSelections}. Deselect one first.` : `最多选 ${maxSelections} 项，请先取消一项。`
           : option.exclusive ? english ? "Select on its own" : "单独选择" : "";

@@ -69,14 +69,14 @@ func (p predicate) validFor(source answerField, v2 bool) bool {
 	case float64:
 		return source.Type == "rating" && p.Op == "lte" && v >= 1 && v <= 5 && v == float64(int(v))
 	case string:
-		return p.Op == "eq" && (source.Type == "single" || source.Type == "matrix" || source.Type == "scale") && source.hasOption(v)
+		return p.Op == "eq" && (source.Type == "single" || source.Type == "matrix" || source.Type == "scale") && source.option(v) != nil
 	case []any:
 		if !v2 || p.Op != "in" || len(v) == 0 || len(v) > maxOptions+1 {
 			return false
 		}
 		for i, raw := range v {
 			id, ok := raw.(string)
-			if !ok || !source.hasOption(id) || slices.Contains(v[:i], raw) {
+			if !ok || source.option(id) == nil || slices.Contains(v[:i], raw) {
 				return false
 			}
 		}
@@ -102,21 +102,53 @@ func (c *condition) matches(answers map[string]string) bool {
 	}
 }
 
+// Each retained field is a possible local source. A non-nil option list
+// restricts that source to choices still possible after earlier pages.
+type localFields map[string]options
+
+func (p predicate) onPage(local localFields, answers map[string]string) (predicate, bool) {
+	available, ok := local[p.Question]
+	if !ok {
+		return predicate{}, p.matches(answers[p.Question])
+	}
+	if available != nil {
+		switch p.Op {
+		case "eq":
+			if available.index(p.Value.(string)) < 0 {
+				return predicate{}, false
+			}
+		case "in":
+			ids := p.Value.([]any)
+			removed := func(id any) bool { return available.index(id.(string)) < 0 }
+			if slices.ContainsFunc(ids, removed) {
+				ids = slices.DeleteFunc(slices.Clone(ids), removed)
+				if len(ids) == 0 {
+					return predicate{}, false
+				}
+				p.Value = ids
+			}
+		}
+	}
+	return p, true
+}
+
 // Earlier pages and fields pruned from this page cannot change in the client.
 // Fold them to constants and leave only predicates on retained local fields.
-func (c condition) onPage(local map[string]bool, answers map[string]string) (condition, bool) {
+func (c condition) onPage(local localFields, answers map[string]string) (condition, bool) {
+	if c.Op == "" {
+		return c, true
+	}
 	if len(c.Rules) == 0 {
-		if c.Op == "" || local[c.Question] {
-			return c, true
-		}
-		return condition{}, c.predicate.matches(answers[c.Question])
+		p, ok := c.predicate.onPage(local, answers)
+		return condition{predicate: p}, ok
 	}
 	all := c.Op == "all"
 	var remaining []predicate
 	for _, rule := range c.Rules {
-		if local[rule.Question] {
-			remaining = append(remaining, rule)
-		} else if rule.matches(answers[rule.Question]) != all {
+		p, ok := rule.onPage(local, answers)
+		if p.Op != "" {
+			remaining = append(remaining, p)
+		} else if ok != all {
 			return condition{}, !all
 		}
 	}

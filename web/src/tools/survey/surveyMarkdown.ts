@@ -46,7 +46,8 @@ function unexpected(text: string, line: number): never {
   else if (text.startsWith("> english") || text.startsWith("#")) hint = "英文版只能写一次，用 > english 开始，下一行紧接 # 英文卷名。";
   else if (text.startsWith("> correct") || text.startsWith("> quote")) hint = "计分或摘引设置只能写一次，请在题干和条件后、选项前写 > correct 选项标识 或 > quote。";
   else if (text.startsWith("> alternative")) hint = "两份材料正文之间单独写一行 > alternative，正文每行都以竖线和空格开头。";
-  else if (text.startsWith("> when")) hint = "每题只能有一条显示条件，请放在题干后、限选数和选项前。行条件需缩进两个空格。";
+  else if (text.trimStart().startsWith("> label")) hint = "原卷题号只能写一次，请在题干下一行顶格写「> label P2(b).」，放在显示条件和其他设置前。";
+  else if (text.trimStart().startsWith("> when")) hint = "每题、每行或每个单选项只能有一条显示条件。整题条件写在题干和题号后，行或选项的条件紧跟对应行或选项，缩进两个空格。";
   else if (text.startsWith("> max")) hint = "限选数只能写一次，请放在题干和条件后、选项前。";
   else if (text.startsWith("  >") || text.startsWith("  -")) hint = "行条件和特殊选项各限一条，请紧跟对应的行，先写条件再写特殊选项。";
   else if (text.startsWith("-")) hint = "共用选项应写在题干和显示条件后、所有行之前。";
@@ -100,6 +101,12 @@ export function readSurveyMarkdown(text: string): FileSource {
     const [, type, id, required, title] = match;
     const q: MarkdownQuestion = { type, id, title, required: Boolean(required) };
     lines.set(path, row);
+    if (rows[row]?.startsWith("> label")) {
+      const marker = rows[row++];
+      if (!marker.startsWith("> label ")) throw new SurveyFileError("原卷题号请写成「> label P2(b).」。", `${path}.label`, row);
+      lines.set(`${path}.label`, row);
+      q.label = marker.slice(8);
+    }
     line = nextLine();
     if (line?.startsWith("> when")) {
       lines.set(`${path}.when`, row);
@@ -132,7 +139,13 @@ export function readSurveyMarkdown(text: string): FileSource {
         const at = `${path}.options[${options.length}]`;
         if (options.length >= limit) throw new SurveyFileError(`本题最多 ${limit} 个选项，请删减选项。`, at, row);
         lines.set(at, row);
-        options.push(readOption(line, at, row));
+        const option = readOption(line, at, row);
+        if (rows[row]?.startsWith("  > when")) {
+          const condition = rows[row++];
+          lines.set(`${at}.when`, row);
+          option.when = readCondition(condition.slice(2), `${at}.when`, row);
+        }
+        options.push(option);
         line = nextLine();
       }
       q.options = options;
@@ -239,11 +252,17 @@ function writePage(lines: string[], page: SurveyPage) {
   if (page.lockAfter) lines.push("> lock");
   for (const q of page.questions) {
     lines.push("", `### [${q.type} ${q.id}${q.required ? " required" : ""}] ${q.title}`);
+    if (q.label !== undefined) lines.push(`> label ${q.label}`);
     if (q.when) lines.push(writeCondition(q.when));
     if (q.maxSelections !== undefined) lines.push(`> max ${q.maxSelections}`);
     if (q.correct) lines.push(`> correct ${q.correct}`);
     if (q.quote) lines.push("> quote");
-    if (q.options) for (const option of q.options) lines.push(writeOption(option));
+    if (q.options) {
+      for (const option of q.options) {
+        lines.push(writeOption(option));
+        if (option.when) lines.push(`  ${writeCondition(option.when)}`);
+      }
+    }
     if (q.rows) {
       for (const row of q.rows) {
         const setting = row.required === undefined ? "" : row.required ? " required" : " optional";

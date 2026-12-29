@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Circle, EllipsisVertical, Minus, Plus, Square } from "lucide-react";
-import { QuestionPanel } from "./QuestionPanel";
+import { ArrowDown, ArrowUp, Circle, EllipsisVertical, GitBranch, Minus, Plus, Square } from "lucide-react";
+import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import type { SurveyOption, SurveyRow } from "./api";
 import { makeOption, optionIssue, pasteOptions } from "./choiceEditing";
-import { isGridType, isMultipleType, maxScale } from "./surveyModel";
+import { isGridType, isMultipleType, maxScale, optionTitleLimit } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 
 interface TextProps {
@@ -62,6 +62,8 @@ export function TextField({ field, label, hint, value, limit, change, report, en
     }} />;
 }
 
+export type ChoiceMenu = { at: number; anchor: HTMLElement; condition?: boolean };
+
 export interface ChoiceProps {
   index: number;
   block: string;
@@ -105,13 +107,14 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
   const Mark = multiple ? Square : Circle;
   const noun = grid ? "列" : "选项";
   const limit = optionIssue(question.type, options.length + 1);
-  const [menu, setMenu] = useState<{ index: number; anchor: HTMLElement }>();
+  const [menu, setMenu] = useState<ChoiceMenu>();
+  function close() { setMenu(undefined); }
   function name(i: number) { return grid ? `第 ${i + 1} 列` : `选项 ${i + 1}`; }
   function field(id: string) { return `${question.id}:${id}`; }
-  function update(next: SurveyOption[], destination: string, typing = false) {
-    const key = field(destination);
+  function update(next: SurveyOption[], destination?: string, typing = false) {
+    const key = destination && field(destination);
     const items = edit.questions.with(index, { ...question, options: next });
-    edit.changeQuestions(items, typing ? { typing: key } : { target: { field: key } });
+    edit.changeQuestions(items, typing ? { typing: key } : key ? { target: { field: key } } : undefined);
   }
   function insert(after: number) {
     if (limit) return report(limit);
@@ -123,14 +126,14 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
     next[to] = options[from];
     next[from] = options[to];
     update(next, options[from].id);
-    setMenu(undefined);
+    close();
   }
   function toggleExclusive(i: number) {
     const option = { ...options[i] };
     if (option.exclusive) delete option.exclusive;
     else option.exclusive = true;
     update(options.with(i, option), option.id);
-    setMenu(undefined);
+    close();
   }
   function actions(i: number, expanded: boolean) {
     const label = `${block}${name(i)}`;
@@ -142,10 +145,38 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
       <button type="button" className={style} aria-label={`下移${label}`} title={`下移${noun}`} disabled={i === options.length-1}
         onClick={() => move(i, i+1)}><ArrowDown size={16}/>{expanded && `下移${noun}`}</button>
       <button type="button" className={style} aria-label={`删除${label}`} disabled={options.length <= 2}
-        title={deletion} onClick={() => { setMenu(undefined); remove(options[i]); }}>
+        title={deletion} onClick={() => { close(); remove(options[i]); }}>
         <Minus size={16}/>{expanded && deletion}
       </button>
     </>;
+  }
+  function settings({ at, anchor, condition }: ChoiceMenu) {
+    const option = options[at];
+    if (condition) return <QuestionPanel title={`${block}${name(at)}的显示条件`} anchor={anchor} onClose={close}>
+      <ConditionForm questions={edit.questions} index={index} when={option.when} confirm={when => {
+        const next = { ...option };
+        if (when) next.when = when;
+        else delete next.when;
+        update(options.with(at, next), option.id);
+        close();
+      }}/>
+    </QuestionPanel>;
+    return <QuestionPanel anchor={anchor} title={`${block} · ${name(at)}`} onClose={close}>
+      {multiple && <>
+        <button type="button" className="sq-item" onClick={() => toggleExclusive(at)}>
+          <Square size={16}/>{option.exclusive ? "取消互斥" : "设为互斥选项"}
+        </button>
+        <p className="sq-setting-note">互斥选项只能单独选择。</p>
+      </>}
+      {!multiple && !scale && <AnalysisCode option={option} correct={question.correct === option.id}
+        change={next => update(options.with(at, next))}/>}
+      {question.type === "single" && hasConditionSource(edit.questions, index) && <>
+        <button type="button" className="sq-item" disabled={!!question.correct}
+          onClick={() => setMenu({ at, anchor, condition: true })}><GitBranch size={17}/>显示条件</button>
+        {question.correct && <p className="sq-setting-note">设置显示条件前，请在题目设置中选「不计分」。</p>}
+      </>}
+      {actions(at, true)}
+    </QuestionPanel>;
   }
   return <div className="sq-options" aria-label={`${block}${grid ? "共用选项" : "选项列表"}`} role="group">
     {(grid || question.maxSelections) && <div className="sq-field-caption">
@@ -158,7 +189,7 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
       return <div className="sq-option" data-score={scale} key={option.id}>
         {scale ? <span className="sq-value">{i + 1} 分</span> : <Mark size={16} aria-hidden/>}
         <TextField label={label} field={field(option.id)} hint={scale ? `${i + 1} 分的含义` : `选项 ${i + 1}`}
-          value={option.title} limit={120} change={title => update(options.with(i, { ...option, title }), option.id, true)}
+          value={option.title} limit={optionTitleLimit} change={title => update(options.with(i, { ...option, title }), option.id, true)}
           report={report} enter={() => insert(i)} pasteLines={(text, start, end) => {
             const result = pasteOptions(options, i, text, start, end, question.type);
             if (typeof result === "string") report(result);
@@ -171,21 +202,13 @@ export function OptionFields({ index, block, edit, visible, remove, report }: Ch
           <div className="sq-option-actions">{actions(i,false)}</div>
           <button type="button" className={scale ? "sq-tool sq-option-menu" : "sq-tool"} aria-label={`${label}操作`}
             title={multiple ? "设置互斥或调整选项" : scale ? "调整列" : `设置分析码或调整${noun}`} aria-haspopup="dialog"
-            onClick={event => setMenu({ index: i, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
+            onClick={event => setMenu({ at: i, anchor: event.currentTarget })}><EllipsisVertical size={16}/></button>
         </div>
+        {option.when && <DisplayRule questions={edit.questions} when={option.when} label={label}
+          open={anchor => setMenu({ at: i, anchor, condition: true })}/>}
       </div>;
     })}
-    {visible && menu && <QuestionPanel anchor={menu.anchor} title={`${block} · ${name(menu.index)}`} onClose={() => setMenu(undefined)}>
-      {multiple && <>
-        <button type="button" className="sq-item" onClick={() => toggleExclusive(menu.index)}>
-          <Square size={16}/>{options[menu.index].exclusive ? "取消互斥" : "设为互斥选项"}
-        </button>
-        <p className="sq-setting-note">互斥选项只能单独选择。</p>
-      </>}
-      {!multiple && !scale && <AnalysisCode option={options[menu.index]} correct={question.correct === options[menu.index].id}
-        change={option => edit.changeQuestions(edit.questions.with(index, { ...question, options: options.with(menu.index, option) }))}/>}
-      {actions(menu.index,true)}
-    </QuestionPanel>}
+    {visible && menu && settings(menu)}
     <button className="sq-action sq-add-option" type="button" onClick={() => insert(options.length-1)} disabled={!!limit}>
       {limit || <><Plus size={15}/>添加{noun}</>}
     </button>

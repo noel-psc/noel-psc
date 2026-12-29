@@ -11,10 +11,13 @@ import (
 )
 
 const (
-	maxOptions  = 30
-	maxFields   = 200
-	maxPages    = 12
-	studyFormat = "noel-survey/3"
+	maxOptions       = 30
+	maxFields        = 200
+	maxPages         = 12
+	maxOptionTitle   = 240
+	maxQuestionTitle = 600
+	maxQuestionLabel = 24
+	studyFormat      = "noel-survey/3"
 )
 
 var (
@@ -44,6 +47,7 @@ type question struct {
 	ID            string           `json:"id"`
 	Type          string           `json:"type"`
 	Title         *string          `json:"title"`
+	Label         optional[string] `json:"label,omitzero"`
 	Required      *bool            `json:"required"`
 	Options       options          `json:"options,omitempty"`
 	Rows          rows             `json:"rows,omitempty"`
@@ -60,6 +64,7 @@ type options []option
 type option struct {
 	ID        string         `json:"id"`
 	Title     *string        `json:"title"`
+	When      condition      `json:"when,omitzero"`
 	Exclusive optional[bool] `json:"exclusive,omitzero"`
 	Code      optional[int]  `json:"code,omitzero"`
 }
@@ -132,8 +137,8 @@ func (o options) validate(number int, publish bool) error {
 			return invalid(fmt.Sprintf("第 %d 题第 %d 个选项的标识无效或重复", number, j+1))
 		}
 		ids[opt.ID] = true
-		if !validTitle(opt.Title, 120, publish) {
-			return invalid(fmt.Sprintf("第 %d 题第 %d 个选项需要 1 至 120 字", number, j+1))
+		if !validTitle(opt.Title, maxOptionTitle, publish) {
+			return invalid(fmt.Sprintf("第 %d 题第 %d 个选项需要 1 至 %d 字", number, j+1, maxOptionTitle))
 		}
 		if publish {
 			title := strings.TrimSpace(*opt.Title)
@@ -171,7 +176,8 @@ func (q *question) validateRows(number int, publish bool, previous map[string]an
 			continue
 		}
 		s := &r.Special.value
-		if q.Type == "matrix_multiple" || s.Exclusive.set || !idPattern.MatchString(s.ID) || q.Options.index(s.ID) >= 0 || !validTitle(s.Title, 120, publish) {
+		if q.Type == "matrix_multiple" || s.Exclusive.set || s.When.Op != "" || !idPattern.MatchString(s.ID) ||
+			q.Options.index(s.ID) >= 0 || !validTitle(s.Title, maxOptionTitle, publish) {
 			return invalid(fmt.Sprintf("第 %d 题第 %d 行的特殊选项无效", number, i+1))
 		}
 		if publish {
@@ -187,8 +193,8 @@ func (q *question) validateRows(number int, publish bool, previous map[string]an
 }
 
 func (q *question) validate(number int, publish, v2 bool, previous map[string]answerField) error {
-	if !validTitle(q.Title, 300, publish) {
-		return invalid(fmt.Sprintf("第 %d 题需要 1 至 300 字的题干", number))
+	if !validTitle(q.Title, maxQuestionTitle, publish) {
+		return invalid(fmt.Sprintf("第 %d 题需要 1 至 %d 字的题干", number, maxQuestionTitle))
 	}
 	if !q.When.valid(previous, v2) {
 		return invalid(fmt.Sprintf("第 %d 题的显示条件无效，请检查前面的作答项", number))
@@ -272,7 +278,16 @@ func (o option) validCode(enabled bool) bool {
 	return !o.Code.set || enabled && (o.Code.value == 96 || o.Code.value == 97)
 }
 
-func (q *question) validateStudy(study, publish bool) error {
+func (q *question) validateStudy(study, publish bool, previous map[string]answerField) error {
+	if q.Label.set {
+		label := q.Label.value
+		if !study || q.Type == "material" {
+			return invalid("原卷题号只能用于第 3 版问卷的作答题")
+		}
+		if label == "" || utf8.RuneCountInString(label) > maxQuestionLabel || strings.TrimSpace(label) != label || strings.ContainsAny(label, "\r\n\v\f\u0085\u2028\u2029") {
+			return invalid(fmt.Sprintf("原卷题号需要 1 至 %d 字，不能换行或在首尾留空白", maxQuestionLabel))
+		}
+	}
 	if q.Alternative.set && (!study || q.Type != "material" || q.When.Op != "" || !validBody(q.Alternative.value, publish) ||
 		publish && strings.TrimSpace(q.Body.value) == strings.TrimSpace(q.Alternative.value)) {
 		return invalid("第二份正文只用于无条件展示的研究材料，两份正文须不同")
@@ -286,7 +301,16 @@ func (q *question) validateStudy(study, publish bool) error {
 			return invalid("正确选项须属于无条件展示的必答单选题，不能带特殊分析码")
 		}
 	}
-	for _, opt := range q.Options {
+	for i := range q.Options {
+		opt := &q.Options[i]
+		if opt.When.Op != "" {
+			if !study || q.Type != "single" || q.Correct.set {
+				return invalid("选项显示条件只用于第 3 版问卷的非计分单选题")
+			}
+			if !opt.When.valid(previous, true) {
+				return invalid(fmt.Sprintf("第 %d 个选项的显示条件无效，请检查前面的作答项", i+1))
+			}
+		}
 		if !opt.validCode(study && (q.Type == "single" || q.Type == "matrix")) {
 			return invalid("普通选项仅在研究卷的单选题或单选矩阵中可标为 96 或 97")
 		}
@@ -349,7 +373,7 @@ func (d definition) validateEdition(publish bool) error {
 			if err := item.validate(number, publish, d.Format != "noel-survey/1", previous); err != nil {
 				return err
 			}
-			if err := item.validateStudy(study, publish); err != nil {
+			if err := item.validateStudy(study, publish, previous); err != nil {
 				return invalid(fmt.Sprintf("第 %d 项：%s", number, err))
 			}
 			if item.Alternative.set {

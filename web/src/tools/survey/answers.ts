@@ -59,6 +59,23 @@ function applies(sources: Sources, when?: SurveyCondition) {
   return when.op === "any" ? when.rules.some(rule => matches(sources, rule)) : when.rules.every(rule => matches(sources, rule));
 }
 
+// Render and validate the same choices. Keep the original definition intact
+// so a change to an earlier answer can reveal options again.
+function applicableQuestion(question: SurveyQuestion, sources: Sources) {
+  if (!applies(sources, question.when)) return;
+  if (question.type !== "single") return question;
+  const options = question.options;
+  if (!options?.length) return;
+  let available: SurveyOption[] | undefined;
+  for (let i = 0; i < options.length; i++) {
+    const option = options[i];
+    if (!applies(sources, option.when)) available ??= options.slice(0, i);
+    else available?.push(option);
+  }
+  if (!available) return question;
+  return available.length ? { ...question, options: available } : undefined;
+}
+
 type Field = { key: string; row?: SurveyRow; required: boolean; error: string; tooLong?: true };
 
 export interface AnswerPath {
@@ -78,9 +95,10 @@ export function answerPath(questions: SurveyQuestion[], input: Answers, language
   let answered = 0;
   let number = 0;
   let material: SurveyQuestion | undefined;
-  for (const question of questions) {
+  for (const original of questions) {
+    const question = applicableQuestion(original, sources);
+    if (!question) continue;
     const { type, required } = question;
-    if (!applies(sources, question.when)) continue;
     // Resolve all row conditions before adding any sources from this block.
     const fields: Field[] = [];
     if (isGridType(type)) {
@@ -93,7 +111,7 @@ export function answerPath(questions: SurveyQuestion[], input: Answers, language
     } else if (type !== "material") {
       fields.push({ key: question.id, required, error: "" });
     }
-    const here = !page || page.questions.includes(question);
+    const here = !page || page.questions.includes(original);
     const limit = type === "short" || type === "long" ? textLimits[type] : 0;
     for (const field of fields) {
       const { key, row } = field;

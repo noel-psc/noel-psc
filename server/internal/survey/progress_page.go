@@ -1,7 +1,6 @@
 package survey
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/noel-psc/noel-psc/server/internal/store"
@@ -35,11 +34,35 @@ func (d definition) quoteTitles() []string {
 	for _, p := range d.Pages {
 		for i := range p.Questions {
 			if q := &p.Questions[i]; q.Quote.value {
-				titles = append(titles, *q.Title)
+				title := *q.Title
+				if q.Label.value != "" {
+					title = q.Label.value + " " + title
+				}
+				titles = append(titles, title)
 			}
 		}
 	}
 	return titles
+}
+
+// Share the frozen options until one needs redaction or condition folding.
+func (o options) onPage(local localFields, answers map[string]string) options {
+	for i := range o {
+		if !o[i].Code.set && o[i].When.Op == "" {
+			continue
+		}
+		kept := make(options, i, len(o))
+		copy(kept, o[:i])
+		for _, opt := range o[i:] {
+			if rule, ok := opt.When.onPage(local, answers); ok {
+				opt.When = rule
+				opt.Code = optional[int]{}
+				kept = append(kept, opt)
+			}
+		}
+		return kept
+	}
+	return o
 }
 
 func (d definition) step(a store.SurveyAttempt, answers map[string]string) surveyStep {
@@ -54,7 +77,7 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string) surve
 	if int(a.PageIndex) == len(d.Pages)-1 {
 		step.QuoteTitles = d.quoteTitles()
 	}
-	local := make(map[string]bool)
+	local := make(localFields)
 	for _, item := range src.Questions {
 		when, visible := item.When.onPage(local, answers)
 		if !visible {
@@ -75,9 +98,20 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string) surve
 			}
 			item.Rows = kept
 		}
+		var restricted options
+		if len(item.Options) > 0 {
+			kept := item.Options.onPage(local, answers)
+			if len(kept) == 0 {
+				continue
+			}
+			if len(kept) < len(item.Options) {
+				restricted = kept
+			}
+			item.Options = kept
+		}
 		for j := range item.fieldCount() {
 			key := item.field(j).key
-			local[key] = true
+			local[key] = restricted
 			if value := answers[key]; value != "" {
 				if item.Type == "multiple" || item.Type == "matrix_multiple" {
 					step.Answers[key] = strings.Split(value, ",")
@@ -95,15 +129,6 @@ func (d definition) step(a store.SurveyAttempt, answers map[string]string) surve
 		}
 		item.Quote = optional[bool]{}
 		item.Correct = optional[string]{}
-		for i := range item.Options {
-			if item.Options[i].Code.set {
-				item.Options = slices.Clone(item.Options)
-				for j := i; j < len(item.Options); j++ {
-					item.Options[j].Code = optional[int]{}
-				}
-				break
-			}
-		}
 		step.Page.Questions = append(step.Page.Questions, item)
 	}
 	return step

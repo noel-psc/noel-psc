@@ -7,7 +7,7 @@ import { surveyApi, surveyUrl, type PublishSurvey, type SurveyBatch, type Survey
 import { SurveyBatchResults } from "./SurveyBatchResults";
 import "./survey-batches.css";
 import { publishIssue } from "./definition";
-import { allQuestions, surveySize } from "./surveyModel";
+import { allQuestions, noticeLimit, surveySize } from "./surveyModel";
 import { purposeNames } from "./studyData";
 
 interface Props {
@@ -97,8 +97,8 @@ function BatchManager(props: Props) {
   const study = definition.format === "noel-survey/3";
   const trimmed = notice.trim();
   const en = englishNotice.trim();
-  const tooLong = trimmed.length > 600 && Array.from(trimmed).length > 600;
-  const englishTooLong = en.length > 600 && Array.from(en).length > 600;
+  const tooLong = trimmed.length > noticeLimit && Array.from(trimmed).length > noticeLimit;
+  const englishTooLong = en.length > noticeLimit && Array.from(en).length > noticeLimit;
 
   async function publish() {
     if (busy || issue || tooLong || englishTooLong) return;
@@ -196,14 +196,14 @@ function BatchManager(props: Props) {
                 placeholder="说明收集人、反馈用途和联系方式。"
                 aria-invalid={tooLong} value={notice} readOnly={busy || !!retry}
                 onChange={(event) => { setNotice(event.target.value); setFailure(""); }} />
-              {tooLong && <p role="alert" className="workspace-error">用途与联系方式最多 600 字。</p>}
+              {tooLong && <p role="alert" className="workspace-error">用途与联系方式最多 {noticeLimit} 字。</p>}
               {definition.english && <>
                 <label htmlFor="survey-english-notice">英文用途与联系方式</label>
                 <textarea id="survey-english-notice" required lang="en" className="site-input" rows={3} autoComplete="off"
                   placeholder="Who is collecting responses, why and how to get in touch."
                   aria-invalid={englishTooLong} value={englishNotice} readOnly={busy || !!retry}
                   onChange={event => { setEnglishNotice(event.currentTarget.value); setFailure(""); }}/>
-                {englishTooLong && <p role="alert" className="workspace-error">英文用途与联系方式最多 600 字。</p>}
+                {englishTooLong && <p role="alert" className="workspace-error">英文用途与联系方式最多 {noticeLimit} 字。</p>}
               </>}
             </div>
             <div>

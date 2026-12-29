@@ -1,4 +1,4 @@
-import type { SurveyCondition, SurveyPage, SurveyQuestion, SurveyRow } from "./api";
+import type { SurveyCondition, SurveyPage, SurveyQuestion } from "./api";
 import { answerKey, blockLabel, maxPages, predicates } from "./surveyModel";
 
 // A lock belongs to the break after the last block. Splitting a page keeps
@@ -48,6 +48,10 @@ function references(when: SurveyCondition | undefined, key: string, optionId?: s
 
 function dependent(question: SurveyQuestion, source: string) {
   if (references(question.when, source)) return "";
+  if (question.type === "single") {
+    const option = question.options!.findIndex(item => references(item.when, source));
+    if (option >= 0) return `选项 ${option + 1}`;
+  }
   const row = question.rows?.findIndex(item => references(item.when, source));
   if (row !== undefined && row >= 0) return `第 ${row + 1} 行`;
 }
@@ -81,19 +85,26 @@ export function moveQuestion(questions: SurveyQuestion[], from: number, to: numb
 }
 
 // Removing a clause from a group would silently change the meaning of the rest.
+function detachItems<T extends { when?: SurveyCondition }>(items: T[], key: string, optionId?: string) {
+  let next: T[] | undefined;
+  for (let i = 0; i < items.length; i++) {
+    if (!references(items[i].when, key, optionId)) continue;
+    next ??= items.slice();
+    next[i] = { ...items[i] };
+    delete next[i].when;
+  }
+  return next;
+}
+
 function detach(question: SurveyQuestion, key: string, optionId?: string) {
   const clearBlock = references(question.when, key, optionId);
-  let rows: SurveyRow[] | undefined;
-  question.rows?.forEach((row, i, original) => {
-    if (!references(row.when, key, optionId)) return;
-    rows ??= original.slice();
-    rows[i] = { ...row };
-    delete rows[i].when;
-  });
-  if (!clearBlock && !rows) return question;
+  const rows = question.rows && detachItems(question.rows, key, optionId);
+  const options = question.type === "single" && detachItems(question.options!, key, optionId);
+  if (!clearBlock && !rows && !options) return question;
   const next = { ...question };
   if (clearBlock) delete next.when;
   if (rows) next.rows = rows;
+  if (options) next.options = options;
   return next;
 }
 
