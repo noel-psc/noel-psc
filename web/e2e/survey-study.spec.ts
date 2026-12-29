@@ -105,6 +105,13 @@ async function researchPath(browser: Browser, link: string, lang: SurveyLanguage
     await radio(reader, yes ? (en ? "Pine Island" : "松岛") : (en ? "East pier" : "东码头")).check();
     await radio(reader, en ? "It is free" : "免费").check();
     await radio(reader, yes ? (en ? "Inside the clock tower" : "钟楼里") : (en ? "Not sure" : "不确定")).last().check();
+    if (en) {
+      await action(reader, "Scale labels");
+      await expect(reader.getByRole("listitem")).toHaveText([
+        "1 point Strongly disagree", "2 points Disagree", "3 points Neutral", "4 points Agree", "5 points Strongly agree",
+      ]);
+      await action(reader, "Hide labels");
+    }
     const special = radio(reader, en ? "I have not seen one and cannot judge" : "没见过，无法判断");
     await special.check();
     await button(reader, en ? "Review passage" : "回看材料").last().click();

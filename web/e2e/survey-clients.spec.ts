@@ -48,14 +48,37 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
       expect(mark.height).toBeGreaterThanOrEqual(44);
     }
     const select = (row: number, value: string) => rows.nth(row).locator(`input[value="${value}"]`).check();
+    const labels = reader.locator(".scale-columns span");
+    await expect(labels).toHaveText(["完全不同意", "不太同意", "一般", "比较同意", "完全同意"]);
+    const columns = await labels.evaluateAll(nodes => nodes.map(node => {
+      const { x, width } = node.getBoundingClientRect();
+      return Math.round(x + width / 2);
+    }));
+    expect(columns).toEqual(special.slice(0, 5).map(mark => mark.center));
+    const completion = reader.getByRole("img", { name: /量表已答/ });
+    await expect(completion).toHaveAccessibleName("量表已答 0 / 8 行");
     await select(0, "s1");
-    await button(reader, "各档含义").click();
-    await expect(reader.getByRole("listitem")).toHaveText(["1 分 完全不同意", "2 分 不太同意", "3 分 一般", "4 分 比较同意", "5 分 完全同意"]);
-    await button(reader, "收起说明").click();
     await rows.first().getByRole("radio").first().press("ArrowRight");
     await expect(rows.first().getByRole("radio", { name: "2 分 不太同意" })).toBeChecked();
     await reader.getByRole("textbox").fill("临时追问");
-    await select(0, "s4");
+    const first = rows.first();
+    await first.evaluate(node => node.scrollIntoView({ block: "center" }));
+    const ticks = await marks(first);
+    const y = ticks[0].y + ticks[0].height / 2;
+    const drag = async () => {
+      await reader.mouse.move(ticks[1].center, y);
+      await reader.mouse.down();
+      await reader.mouse.move(ticks[3].center, y, { steps: 4 });
+      await expect(first.getByRole("radio", { name: "2 分 不太同意" })).toBeChecked();
+      await expect(reader.getByRole("textbox")).toHaveValue("临时追问");
+    };
+    await drag();
+    await reader.mouse.move(3, y);
+    await reader.mouse.up();
+    await expect(reader.getByRole("textbox")).toHaveValue("临时追问");
+    await drag();
+    await reader.mouse.up();
+    await expect(first.getByRole("radio", { name: "4 分 比较同意" })).toBeChecked();
     await expect(reader.getByRole("textbox")).toHaveCount(0);
     await select(1, "s1");
     await select(2, "unknown");
@@ -64,10 +87,10 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
     await select(4, "s2");
     await select(6, "s5");
     await select(7, "s3");
-    await button(reader, "各档含义").click();
-    await expect(button(reader, "收起说明")).toBeInViewport();
-    await expect(reader.getByRole("listitem").first()).toBeInViewport();
-    await button(reader, "收起说明").click();
+    await expect(completion).toHaveAccessibleName("量表已答 7 / 8 行");
+    await expect(completion).toBeInViewport();
+    await expect(completion.locator("[data-filled=false]")).toHaveCount(1);
+    await expect(completion.locator("i").nth(5)).toHaveAttribute("data-filled", "false");
     await expect(rows.last().getByRole("radio", { checked: true })).toBeInViewport();
     await expectPageToFit(reader);
     await reader.reload();
@@ -77,6 +100,7 @@ test("eight judgments retain scale positions, neutral choices, missing reasons a
     await button(reader, "下一页").click();
     await expect(rows.nth(5).getByRole("radio").first()).toBeFocused();
     await select(5, "s5");
+    await expect(completion).toHaveAccessibleName("量表已答 8 / 8 行");
     const last = await marks(rows.nth(7));
     expect(last.map(m => m.center)).toEqual(special.slice(0, 5).map(m => m.center));
     await button(reader, "下一页").click();
