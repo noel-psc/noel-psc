@@ -1,13 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { useWorkspace } from "../../access/WorkspaceSession";
 import { Modal } from "../../components/Modal";
-import { ApiError } from "../../lib/api";
-import { surveyApi, type SurveyAnalysis, type SurveyBatch, type SurveyDefinition, type SurveyEdition, type SurveyLanguage, type SurveyStudyStats } from "./api";
-import { ScoreBreakdown } from "./ScoreBreakdown";
-import { scoredKeys } from "./scoring";
-import { purposeNames, studyFile, type StudyFileFormat } from "./studyData";
+import type { SurveyBatch, SurveyDefinition, SurveyLanguage, SurveyStudyStats } from "./api";
+import { purposeNames, type StudyFileFormat } from "./studyData";
+import type { ExportUpdate, RecordExport } from "./recordDownload.worker";
 import { saveSurveyFile } from "./saveSurveyFile";
+import { ResponseReview } from "./ResponseReview";
 import { hasShuffle } from "./shuffle";
 
 interface ExportProps {
@@ -18,196 +15,108 @@ interface ExportProps {
 }
 
 const files = {
-  json: ["分析包 JSON", "含问卷原文、两组材料、计分键和逐份答案，不含开放题原话。"],
-  csv: ["答卷表 CSV", "每行一份答卷。用题目和行标识对齐两版，保留选项值、作答状态与得分，不含原话。"],
-  quotes: ["获准摘引 JSON", "仅含明确同意且列入许可范围的原话。公开引用前还要检查文字中是否有身份线索。"],
+  xlsx: ["答卷 Excel", "一份一行，列出题干与实际选项。附变量说明和发放信息，计分另表存放。"],
+  csv: ["答卷表 CSV", "用于数据处理。保留选项编码、作答状态与已配置的分数，不含文字原文。"],
+  json: ["分析包 JSON", "含发布时的完整文稿、规则和逐份记录，适合程序读取。"],
+  quotes: ["获准摘引 JSON", "只含本人同意且在许可范围内的回答。引用前请去除身份线索。"],
 } as const;
 
-function StudyDownload({ code, batch, definition, onUnauthorized, close }: ExportProps & { close: () => void }) {
-  const [format, setFormat] = useState<StudyFileFormat>("json");
+function RecordDownload({ code, batch, definition, onUnauthorized, close }: ExportProps & { close: () => void }) {
+  const [format, setFormat] = useState<StudyFileFormat | "xlsx">("xlsx");
+  const [include, setInclude] = useState(false);
   const [error, setError] = useState("");
   const [count, setCount] = useState<number>();
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
+  const pending = useRef<Worker | null>(null);
+  useLayoutEffect(() => () => {
+    pending.current?.terminate();
+    pending.current = null;
   }, []);
-  const hasQuotes = [definition, definition.english].some(edition => edition?.pages.some(page => page.questions.some(q => q.quote)));
+  const editions = [definition, definition.english];
+  const hasQuotes = editions.some(edition => edition?.pages.some(p => p.questions.some(q => q.quote)));
+  const hasText = editions.some(edition => edition?.pages.some(p => p.questions.some(q => q.type === "short" || q.type === "long")));
+  const mayInclude = batch.individual && hasText && (format === "xlsx" || format === "json");
+  const internal = !!mayInclude && include;
+  const purpose = batch.purpose ? purposeNames[batch.purpose] : "问卷";
 
-  async function download() {
+  function download() {
+    if (pending.current) return;
     setError("");
     setCount(0);
-    const out = studyFile(batch, definition, format);
-    try {
-      let before: number | undefined;
-      let received = 0;
-      do {
-        const page = await surveyApi.analysis(code, batch.id, format === "quotes", before);
-        if (!mounted.current) return;
-        out.append(page.items);
-        received += page.items.length;
-        setCount(received);
-        before = page.nextBefore;
-      } while (before !== undefined);
-      const name = `${purposeNames[batch.purpose!]}-${batch.id.slice(-5)}-${files[format][0].split(" ")[0]}-${batch.title}`;
-      saveSurveyFile(name, format === "csv" ? "csv" : "json", out.finish());
-      close();
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) return onUnauthorized();
+    function fail(status: number) {
+      pending.current?.terminate();
+      pending.current = null;
+      if (status === 401 || status === 403) return onUnauthorized();
       setCount(undefined);
-      setError(cause instanceof ApiError && cause.status === 404 ? "这批问卷已过期或被删除。" : "未能读完本批次，未生成文件。请检查网络后重试。");
+      setError(status === 404 ? "这批问卷或答卷已过期或被删除。" : "导出未完成，未保存文件。请检查网络后重试。");
+    }
+    try {
+      const task = new Worker(new URL("./recordDownload.worker.ts", import.meta.url), { type: "module" });
+      pending.current = task;
+      task.onerror = task.onmessageerror = () => { if (pending.current === task) fail(0); };
+      task.onmessage = ({ data }: MessageEvent<ExportUpdate>) => {
+        if (pending.current !== task) return;
+        if ("count" in data) return setCount(data.count);
+        if ("error" in data) return fail(data.error);
+        if (document.hidden) return close();
+        const kind = format === "xlsx" ? "原始答卷" : files[format][0].split(" ")[0];
+        const name = `${internal ? "内部原话-" : ""}${purpose}-${batch.id.slice(-5)}-${kind}-${batch.title}`;
+        if (data.file instanceof Blob) saveSurveyFile(name, "xlsx", data.file);
+        else saveSurveyFile(name, format === "csv" ? "csv" : "json", data.file);
+        close();
+      };
+      task.postMessage({ code, batch, definition, format, internal } satisfies RecordExport);
+    } catch (cause) {
+      if (!(cause instanceof DOMException)) throw cause;
+      fail(0);
     }
   }
-  return <Modal title="导出研究数据" onClose={close}>
-    <p>{purposeNames[batch.purpose!]} · {batch.id.slice(-5)}　{batch.englishId ? "中英文两个入口" : "中文入口"}的已交答卷</p>
+
+  return <Modal title="导出答卷" onClose={close}>
+    <p><bdi>{batch.title}</bdi> · {purpose} {batch.id.slice(-5)}</p>
+    <p className="survey-batch-note">{batch.englishId ? "包含中文和英文两个入口的已交答卷。" : "包含本批次已交答卷。"}以开始下载时为准。</p>
     <fieldset className="study-formats" disabled={count !== undefined}>
       <legend className="sr-only">文件内容</legend>
-      {(["json", "csv", "quotes"] as const).map(key => (key !== "quotes" || hasQuotes) && <label key={key}>
+      {(["xlsx", "csv", "json", "quotes"] as const).map(key => (key !== "quotes" || hasQuotes) && <label key={key}>
         <input type="radio" name="study-file" aria-label={files[key][0]} checked={format === key}
-          onChange={() => { setFormat(key); setError(""); }}/>
+          onChange={() => { setFormat(key); setInclude(false); setError(""); }}/>
         <span>{files[key][0]}<small>{files[key][1]}</small></span>
       </label>)}
+      {mayInclude && <label>
+        <input type="checkbox" checked={include} onChange={event => setInclude(event.target.checked)} aria-label="包含开放题原文"/>
+        <span>包含开放题原文<small>仅供本次内部使用。包括未授权公开摘引的回答，不能据此公开或转发。</small></span>
+      </label>}
     </fieldset>
+    {format !== "quotes" && !internal && hasText && <p className="survey-batch-note">本文件不含开放题原话。</p>}
     {format !== "quotes" && (hasShuffle(definition) || definition.english && hasShuffle(definition.english)) &&
-      <p className="survey-batch-note">启用随机顺序的版本会列出每份答卷的最终题序和选项顺序，不含改答前的分支。</p>}
-    <p className="survey-batch-note">文件保存到本机后不再受工作台口令保护。摘引许可不代表可以转发答卷。</p>
+      <p className="survey-batch-note">随机顺序只记录最终题序和选项顺序，不含改答前的分支。</p>}
+    <p className="survey-batch-note">下载的文件不受工作台口令保护，到期不会自动删除。</p>
     {error && <p role="alert" className="workspace-error">{error}</p>}
     <div className="survey-batch-row mt-4">
       <button type="button" className="site-control px-3" onClick={close}>取消</button>
-      {count === undefined ? <button type="button" className="workspace-primary" onClick={() => void download()}>下载文件</button>
-        : <p role="status">已读取 {count} 份…</p>}
+      {count === undefined ? <button type="button" className="workspace-primary" onClick={download}>
+        {internal ? "下载内部存档" : "下载文件"}
+      </button> : <p role="status">已读取 {count} 份…</p>}
     </div>
   </Modal>;
 }
 
-interface ReviewPage extends SurveyAnalysis {
-  cursors: number[];
-  index: number;
-}
-
-interface ReviewRequest {
-  cursors: number[];
-  last: boolean;
-  error?: string;
-}
-
-function ReviewScores({ code, batch, language, edition, onUnauthorized }: Omit<ExportProps, "definition"> & {
-  language: SurveyLanguage; edition: SurveyEdition;
-}) {
-  const [page, setPage] = useState<ReviewPage>();
-  const [request, setRequest] = useState<ReviewRequest>();
-  const revision = useRef(0);
-  useLayoutEffect(() => () => { revision.current++; }, []);
-
-  function close() {
-    revision.current++;
-    setPage(undefined);
-    setRequest(undefined);
-  }
-
-  // Keep only the current page and the cursors needed to return to newer pages.
-  async function load(cursors: number[], last = false) {
-    const current = ++revision.current;
-    setRequest({ cursors, last });
-    try {
-      const data = await surveyApi.analysis(code, batch.id, false, cursors.at(-1), language);
-      if (current !== revision.current) return;
-      if (data.items.some(record => record.language !== language)) {
-        setRequest({ cursors, last, error: "答卷语言与当前入口不符，请重新读取。" });
-        return;
-      }
-      setPage({ ...data, cursors, index: last ? data.items.length - 1 : 0 });
-      setRequest(undefined);
-    } catch (cause) {
-      if (current !== revision.current) return;
-      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-        close();
-        onUnauthorized();
-        return;
-      }
-      const error = cause instanceof ApiError && cause.status === 404
-        ? "这批问卷已过期或被删除。" : "读取答卷失败，请检查网络后重试。";
-      setRequest({ cursors, last, error });
-    }
-  }
-
-  function controls({ items, index, cursors, nextBefore }: ReviewPage) {
-    const loading = request !== undefined && !request.error;
-    const previous = cursors.length > 0;
-    const next = nextBefore !== undefined;
-    const { id, variant } = items[index];
-    function nextPage() {
-      if (nextBefore !== undefined) void load([...cursors, nextBefore]);
-    }
-    function select(at: number) {
-      if (at < 0) return void load(cursors.slice(0, -1), true);
-      if (at === items.length) return nextPage();
-      setRequest(undefined);
-      setPage({ items, cursors, nextBefore, index: at });
-    }
-    return <div className="survey-score-pager">
-      <div className="survey-batch-row">
-        <div className="survey-record-field">研究编号
-          {items.length === 1 ? <code>{id}</code> : <div className="site-input survey-record-picker">
-            <code aria-hidden>{id}</code><ChevronDown size={16} aria-hidden/>
-            <select aria-label="研究编号" value={id} disabled={loading} onChange={event => select(event.currentTarget.selectedIndex)}>
-              {items.map(record => <option key={record.id} value={record.id}>{record.id}</option>)}
-            </select>
-          </div>}
-        </div>
-        {(previous || next || items.length > 1) && <div className="survey-link-actions">
-          <button type="button" className="site-btn-secondary" disabled={loading || !index && !previous}
-            onClick={() => select(index - 1)}>上一份</button>
-          <button type="button" className="site-btn-secondary" disabled={loading || index === items.length - 1 && !next}
-            onClick={() => select(index + 1)}>下一份</button>
-        </div>}
-      </div>
-      <div className="survey-batch-row">
-        <p className="survey-batch-note" role="status">{language === "en" ? "英文" : "中文"}入口{variant && ` · 材料 ${variant}`}
-          {(previous || next || items.length > 1) && `，第 ${cursors.length + 1} 页，本页第 ${index + 1} / ${items.length} 份，最新在前`}</p>
-        {(previous || next) && <div className="survey-link-actions">
-          <button type="button" className="site-btn-secondary" disabled={loading || !previous}
-            onClick={() => void load(cursors.slice(0, -1))}>上一页</button>
-          <button type="button" className="site-btn-secondary" disabled={loading || !next}
-            onClick={nextPage}>下一页</button>
-        </div>}
-      </div>
-    </div>;
-  }
-
-  const record = page?.items[page.index];
-  return <>
-    <button type="button" className="site-btn-secondary" aria-haspopup="dialog" onClick={() => void load([])}>逐份核分</button>
-    {(page || request) && <Modal wide title="逐份核分" onClose={close}>
-      {page && record && controls(page)}
-      {request && (request.error ? <div className="survey-batch-row">
-        <p role="alert" className="workspace-error">{request.error}</p>
-        <button type="button" className="site-btn-secondary" onClick={() => void load(request.cursors, request.last)}>重试</button>
-      </div> : <p role="status">正在读取答卷…</p>)}
-      {page && !record && <p role="status">这个入口还没有收到答卷。</p>}
-      {record && <ScoreBreakdown key={record.id} edition={edition} record={record}/>}
-    </Modal>}
-  </>;
-}
-
-export function StudyResults({ stats, total, askQuote, language, ...props }: ExportProps & {
-  stats: SurveyStudyStats; total: number; askQuote: boolean; language: SurveyLanguage;
-}) {
+export function RecordActions({ total, language, ...props }: ExportProps & { total: number; language: SurveyLanguage }) {
   const [downloading, setDownloading] = useState(false);
-  const { status, concealed, error } = useWorkspace();
   const edition = language === "en" ? props.definition.english : props.definition;
-  const review = total > 0 && status?.unlocked && !concealed && !error && edition && scoredKeys(edition).size > 0 &&
-    <ReviewScores key={`${props.code}:${props.batch.id}:${language}`} {...props} language={language} edition={edition}/>;
-  const download = <button className="site-btn-secondary" type="button" onClick={() => setDownloading(true)}>导出研究数据</button>;
+  return <div className="survey-link-actions record-actions">
+    {total > 0 && edition && <ResponseReview code={props.code} batch={props.batch} edition={edition}
+      language={language} onUnauthorized={props.onUnauthorized}/>}
+    <button className="workspace-primary" type="button" aria-haspopup="dialog" onClick={() => setDownloading(true)}>导出答卷</button>
+    {downloading && <RecordDownload {...props} close={() => setDownloading(false)}/>}
+  </div>;
+}
+
+export function StudyResults({ stats, total, askQuote }: { stats: SurveyStudyStats; total: number; askQuote: boolean }) {
   const max = Object.keys(stats.correctCounts).length;
   const { allow, deny, unset } = stats.quoteCounts;
   const { web, wechat, unknown } = stats.clientCounts;
-  return <section aria-label="研究进度" className="survey-study">
-    <div className="survey-batch-row">
-      <div>开始 {stats.started} 份，未交回 {stats.started - total} 份</div>
-      {review ? <div className="survey-link-actions">{review}{download}</div> : download}
-    </div>
+  return <section aria-label="回收情况" className="survey-study">
+    <p>开始 {stats.started} 份，未交回 {stats.started - total} 份</p>
     {total > 0 && <p className="survey-batch-note">已交回：网页 {web} 份，微信小程序 {wechat} 份{unknown > 0 && `，未记录载体 ${unknown} 份`}。</p>}
     {stats.variants.length > 0 && <div>
       <table className="study-variants" aria-label="材料分配与呈现">
@@ -220,6 +129,5 @@ export function StudyResults({ stats, total, askQuote, language, ...props }: Exp
     </div>}
     {max > 0 && <p>客观题均分　<strong>{total ? (stats.scoreTotal / total).toFixed(2) : "—"}</strong> ／ {max} 分</p>}
     {askQuote && <p>匿名摘引　允许 {allow} 份，拒绝 {deny} 份，未选 {unset} 份</p>}
-    {downloading && !concealed && !error && <StudyDownload {...props} close={() => setDownloading(false)}/>}
   </section>;
 }

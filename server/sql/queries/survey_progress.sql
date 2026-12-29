@@ -33,13 +33,35 @@ FROM survey_attempts WHERE batch_id = ? AND language = ? GROUP BY variant;
 -- name: SurveyStudyScores :many
 SELECT scores, quote_choice, client, dimension_scores FROM survey_attempts WHERE batch_id = ? AND language = ? AND response_id IS NOT NULL;
 
--- name: SurveyStudyRecords :many
-SELECT r.id, s.record_id, s.language, s.client, s.started_at, s.variant, s.assigned_at, s.shown_at, r.submitted_at, s.quote_choice, s.scores, s.display_order, s.dimension_scores
-FROM survey_attempts s JOIN survey_responses r ON r.id = s.response_id
-WHERE s.batch_id = sqlc.arg(batch_id) AND s.response_id < sqlc.arg(before_id)
-    AND (CAST(sqlc.arg(language) AS TEXT) = '' OR s.language = sqlc.arg(language))
-ORDER BY s.response_id DESC LIMIT 51;
+-- name: SurveyRecords :many
+SELECT r.id, CAST(coalesce(s.record_id, r.single_record) AS TEXT) AS record_id,
+    CAST(coalesce(s.language, 'zh') AS TEXT) AS language,
+    CAST(coalesce(s.client, r.single_client) AS TEXT) AS client,
+    CAST(coalesce(s.started_at, 0) AS INTEGER) AS started_at, CAST(coalesce(s.variant, '') AS TEXT) AS variant,
+    CAST(coalesce(s.assigned_at, 0) AS INTEGER) AS assigned_at, CAST(coalesce(s.shown_at, 0) AS INTEGER) AS shown_at,
+    r.submitted_at, CAST(coalesce(s.quote_choice, 'unset') AS TEXT) AS quote_choice,
+    CAST(coalesce(s.scores, '{}') AS TEXT) AS scores, CAST(coalesce(s.display_order, '') AS TEXT) AS display_order,
+    CAST(coalesce(s.dimension_scores, '') AS TEXT) AS dimension_scores
+FROM survey_responses r LEFT JOIN survey_attempts s ON s.response_id = r.id AND s.batch_id = r.batch_id
+WHERE r.batch_id = sqlc.arg(batch_id) AND r.id < sqlc.arg(before_id)
+    AND (s.record_id IS NOT NULL OR r.single_record <> '')
+    AND (CAST(sqlc.arg(language) AS TEXT) = '' OR coalesce(s.language, 'zh') = sqlc.arg(language))
+ORDER BY r.id DESC LIMIT 51;
 
--- name: SurveyStudyAnswers :many
+-- name: SurveyRecordAnswers :many
 SELECT a.response_id, a.question_id, a.answer FROM survey_answers a
 WHERE a.response_id IN (sqlc.slice('ids'));
+
+-- name: SurveyOriginalAnswers :many
+WITH requested AS (SELECT CAST(value AS TEXT) AS record_id FROM json_each(CAST(sqlc.arg(record_ids) AS TEXT))),
+matched AS (
+    SELECT s.record_id, s.language, s.response_id FROM survey_attempts s JOIN requested u ON u.record_id = s.record_id
+    WHERE s.batch_id = sqlc.arg(batch_id) AND s.response_id IS NOT NULL
+    UNION ALL
+    SELECT r.single_record, 'zh', r.id FROM survey_responses r JOIN requested u ON u.record_id = r.single_record
+    WHERE r.batch_id = sqlc.arg(batch_id) AND r.single_record <> ''
+)
+SELECT CAST(m.record_id AS TEXT) AS record_id, CAST(m.language AS TEXT) AS language,
+    CAST(coalesce(a.question_id, '') AS TEXT) AS question_id, CAST(coalesce(a.answer, '') AS TEXT) AS answer
+FROM matched m JOIN survey_responses r ON r.id=m.response_id AND r.batch_id=sqlc.arg(batch_id)
+LEFT JOIN survey_answers a ON a.response_id = m.response_id AND a.answer <> '';

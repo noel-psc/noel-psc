@@ -56,7 +56,9 @@
 .survey-batch-picker select { flex: 0 1 21rem; padding-inline: 0.5rem; }
 .survey-invitation input { flex: 1 1 21rem; min-width: 0; }
 .survey-link-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.survey-link-actions button { min-height: 44px; padding-inline: .75rem; gap: .375rem; }
+.survey-link-actions > button { min-height: 44px; padding-inline: .75rem; gap: .375rem; }
+.record-actions { align-items: center; }
+.record-actions > .workspace-primary { padding-inline: 1rem; }
 .survey-qr { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; row-gap: .375rem; }
 .survey-qr > p:first-child { font-weight: 600; }
 .survey-qr canvas { margin-block: .5rem; forced-color-adjust: none; }
@@ -94,6 +96,8 @@
   border-block-start: 1px solid var(--border-subtle);
 }
 .study-formats input { width: 1.125rem; height: 1.125rem; flex-shrink: 0; align-self: start; margin-top: 0.125rem; }
+.study-formats label:has(input[type="checkbox"]) { padding-bottom: 0; }
+.study-formats label:has(input[type="checkbox"]:checked) small { color: var(--danger); }
 .study-formats small { display: block; font-weight: 400; color: var(--ink-muted); font-size: 0.875rem; margin-top: 0.25rem; }
 .survey-batch-note { color: var(--ink-muted); font-size: 0.875rem; }
 .survey-stop.site-control { padding-inline: 0.75rem; color: var(--danger); }

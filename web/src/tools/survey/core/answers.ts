@@ -2,7 +2,7 @@ import type { SurveyCondition, SurveyLanguage, SurveyOption, SurveyPage, SurveyP
 import { answerKey, fieldOptions, isGridType, isMultipleType } from "./fields";
 
 type Answers = SurveySubmission["answers"];
-export type ResponseDraft = { answers: Answers; consented: boolean };
+export type ResponseDraft = { answers: Answers; consented: boolean; individual?: true };
 
 export const textLimits = { short: 200, long: 2000 };
 
@@ -152,8 +152,13 @@ export function submittedAnswers(answers: Answers): Answers {
   return result;
 }
 
-export function submission(answers: Answers, submissionId: string): SurveySubmission {
-  return { submissionId, consented: true, answers: submittedAnswers(answers) };
+export function submission(answers: Answers, submissionId: string, client?: SurveySubmission["client"], individual?: true): SurveySubmission {
+  const body: SurveySubmission = { submissionId, consented: true, answers: submittedAnswers(answers) };
+  if (individual) {
+    body.individual = true;
+    if (client) body.client = client;
+  }
+  return body;
 }
 
 export type SavedResponse = { expiresAt: string; response: ResponseDraft | SurveySubmission };
@@ -164,6 +169,10 @@ export function decodeResponse(raw: string | SavedResponse, now: number): SavedR
   const value = record.response;
   if (!value?.answers || typeof value.answers !== "object" || Array.isArray(value.answers)) return null;
   if (typeof value.consented !== "boolean") return null;
-  if ("submissionId" in value && (!value.consented || typeof value.submissionId !== "string")) return null;
+  if (value.individual !== undefined && (value.individual !== true || !value.consented)) return null;
+  if ("submissionId" in value) {
+    if (!value.consented || typeof value.submissionId !== "string") return null;
+    if (value.client !== undefined && value.client !== "web" && value.client !== "wechat") return null;
+  }
   return record;
 }

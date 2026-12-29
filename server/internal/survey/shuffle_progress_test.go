@@ -159,11 +159,11 @@ func TestSurveyShuffleProgress(t *testing.T) {
 	}
 	request("en", "start", 0, nil)
 	request("en", "submit", 1, empty)
-	rows, err := h.q.SurveyStudyRecords(ctx, store.SurveyStudyRecordsParams{BatchID: "zh", BeforeID: sql.NullInt64{Int64: 100, Valid: true}})
+	rows, err := h.q.SurveyRecords(ctx, store.SurveyRecordsParams{BatchID: "zh", BeforeID: 100})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("wrong number of submissions: %v, %v", rows, err)
 	}
-	answers, err := h.q.SurveyStudyAnswers(ctx, []int64{rows[0].ID, rows[1].ID})
+	answers, err := h.q.SurveyRecordAnswers(ctx, []int64{rows[0].ID, rows[1].ID})
 	if err != nil {
 		t.Fatal(err)
 	}

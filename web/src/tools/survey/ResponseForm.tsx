@@ -236,7 +236,8 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
         {live && (
           <div className="respondent-notice">
             <p>{live.notice}</p>
-            <p>匿名填写。站长可查看选项和评分汇总，以及文字回答原文。请勿填写个人身份信息。答卷保留至<time dateTime={live.expiresAt}>{new Date(live.expiresAt).toLocaleString("zh-CN", { dateStyle: "long", timeStyle: "short" })}</time>。提交前可直接退出，提交后无法自行撤回。</p>
+            <p>匿名填写。{live.individual ? "组织者可为本次用途逐份查看和导出回答，包括文字原文。参与不代表同意公开引用。" :
+              "站长可查看选项和评分汇总，以及文字回答原文。"}请勿填写个人身份信息。答卷保留至<time dateTime={live.expiresAt}>{new Date(live.expiresAt).toLocaleString("zh-CN", { dateStyle: "long", timeStyle: "short" })}</time>。提交前可直接退出，提交后无法自行撤回。</p>
             <Consent id={consentId} english={false} checked={consented} invalid={errors && !consented} onChange={checked => {
               setConsented(checked);
               if (live.remember) live.save({ answers, consented: checked });

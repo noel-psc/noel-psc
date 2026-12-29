@@ -34,14 +34,15 @@ func (s surveyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type feedbackBatch struct {
-	ID        string    `json:"id"`
-	Revision  int       `json:"revision"`
-	Title     string    `json:"title"`
-	Notice    string    `json:"notice"`
-	CreatedAt time.Time `json:"createdAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	Closed    bool      `json:"closed"`
-	Total     int       `json:"total"`
+	ID         string    `json:"id"`
+	Revision   int       `json:"revision"`
+	Title      string    `json:"title"`
+	Notice     string    `json:"notice"`
+	Individual bool      `json:"individual"`
+	CreatedAt  time.Time `json:"createdAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	Closed     bool      `json:"closed"`
+	Total      int       `json:"total"`
 }
 
 type feedbackResults struct {

@@ -1,12 +1,17 @@
 package survey
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/noel-psc/noel-psc/server/internal/store"
 )
+
+const recordPageSize = 50
 
 type analysisField struct {
 	Status    string `json:"status"`
@@ -20,7 +25,7 @@ type analysisRecord struct {
 	ID         string                    `json:"id"`
 	Language   string                    `json:"language"`
 	Client     string                    `json:"client"`
-	DurationMs int64                     `json:"durationMs"`
+	DurationMs *int64                    `json:"durationMs,omitempty"`
 	Variant    string                    `json:"variant,omitempty"`
 	AssignedMs *int64                    `json:"assignedMs,omitempty"`
 	ShownMs    *int64                    `json:"shownMs,omitempty"`
@@ -33,6 +38,7 @@ type analysisRecord struct {
 }
 
 type analysisPage struct {
+	AsOf       time.Time        `json:"asOf"`
 	Items      []analysisRecord `json:"items"`
 	NextBefore int64            `json:"nextBefore,omitempty"`
 }
@@ -61,25 +67,22 @@ func (f studyField) analysisValue(answer string, quotes bool, choice string) ana
 	return out
 }
 
-func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers []store.SurveyAnswer, quotes bool) ([]analysisRecord, error) {
+func analysisRecords(d definition, rows []store.SurveyRecordsRow, answers []store.SurveyAnswer, quotes bool) ([]analysisRecord, error) {
 	records := make([]analysisRecord, len(rows))
 	byResponse := make(map[int64]*analysisRecord, len(rows))
-	byLanguage := make(map[string]map[string]studyField, 2)
+	byLanguage := make(recordFields, 2)
 	for i, row := range rows {
-		fields := byLanguage[row.Language]
-		if fields == nil {
-			selected, err := d.forLanguage(row.Language)
-			if err != nil {
-				return nil, err
-			}
-			fields = selected.studyFields()
-			byLanguage[row.Language] = fields
+		fields, err := byLanguage.forEdition(d, row.Language)
+		if err != nil {
+			return nil, err
 		}
 		r := &records[i]
 		byResponse[row.ID] = r
 		r.ID, r.Language, r.Variant, r.Quote = row.RecordID, row.Language, row.Variant, row.QuoteChoice
 		r.Client = row.Client
-		r.DurationMs = row.SubmittedAt - row.StartedAt
+		if d.Format == studyFormat {
+			r.DurationMs = new(row.SubmittedAt - row.StartedAt)
+		}
 		if row.AssignedAt != 0 {
 			r.AssignedMs = new(row.AssignedAt - row.StartedAt)
 		}
@@ -116,49 +119,114 @@ func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers [
 	return records, nil
 }
 
+// Question IDs can denote different kinds of answers in the two editions.
+type recordFields map[string]map[string]studyField
+
+func (byLanguage recordFields) forEdition(d definition, language string) (map[string]studyField, error) {
+	if fields := byLanguage[language]; fields != nil {
+		return fields, nil
+	}
+	selected, err := d.forLanguage(language)
+	if err != nil {
+		return nil, err
+	}
+	fields := selected.studyFields()
+	byLanguage[language] = fields
+	return fields, nil
+}
+
 func (h *Handler) analysis(w http.ResponseWriter, r *http.Request) {
 	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
-		d, err := batchDefinition(r, q)
+		page := analysisPage{AsOf: time.Now().UTC(), Items: []analysisRecord{}}
+		d, individual, err := batchDefinition(r, q)
 		if err != nil {
 			return nil, err
 		}
-		if d.Format != studyFormat {
-			return nil, invalid("只有第三版问卷支持导出研究数据")
+		if !individual && d.Format != studyFormat {
+			return nil, invalid("本批次仅支持查看汇总和逐题原话")
 		}
 		params, err := reportQuery(r, "language", "before", "quotes")
 		if err != nil {
 			return nil, err
 		}
 		ctx := r.Context()
-		filter := store.SurveyStudyRecordsParams{BatchID: r.PathValue("batch")}
+		filter := store.SurveyRecordsParams{BatchID: r.PathValue("batch"), BeforeID: params.before}
 		if params.languageSet {
 			if _, err := d.forLanguage(params.language); err != nil {
 				return nil, err
 			}
 			filter.Language = params.language
 		}
-		filter.BeforeID.Int64, filter.BeforeID.Valid = params.before, true
-		rows, err := q.SurveyStudyRecords(ctx, filter)
-		if err != nil {
-			return nil, err
+		rows, err := q.SurveyRecords(ctx, filter)
+		if err != nil || len(rows) == 0 {
+			return page, err
 		}
-		if len(rows) == 0 {
-			return analysisPage{Items: []analysisRecord{}}, nil
-		}
-		var page analysisPage
-		if len(rows) > 50 {
-			page.NextBefore = rows[49].ID
-			rows = rows[:50]
+		if len(rows) > recordPageSize {
+			page.NextBefore = rows[recordPageSize-1].ID
+			rows = rows[:recordPageSize]
 		}
 		ids := make([]int64, len(rows))
 		for i := range rows {
 			ids[i] = rows[i].ID
 		}
-		answers, err := q.SurveyStudyAnswers(ctx, ids)
+		answers, err := q.SurveyRecordAnswers(ctx, ids)
 		if err != nil {
 			return nil, err
 		}
 		page.Items, err = analysisRecords(d, rows, answers, params.quotes)
 		return page, err
+	})
+}
+
+func (h *Handler) originals(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Records []string `json:"records"`
+	}
+	h.owner(w, r, &in, func(q *store.Queries) (any, error) {
+		if r.URL.RawQuery != "" || len(in.Records) == 0 || len(in.Records) > recordPageSize {
+			return nil, invalid("请指定本批次的 1 至 50 份答卷")
+		}
+		// A nil entry is unmatched. A completed record with no text gets {}.
+		out := make(map[string]map[string]string, len(in.Records))
+		for _, id := range in.Records {
+			if _, seen := out[id]; seen || strings.TrimSpace(id) == "" || utf8.RuneCountInString(id) > 128 {
+				return nil, invalid("答卷编号无效或重复")
+			}
+			out[id] = nil
+		}
+		d, individual, err := batchDefinition(r, q)
+		if err != nil {
+			return nil, err
+		}
+		if !individual {
+			return nil, invalid("本批次未告知可逐份查阅原话")
+		}
+		ids, err := json.Marshal(in.Records)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := q.SurveyOriginalAnswers(r.Context(), store.SurveyOriginalAnswersParams{BatchID: r.PathValue("batch"), RecordIds: string(ids)})
+		if err != nil {
+			return nil, err
+		}
+		byLanguage := make(recordFields, 2)
+		for _, row := range rows {
+			if out[row.RecordID] == nil {
+				out[row.RecordID] = make(map[string]string)
+			}
+			fields, err := byLanguage.forEdition(d, row.Language)
+			if err != nil {
+				return nil, err
+			}
+			if field, ok := fields[row.QuestionID]; ok && (field.Type == "short" || field.Type == "long") && strings.TrimSpace(row.Answer) != "" {
+				out[row.RecordID][row.QuestionID] = row.Answer
+			}
+		}
+		for _, text := range out {
+			if text == nil {
+				return nil, sql.ErrNoRows
+			}
+		}
+		return out, nil
 	})
 }

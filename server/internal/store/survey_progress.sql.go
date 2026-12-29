@@ -118,7 +118,7 @@ func (q *Queries) GetSurveyAttempt(ctx context.Context, sessionHash string) (Sur
 }
 
 const getSurveyInvitation = `-- name: GetSurveyInvitation :one
-SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose FROM survey_batches WHERE expires_at > ?1
+SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose, individual FROM survey_batches WHERE expires_at > ?1
     AND (id = ?2 OR (english_id <> '' AND english_id = ?2))
 `
 
@@ -143,6 +143,7 @@ func (q *Queries) GetSurveyInvitation(ctx context.Context, arg GetSurveyInvitati
 		&i.EnglishID,
 		&i.EnglishNotice,
 		&i.Purpose,
+		&i.Individual,
 	)
 	return i, err
 }
@@ -207,13 +208,68 @@ func (q *Queries) RecordSurveyMove(ctx context.Context, arg RecordSurveyMovePara
 	return err
 }
 
-const surveyStudyAnswers = `-- name: SurveyStudyAnswers :many
+const surveyOriginalAnswers = `-- name: SurveyOriginalAnswers :many
+WITH requested AS (SELECT CAST(value AS TEXT) AS record_id FROM json_each(CAST(?2 AS TEXT))),
+matched AS (
+    SELECT s.record_id, s.language, s.response_id FROM survey_attempts s JOIN requested u ON u.record_id = s.record_id
+    WHERE s.batch_id = ?1 AND s.response_id IS NOT NULL
+    UNION ALL
+    SELECT r.single_record, 'zh', r.id FROM survey_responses r JOIN requested u ON u.record_id = r.single_record
+    WHERE r.batch_id = ?1 AND r.single_record <> ''
+)
+SELECT CAST(m.record_id AS TEXT) AS record_id, CAST(m.language AS TEXT) AS language,
+    CAST(coalesce(a.question_id, '') AS TEXT) AS question_id, CAST(coalesce(a.answer, '') AS TEXT) AS answer
+FROM matched m JOIN survey_responses r ON r.id=m.response_id AND r.batch_id=?1
+LEFT JOIN survey_answers a ON a.response_id = m.response_id AND a.answer <> ''
+`
+
+type SurveyOriginalAnswersParams struct {
+	BatchID   string
+	RecordIds string
+}
+
+type SurveyOriginalAnswersRow struct {
+	RecordID   string
+	Language   string
+	QuestionID string
+	Answer     string
+}
+
+func (q *Queries) SurveyOriginalAnswers(ctx context.Context, arg SurveyOriginalAnswersParams) ([]SurveyOriginalAnswersRow, error) {
+	rows, err := q.db.QueryContext(ctx, surveyOriginalAnswers, arg.BatchID, arg.RecordIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SurveyOriginalAnswersRow{}
+	for rows.Next() {
+		var i SurveyOriginalAnswersRow
+		if err := rows.Scan(
+			&i.RecordID,
+			&i.Language,
+			&i.QuestionID,
+			&i.Answer,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const surveyRecordAnswers = `-- name: SurveyRecordAnswers :many
 SELECT a.response_id, a.question_id, a.answer FROM survey_answers a
 WHERE a.response_id IN (/*SLICE:ids*/?)
 `
 
-func (q *Queries) SurveyStudyAnswers(ctx context.Context, ids []int64) ([]SurveyAnswer, error) {
-	query := surveyStudyAnswers
+func (q *Queries) SurveyRecordAnswers(ctx context.Context, ids []int64) ([]SurveyAnswer, error) {
+	query := surveyRecordAnswers
 	var queryParams []interface{}
 	if len(ids) > 0 {
 		for _, v := range ids {
@@ -232,6 +288,81 @@ func (q *Queries) SurveyStudyAnswers(ctx context.Context, ids []int64) ([]Survey
 	for rows.Next() {
 		var i SurveyAnswer
 		if err := rows.Scan(&i.ResponseID, &i.QuestionID, &i.Answer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const surveyRecords = `-- name: SurveyRecords :many
+SELECT r.id, CAST(coalesce(s.record_id, r.single_record) AS TEXT) AS record_id,
+    CAST(coalesce(s.language, 'zh') AS TEXT) AS language,
+    CAST(coalesce(s.client, r.single_client) AS TEXT) AS client,
+    CAST(coalesce(s.started_at, 0) AS INTEGER) AS started_at, CAST(coalesce(s.variant, '') AS TEXT) AS variant,
+    CAST(coalesce(s.assigned_at, 0) AS INTEGER) AS assigned_at, CAST(coalesce(s.shown_at, 0) AS INTEGER) AS shown_at,
+    r.submitted_at, CAST(coalesce(s.quote_choice, 'unset') AS TEXT) AS quote_choice,
+    CAST(coalesce(s.scores, '{}') AS TEXT) AS scores, CAST(coalesce(s.display_order, '') AS TEXT) AS display_order,
+    CAST(coalesce(s.dimension_scores, '') AS TEXT) AS dimension_scores
+FROM survey_responses r LEFT JOIN survey_attempts s ON s.response_id = r.id AND s.batch_id = r.batch_id
+WHERE r.batch_id = ?1 AND r.id < ?2
+    AND (s.record_id IS NOT NULL OR r.single_record <> '')
+    AND (CAST(?3 AS TEXT) = '' OR coalesce(s.language, 'zh') = ?3)
+ORDER BY r.id DESC LIMIT 51
+`
+
+type SurveyRecordsParams struct {
+	BatchID  string
+	BeforeID int64
+	Language string
+}
+
+type SurveyRecordsRow struct {
+	ID              int64
+	RecordID        string
+	Language        string
+	Client          string
+	StartedAt       int64
+	Variant         string
+	AssignedAt      int64
+	ShownAt         int64
+	SubmittedAt     int64
+	QuoteChoice     string
+	Scores          string
+	DisplayOrder    string
+	DimensionScores string
+}
+
+func (q *Queries) SurveyRecords(ctx context.Context, arg SurveyRecordsParams) ([]SurveyRecordsRow, error) {
+	rows, err := q.db.QueryContext(ctx, surveyRecords, arg.BatchID, arg.BeforeID, arg.Language)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SurveyRecordsRow{}
+	for rows.Next() {
+		var i SurveyRecordsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecordID,
+			&i.Language,
+			&i.Client,
+			&i.StartedAt,
+			&i.Variant,
+			&i.AssignedAt,
+			&i.ShownAt,
+			&i.SubmittedAt,
+			&i.QuoteChoice,
+			&i.Scores,
+			&i.DisplayOrder,
+			&i.DimensionScores,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -276,73 +407,6 @@ func (q *Queries) SurveyStudyGroups(ctx context.Context, arg SurveyStudyGroupsPa
 			&i.Started,
 			&i.Shown,
 			&i.Submitted,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const surveyStudyRecords = `-- name: SurveyStudyRecords :many
-SELECT r.id, s.record_id, s.language, s.client, s.started_at, s.variant, s.assigned_at, s.shown_at, r.submitted_at, s.quote_choice, s.scores, s.display_order, s.dimension_scores
-FROM survey_attempts s JOIN survey_responses r ON r.id = s.response_id
-WHERE s.batch_id = ?1 AND s.response_id < ?2
-    AND (CAST(?3 AS TEXT) = '' OR s.language = ?3)
-ORDER BY s.response_id DESC LIMIT 51
-`
-
-type SurveyStudyRecordsParams struct {
-	BatchID  string
-	BeforeID sql.NullInt64
-	Language string
-}
-
-type SurveyStudyRecordsRow struct {
-	ID              int64
-	RecordID        string
-	Language        string
-	Client          string
-	StartedAt       int64
-	Variant         string
-	AssignedAt      int64
-	ShownAt         int64
-	SubmittedAt     int64
-	QuoteChoice     string
-	Scores          string
-	DisplayOrder    string
-	DimensionScores string
-}
-
-func (q *Queries) SurveyStudyRecords(ctx context.Context, arg SurveyStudyRecordsParams) ([]SurveyStudyRecordsRow, error) {
-	rows, err := q.db.QueryContext(ctx, surveyStudyRecords, arg.BatchID, arg.BeforeID, arg.Language)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SurveyStudyRecordsRow{}
-	for rows.Next() {
-		var i SurveyStudyRecordsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecordID,
-			&i.Language,
-			&i.Client,
-			&i.StartedAt,
-			&i.Variant,
-			&i.AssignedAt,
-			&i.ShownAt,
-			&i.SubmittedAt,
-			&i.QuoteChoice,
-			&i.Scores,
-			&i.DisplayOrder,
-			&i.DimensionScores,
 		); err != nil {
 			return nil, err
 		}

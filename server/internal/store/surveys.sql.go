@@ -101,7 +101,7 @@ func (q *Queries) GetSurvey(ctx context.Context, code string) (Survey, error) {
 }
 
 const getSurveyBatch = `-- name: GetSurveyBatch :one
-SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose FROM survey_batches WHERE id = ? AND expires_at > ?2
+SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose, individual FROM survey_batches WHERE id = ? AND expires_at > ?2
 `
 
 type GetSurveyBatchParams struct {
@@ -125,12 +125,13 @@ func (q *Queries) GetSurveyBatch(ctx context.Context, arg GetSurveyBatchParams) 
 		&i.EnglishID,
 		&i.EnglishNotice,
 		&i.Purpose,
+		&i.Individual,
 	)
 	return i, err
 }
 
 const getSurveyPublication = `-- name: GetSurveyPublication :one
-SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose FROM survey_batches WHERE survey_code = ? AND request_id = ?
+SELECT id, survey_code, revision, request_id, definition, notice, created_at, expires_at, closed, english_id, english_notice, purpose, individual FROM survey_batches WHERE survey_code = ? AND request_id = ?
 `
 
 type GetSurveyPublicationParams struct {
@@ -154,6 +155,7 @@ func (q *Queries) GetSurveyPublication(ctx context.Context, arg GetSurveyPublica
 		&i.EnglishID,
 		&i.EnglishNotice,
 		&i.Purpose,
+		&i.Individual,
 	)
 	return i, err
 }
@@ -182,7 +184,7 @@ func (q *Queries) GetSurveyReceipt(ctx context.Context, arg GetSurveyReceiptPara
 
 const listSurveyBatches = `-- name: ListSurveyBatches :many
 SELECT b.id, b.revision, CAST(json_extract(b.definition, '$.title') AS TEXT) AS title, b.notice,
-    b.english_id, b.english_notice, b.purpose, b.created_at, b.expires_at, b.closed,
+    b.english_id, b.english_notice, b.purpose, b.individual, b.created_at, b.expires_at, b.closed,
     (SELECT count(*) FROM survey_responses r WHERE r.batch_id = b.id) AS total
 FROM survey_batches b WHERE b.survey_code = ? AND b.expires_at > ?2
 ORDER BY b.created_at DESC, b.id
@@ -201,6 +203,7 @@ type ListSurveyBatchesRow struct {
 	EnglishID     string
 	EnglishNotice string
 	Purpose       string
+	Individual    int64
 	CreatedAt     int64
 	ExpiresAt     int64
 	Closed        int64
@@ -224,6 +227,7 @@ func (q *Queries) ListSurveyBatches(ctx context.Context, arg ListSurveyBatchesPa
 			&i.EnglishID,
 			&i.EnglishNotice,
 			&i.Purpose,
+			&i.Individual,
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.Closed,
@@ -289,8 +293,8 @@ func (q *Queries) ListSurveys(ctx context.Context, nowMs int64) ([]ListSurveysRo
 }
 
 const publishSurvey = `-- name: PublishSurvey :exec
-INSERT INTO survey_batches(id, survey_code, revision, request_id, definition, notice, created_at, expires_at, english_id, english_notice, purpose)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO survey_batches(id, survey_code, revision, request_id, definition, notice, created_at, expires_at, english_id, english_notice, purpose, individual)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type PublishSurveyParams struct {
@@ -305,6 +309,7 @@ type PublishSurveyParams struct {
 	EnglishID     string
 	EnglishNotice string
 	Purpose       string
+	Individual    int64
 }
 
 func (q *Queries) PublishSurvey(ctx context.Context, arg PublishSurveyParams) error {
@@ -320,6 +325,7 @@ func (q *Queries) PublishSurvey(ctx context.Context, arg PublishSurveyParams) er
 		arg.EnglishID,
 		arg.EnglishNotice,
 		arg.Purpose,
+		arg.Individual,
 	)
 	return err
 }
@@ -340,7 +346,8 @@ func (q *Queries) SaveSurveyAnswer(ctx context.Context, arg SaveSurveyAnswerPara
 }
 
 const submitSurvey = `-- name: SubmitSurvey :one
-INSERT INTO survey_responses (batch_id, submission_hash, payload_hash, receipt, submitted_at) VALUES (?, ?, ?, ?, ?) RETURNING id
+INSERT INTO survey_responses (batch_id, submission_hash, payload_hash, receipt, submitted_at, single_record, single_client)
+VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
 `
 
 type SubmitSurveyParams struct {
@@ -349,6 +356,8 @@ type SubmitSurveyParams struct {
 	PayloadHash    string
 	Receipt        string
 	SubmittedAt    int64
+	SingleRecord   string
+	SingleClient   string
 }
 
 func (q *Queries) SubmitSurvey(ctx context.Context, arg SubmitSurveyParams) (int64, error) {
@@ -358,6 +367,8 @@ func (q *Queries) SubmitSurvey(ctx context.Context, arg SubmitSurveyParams) (int
 		arg.PayloadHash,
 		arg.Receipt,
 		arg.SubmittedAt,
+		arg.SingleRecord,
+		arg.SingleClient,
 	)
 	var id int64
 	err := row.Scan(&id)

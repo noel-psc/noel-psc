@@ -50,7 +50,9 @@ async function start(reader: Page, link: string, en: boolean) {
   const invitation = await (await initial).json();
   expect(invitation.language).toBe(en ? "en" : "zh");
   expect(invitation.pageCount).toBe(4);
-  expect(Object.keys(invitation).sort()).toEqual(["expiresAt", "language", "notice", "pageCount", "title"]);
+  expect(Object.keys(invitation).sort()).toEqual(["expiresAt", "individual", "language", "notice", "pageCount", "title"]);
+  expect(invitation.individual).toBe(true);
+  await expect(reader.locator(".respondent-notice")).toContainText(en ? "export each response" : "逐份查看和导出");
   expect(`${invitation.title} ${invitation.notice}`).not.toContain("clock tower");
   await field(reader, en ? "I have read the information above and agree to take part" : "我已阅读以上说明，同意参与").check();
   await action(reader, en ? "Start survey" : "开始填写");
@@ -147,7 +149,7 @@ async function researchPath(browser: Browser, link: string, lang: SurveyLanguage
 }
 
 async function report(page: Page, format: string) {
-  await action(page, "导出研究数据");
+  await action(page, "导出答卷");
   await radio(page, format).check();
   return (await downloadText(page, "下载文件")).text;
 }
@@ -222,7 +224,7 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
   await expect(field(page, "中文填写链接")).toHaveValue(links.zh);
   await english.getByRole("button", { name: "网页" }).click();
   await expect(field(page, "英文填写链接")).toHaveValue(links.en);
-  await action(page, "查看结果");
+  await action(page, "回收数据");
   await expect(page.getByText("已回收 0 份")).toBeVisible();
   const variants = new Map<string, string>();
   for (const lang of ["en", "zh"] as const) {
@@ -233,7 +235,7 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
     expect(variants.get(`${lang}-0`)).not.toBe(variants.get(`${lang}-1`));
   }
   await action(page, "刷新结果");
-  const summary = page.getByRole("region", { name: "研究进度" });
+  const summary = page.getByRole("region", { name: "回收情况" });
   await expect(summary).toContainText("开始 2 份");
   await expect(summary).toContainText("已交回：网页 2 份，微信小程序 0 份");
   await expect(summary).toContainText("2.00");
@@ -297,7 +299,7 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
   await field(page, "批次用途").selectOption("demo");
   await action(page, "确认发布");
   await expect(field(page, "中文填写链接")).not.toHaveValue(links.zh);
-  await action(page, "查看结果");
+  await action(page, "回收数据");
   await expect(summary).toContainText("开始 0 份");
   await expect(page.getByText("已回收 0 份")).toBeVisible();
   await field(page, "发放批次").selectOption(new URL(links.zh).pathname.slice(1));
@@ -389,9 +391,9 @@ test("preview selects an English passage and a real study retries a committed fi
     await action(reader, "重试提交");
     await expect(reader.getByText(received().receipt!, { exact: true })).toBeVisible();
     await expect(reader.locator("a,nav")).toHaveCount(0);
-    await action(page, "查看结果");
+    await action(page, "回收数据");
     await expect(page.getByText("已回收 1 份")).toBeVisible();
-    await expect(page.getByRole("region", { name: "研究进度" })).toContainText("开始 1 份");
+    await expect(page.getByRole("region", { name: "回收情况" })).toContainText("开始 1 份");
   } finally {
     await reader.close();
   }
@@ -481,7 +483,7 @@ test("printed labels persist and unavailable single options clear only their own
     await expect(venue).toHaveCount(0);
     await action(mobile, "提交问卷");
     await expect(mobile.getByRole("heading", { name: "提交成功" })).toBeVisible();
-    await action(page, "查看结果");
+    await action(page, "回收数据");
     const item = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /P2\(a\)/ }) });
     await expect(item).toContainText("未触发 1 份");
     await expect(button(page, "查看文字反馈")).toHaveCount(0);
@@ -505,6 +507,8 @@ test("a second tab cannot overwrite progress and a shared device can forget the 
     await action(second, "Lock answers and continue");
     await expect(initial.getByRole("heading", { name: "Saved progress changed" })).toBeVisible();
     await expect(initial.getByRole("textbox")).toHaveCount(0);
+    // The storage event also fires for a pending move, before the server confirms it.
+    await expect(radio(second, "I cannot remember")).toBeVisible();
     await initial.reload();
     await expect(radio(initial, "I cannot remember")).toBeVisible();
     await expect(button(initial, "Previous page")).toHaveCount(0);
@@ -515,9 +519,9 @@ test("a second tab cannot overwrite progress and a shared device can forget the 
     await expect(field(initial, "Save answers on this device")).not.toBeChecked();
     await expect(initial.getByText("Ticket price")).toHaveCount(0);
     await expect(initial.locator("nav,a")).toHaveCount(0);
-    await action(page, "查看结果");
+    await action(page, "回收数据");
     await action(page, "英文入口");
-    const progress = page.getByRole("region", { name: "研究进度" });
+    const progress = page.getByRole("region", { name: "回收情况" });
     await expect(progress).toContainText("开始 1 份，未交回 1 份");
     await expect(progress.getByRole("cell")).toHaveText(["0", "0", "0", "0", "0", "0"]);
   } finally {

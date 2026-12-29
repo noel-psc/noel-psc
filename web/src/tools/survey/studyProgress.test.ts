@@ -122,6 +122,14 @@ describe("study progress", () => {
     expect(decodeStudy({ study, request: { sessionId, action: "resume", client: "wechat" } }, 0)).toBeNull();
   });
 
+  it("preserves individual consent only in a pending start, not as an editable progress field", () => {
+    const request = startRequest(sessionId, "wechat", true);
+    const restored = decodeStudy({ study, request }, 0);
+    expect(restored?.request).toEqual({ sessionId, action: "start", consented: true, individual: true, client: "wechat" });
+    expect(decodeStudy(JSON.parse(JSON.stringify({ study, request: { ...request, individual: false } })), 0)).toBeNull();
+    expect(decodeStudy({ study, request: { action: "resume", sessionId, individual: true } }, 0)).toBeNull();
+  });
+
   it("keeps edits and quote decisions made during display confirmation, even after a disconnect", () => {
     const start = waiting(startRequest(sessionId, "web"));
     const reading = page(received(study, start, pending(start)!, passage));

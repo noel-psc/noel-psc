@@ -75,7 +75,7 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await button(page, "填写二维码").click();
     await expect(page.getByRole("dialog", { name: "填写二维码" })).toContainText("工作坊反馈");
     await page.keyboard.press("Escape");
-    await button(page, "查看结果").click();
+    await button(page, "回收数据").click();
     await expect(page.getByText("已回收 0 份")).toBeVisible();
     await expect(page.getByText("作答率 —（无适用答卷）")).toHaveCount(2);
     const privateRequests: string[] = [];
@@ -233,7 +233,7 @@ test("a reused feedback form keeps its rules but starts without the original tri
   await rate(page, 2);
   await expect(reason(page)).toHaveValue("");
   await button(page, "返回编辑").click();
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText(/还没有发放批次/)).toBeVisible();
   await button(page, "设计问卷").click();
   await page.getByLabel("第 2 题题干").fill("下一期你想体验什么？");
@@ -245,7 +245,7 @@ test("a reused feedback form keeps its rules but starts without the original tri
   await expect(page.getByLabel("第 2 题题干")).toHaveValue("哪里没达到你的预期？");
   await button(page, "发放管理").click();
   await expect(page.getByLabel("填写链接", { exact: true })).toHaveValue(link);
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText("已回收 1 份")).toBeVisible();
   await button(page, "查看文字反馈").click();
   await expect(page.getByRole("list", { name: "文字反馈" })).toContainText("原场次反馈");
@@ -294,7 +294,7 @@ test("the private workshop example can be tried without writes and saved as inde
   await button(page, "保存草稿").click();
   await expect(page).toHaveURL(/\/tools\/survey\/[0-9a-f-]{36}$/);
   const original = page.url();
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText(/还没有发放批次/)).toBeVisible();
   await page.getByRole("link", { name: "全部问卷" }).click();
   await example.click();
@@ -410,7 +410,7 @@ test("mobile JSON and Markdown downloads round trip the edited definition withou
     await button(page, "问卷操作").click();
     const roundTrip = await downloadText(page, "导出 JSON");
     expect(JSON.parse(roundTrip.text)).toEqual(JSON.parse(json.text));
-    await button(page, "查看结果").click();
+    await button(page, "回收数据").click();
     await expect(page.getByText(/还没有发放批次/)).toBeVisible();
   }
   await button(page, "设计问卷").click();
@@ -565,7 +565,7 @@ test("single-choice follow-ups keep their option identity through editing, filli
   await button(page, "设计问卷").click();
   await second.fill("新版名称");
   await saveDraft(page);
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText("已回收 1 份")).toBeVisible();
   await expect(page.getByText(/第 1 题选「到场」时显示/)).toBeVisible();
   const choices = page.getByRole("figure").filter({ hasText: "多选比例之和" });
@@ -752,7 +752,7 @@ test("survey actions stay put while switching tasks, and the save state fits on 
     await button(page, "发放管理").click();
     await expect(page.getByLabel("用途与联系方式")).toBeVisible();
     expect(Math.abs((await position()) - left)).toBeLessThan(1);
-    await button(page, "查看结果").click();
+    await button(page, "回收数据").click();
     await expect(page.getByText(/还没有发放批次/)).toBeVisible();
     expect(Math.abs((await position()) - left)).toBeLessThan(1);
     await button(page, "设计问卷").click();

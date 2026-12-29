@@ -198,7 +198,7 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
       "visits.market": "never", "visits.river": "unsure", "visits.pier": "once", return: "no", end: "pier",
       "review.clear": "agree", "review.accurate": "unknown", changes: ["none"],
     });
-    await button(page, "查看结果").click();
+    await button(page, "回收数据").click();
     const scores = page.getByRole("region", { name: /这段描述和实地情况一致/ });
     await expect(scores).toContainText("均分 —");
     await expect(scores).toContainText("有效评分 0 份");
@@ -222,7 +222,7 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
     await button(page, "设计问卷").click();
     await field(page, "第 6 题第 3 行标题").fill("新草稿上的文字");
     await saveDraft(page);
-    await button(page, "查看结果").click();
+    await button(page, "回收数据").click();
     await expect(page.getByText("已回收 2 份")).toBeVisible();
     await expect(page.getByRole("heading", { name: /河岸慢行线|新草稿上的文字/ })).toHaveCount(0);
     await expect(scores).toContainText("均分 5.00");

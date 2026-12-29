@@ -1,6 +1,7 @@
-import type { SurveyCondition, SurveyEdition, SurveyLanguage, SurveyProgressRequest, SurveyQuestion, SurveyRecord, SurveyRow } from "./api";
+import type { SurveyCondition, SurveyEdition, SurveyLanguage, SurveyProgressRequest, SurveyQuestion, SurveyRow } from "./api";
+import { answerText } from "./recordFields";
 import type { AnswerPath } from "./core/answers";
-import { answerKey, fieldOptions } from "./core/fields";
+import { answerKey } from "./core/fields";
 import { previewRecord, type TrialRecord } from "./previewAnswers";
 import { conditionText, triggerLabel } from "./questionLabels";
 import { ScoreBreakdown } from "./ScoreBreakdown";
@@ -18,25 +19,6 @@ interface ReviewProps {
   quote: SurveyProgressRequest["quote"];
   study: boolean;
   onCheck?: (record: TrialRecord) => void;
-}
-
-function answerText(q: SurveyQuestion, field: SurveyRecord["fields"][string], row?: SurveyRow) {
-  if (field.status === "skipped") return "未触发";
-  if (field.status === "blank") return "留空";
-  const { value } = field;
-  if (value === undefined) return "已填写文字";
-  if (q.type === "rating") return `${value} 分`;
-  const options = fieldOptions(q, row);
-  if (Array.isArray(value)) {
-    const selected: string[] = [];
-    for (const [i, option] of options.entries()) if (value.includes(option.id)) selected.push(triggerLabel(option, i, row));
-    return selected.join("、");
-  }
-  const at = options.findIndex(o => o.id === value);
-  const title = triggerLabel(options[at], at, row);
-  if (q.type !== "scale") return title;
-  if (row?.special?.id === value) return `${title}（不计分）`;
-  return title === String(at + 1) ? `${at + 1} 分` : `${at + 1} 分 · ${title}`;
 }
 
 export function PreviewReview({ source, edition, questions, path, language, variant, quote, study, onCheck }: ReviewProps) {

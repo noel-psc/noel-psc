@@ -166,9 +166,9 @@ test("randomized study keeps a draw across reload, return, condition changes and
     await click(reader, "提交问卷");
     await expect(reader.getByRole("heading", { name: "提交成功" })).toBeVisible();
   } finally { await reader.close(); }
-  await click(page, "查看结果");
+  await click(page, "回收数据");
   const report = async (format: string) => {
-    await click(page, "导出研究数据");
+    await click(page, "导出答卷");
     await radio(page, format).check();
     return (await downloadText(page, "下载文件")).text;
   };

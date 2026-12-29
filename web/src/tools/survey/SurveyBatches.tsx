@@ -172,7 +172,7 @@ function BatchManager(props: Props) {
       return;
     }
     const request = retry ?? {
-      revision, notice: trimmed, retentionDays: Number(days), requestId: crypto.randomUUID(),
+      revision, notice: trimmed, retentionDays: Number(days), requestId: crypto.randomUUID(), individual: true as const,
       purpose: study ? purpose : undefined, englishNotice: definition.english ? en : undefined,
     };
     setBusy(true);
@@ -279,6 +279,7 @@ function BatchManager(props: Props) {
               <p className="survey-batch-note" id="survey-retention-note">自发布起 1 至 365 天，到期自动删除本批次和答卷。</p>
             </div>
           </div>
+          <p className="survey-batch-note">参与前将告知填写者：组织者可为本次用途逐份查看和导出回答，包括文字原文。公开摘引须另获许可。</p>
           <p className="survey-batch-note">停收或到期前，任何拿到链接的人都能匿名填写。{batches.length > 0 && "新链接单独收卷，已有批次不变。"}</p>
           {!study && definition.pages[0].questions.some(q => q.type === "material") &&
             <p className="survey-batch-note">填写者的浏览器会收到卷内全部材料。显示条件不能保密，请勿放入其他组的材料或答案。</p>}

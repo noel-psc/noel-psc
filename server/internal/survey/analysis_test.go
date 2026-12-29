@@ -63,7 +63,7 @@ func TestSurveyAnalysisFinalFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := []store.SurveyStudyRecordsRow{{ID: 52, RecordID: "kite", Language: "zh", StartedAt: 5000, SubmittedAt: 5120, QuoteChoice: "unset", Scores: `{"paper":0}`}}
+	rows := []store.SurveyRecordsRow{{ID: 52, RecordID: "kite", Language: "zh", StartedAt: 5000, SubmittedAt: 5120, QuoteChoice: "unset", Scores: `{"paper":0}`}}
 	answers := []store.SurveyAnswer{
 		{ResponseID: 52, QuestionID: "sizes.tail", Answer: "wide,tall"},
 		{ResponseID: 52, QuestionID: "feel.frame", Answer: "unknown"},
@@ -76,7 +76,7 @@ func TestSurveyAnalysisFinalFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || records[0].DurationMs != 120 || records[0].AssignedMs != nil || records[0].ShownMs != nil {
+	if len(records) != 1 || records[0].DurationMs == nil || *records[0].DurationMs != 120 || records[0].AssignedMs != nil || records[0].ShownMs != nil {
 		t.Fatalf("unexpected timing for a survey without allocation: %+v", records)
 	}
 	fields := records[0].Fields

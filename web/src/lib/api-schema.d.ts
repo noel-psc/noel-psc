@@ -312,10 +312,36 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read completed study records, newest first. No response credentials, receipts or raw text by default. */
+        /**
+         * Read completed records, newest first. No response credentials, receipts or raw text by default.
+         * @description Available for batches issued with the individual notice and for v3 structured records. Historical summary-only batches are rejected.
+         */
         get: operations["getSurveyAnalysis"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}/batches/{batch}/originals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read original text for explicit completed record IDs in one individually disclosed batch
+         * @description Internal use only. Not permission to quote, publish, or transfer. Only nonblank text fields are returned. Unknown, incomplete and foreign records fail the entire request.
+         */
+        post: operations["readSurveyOriginals"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1785,6 +1811,11 @@ export interface components {
             englishId?: string;
             englishNotice?: string;
             purpose?: components["schemas"]["SurveyPurpose"];
+            /**
+             * @description Participants are told before consenting that the organizer can inspect and internally export each response including its written answers. Not a quotation grant. Absent for prior batches.
+             * @enum {boolean}
+             */
+            individual?: true;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1854,17 +1885,32 @@ export interface components {
             notice: string;
             /** @description Required exactly when the English edition exists. */
             englishNotice?: string;
+            /**
+             * @description Participants are told before consenting that the organizer can inspect and internally export each response including its written answers. Not a quotation grant. Absent for prior batches.
+             * @enum {boolean}
+             */
+            individual?: true;
             purpose?: components["schemas"]["SurveyPurpose"];
             /** @description Days from publication until the batch and responses expire */
             retentionDays: number;
         };
         PublicSurvey: {
+            /**
+             * @description Participants are told before consenting that the organizer can inspect and internally export each response including its written answers. Not a quotation grant. Absent for prior batches.
+             * @enum {boolean}
+             */
+            individual?: true;
             definition: components["schemas"]["SurveyDefinition"];
             notice: string;
             /** Format: date-time */
             expiresAt: string;
         };
         StudyInvitation: {
+            /**
+             * @description Participants are told before consenting that the organizer can inspect and internally export each response including its written answers. Not a quotation grant. Absent for prior batches.
+             * @enum {boolean}
+             */
+            individual?: true;
             title: string;
             language: components["schemas"]["SurveyLanguage"];
             pageCount: number;
@@ -1888,6 +1934,11 @@ export interface components {
             client?: components["schemas"]["SurveyClient"];
             /** @enum {boolean} */
             consented?: true;
+            /**
+             * @description Start only: echo the invitation notice if and only if present. Never infer on resume.
+             * @enum {boolean}
+             */
+            individual?: true;
             requestId?: components["schemas"]["SurveyKey"];
             revision?: number;
             answers?: components["schemas"]["SurveyAnswers"];
@@ -1929,6 +1980,12 @@ export interface components {
             submissionId: components["schemas"]["SurveyKey"];
             /** @enum {boolean} */
             consented: true;
+            /**
+             * @description Echo the single-page notice exactly when it was present.
+             * @enum {boolean}
+             */
+            individual?: true;
+            client?: components["schemas"]["SurveyClient"];
             answers: components["schemas"]["SurveyAnswers"];
         };
         SurveyReceipt: {
@@ -1982,7 +2039,17 @@ export interface components {
                 unset: number;
             };
         };
+        SurveyOriginals: {
+            [key: string]: {
+                [key: string]: string;
+            };
+        };
         SurveyAnalysis: {
+            /**
+             * Format: date-time
+             * @description Server time of this page. The first page sets the upper bound for a download.
+             */
+            asOf: string;
             items: components["schemas"]["SurveyRecord"][];
             nextBefore?: number;
         };
@@ -2004,7 +2071,8 @@ export interface components {
              */
             client: "web" | "wechat" | "unknown";
             language: components["schemas"]["SurveyLanguage"];
-            durationMs: number;
+            /** @description Omitted for single-page forms without a measured start. */
+            durationMs?: number;
             /** @enum {string} */
             variant?: "A" | "B";
             /** @description Milliseconds after starting. */
@@ -3026,6 +3094,40 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    readSurveyOriginals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                batch: components["parameters"]["SurveyBatch"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    records: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description A map from each requested record ID to its nonempty original text fields */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyOriginals"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getPublicSurvey: {

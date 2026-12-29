@@ -182,7 +182,7 @@ test("revision checks run before writing, update one draft, allow undo and keep 
   await button(page, "发放管理").click();
   await expect(page.getByText("1 条路径需要核对")).toBeVisible();
   await answerOriginal();
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText("已回收 2 份", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /哪一段没听清/ })).toBeVisible();
 });

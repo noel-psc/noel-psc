@@ -29,7 +29,7 @@ import { downloadSurvey } from "./surveyFiles";
 import { questionCount } from "./surveyModel";
 
 const tabs = [
-  ["design", "设计问卷"], ["publish", "发放管理"], ["results", "查看结果"],
+  ["design", "设计问卷"], ["publish", "发放管理"], ["results", "回收数据"],
 ] as const;
 type View = (typeof tabs)[number][0];
 

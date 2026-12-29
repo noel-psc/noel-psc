@@ -4,7 +4,7 @@ import type {
 import { answerPath, submittedAnswers, type AnswerPath } from "./answers";
 import { focusPosition } from "./focus";
 
-export type StudyHeader = Omit<StudyInvitation, "notice" | "cover">;
+export type StudyHeader = Omit<StudyInvitation, "notice" | "cover" | "individual">;
 export type Quote = SurveyProgressRequest["quote"];
 export type PageDraft = { revision: number; answers: SurveyAnswers; quote?: Quote; position?: string };
 // A resume request carries no answers. Restore local edits only after the
@@ -48,8 +48,10 @@ export function initialStage(source: StudyInvitation | SavedStudy): Stage {
   return { kind: "waiting", transfer: { request, draft, failure: request.action === "resume" ? undefined : "unknown" } };
 }
 
-export function startRequest(sessionId: string, client: "web" | "wechat"): SurveyProgressRequest {
-  return { sessionId, action: "start", consented: true, client };
+export function startRequest(sessionId: string, client: "web" | "wechat", individual?: true): SurveyProgressRequest {
+  const request: SurveyProgressRequest = { sessionId, action: "start", consented: true, client };
+  if (individual) request.individual = true;
+  return request;
 }
 
 export function pageRequest(sessionId: string, step: SurveyStep, action: "back" | "next" | "submit", answers: SurveyAnswers,
@@ -149,11 +151,12 @@ export function decodeStudy(saved: SavedStudy, now: number): SavedStudy | null {
   const { sessionId, action, client } = request;
   if (action === "start" && request.consented === true) {
     // Old pending starts predate client reporting. Preserve the original body.
-    if (client === undefined) return { study, request: { sessionId, action, consented: true } };
-    if (client === "web" || client === "wechat") return { study, request: startRequest(sessionId, client) };
+    if (request.individual !== undefined && request.individual !== true) return null;
+    if (client === undefined && !request.individual) return { study, request: { sessionId, action, consented: true } };
+    if (client === "web" || client === "wechat") return { study, request: startRequest(sessionId, client, request.individual) };
     return null;
   }
-  if (client !== undefined) return null;
+  if (client !== undefined || request.individual !== undefined) return null;
   if (action === "resume") {
     if (draft !== undefined && (!draft || !validDraft(draft))) return null;
     return { study, request: { sessionId, action }, draft };

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 )
 
 const lanternSurvey = `{"format":"noel-survey/3","title":"花灯路线","pages":[
@@ -58,7 +59,8 @@ type reportComments struct {
 }
 
 type reportPage struct {
-	NextBefore int64 `json:"nextBefore"`
+	AsOf       time.Time `json:"asOf"`
+	NextBefore int64     `json:"nextBefore"`
 	Items      []struct {
 		ID         string                   `json:"id"`
 		Language   string                   `json:"language"`

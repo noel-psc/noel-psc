@@ -168,7 +168,9 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
       if (!active || invalidated.current) return;
       if ("definition" in form) {
         setLanguage("zh");
-        setScreen({ ...screen, kind: "form", form });
+        const draft = screen.draft;
+        setScreen({ ...screen, kind: "form", form, draft: draft?.consented && draft.individual !== form.individual
+          ? { consented: false, answers: draft.answers } : draft });
       } else {
         setLanguage(form.language);
         setLook(form.style);
@@ -199,7 +201,7 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
         setScreen(stopped ?? { kind: "stop", title: "提交被拒绝", reason: status === 409
           ? "这份答卷已提交，无法用其他答案覆盖。" : "请从发放者提供的原始链接打开问卷。" });
       } else if (status === 400) {
-        const draft = { consented: true, answers: body.answers };
+        const draft = { consented: false, answers: body.answers };
         if (remember && !save({ expiresAt, response: draft })) return;
         setScreen({ kind: "loading", draft, error: "提交未通过，请检查答案后重新提交。" });
       } else {
@@ -211,12 +213,12 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
   if (screen.kind === "study") return <StudyReader source={screen.source} batchId={batchId} offline={offline}
     remember={remember} storageError={storageError} save={save} finish={finish} />;
   if (screen.kind === "form") {
-    const { definition, notice, expiresAt } = screen.form;
+    const { definition, notice, expiresAt, individual } = screen.form;
     return <Respondent definition={definition} live={{
-      notice, expiresAt, draft: screen.draft, error: screen.error, remember, storageError, offline,
-      save: draft => save(draft ? { expiresAt, response: draft } : "off"),
+      notice, expiresAt, individual, draft: screen.draft, error: screen.error, remember, storageError, offline,
+      save: draft => save(draft ? { expiresAt, response: draft.consented && individual ? { ...draft, individual } : draft } : "off"),
       submit: answers => {
-        const body = submission(answers, crypto.randomUUID());
+        const body = submission(answers, crypto.randomUUID(), "web", individual);
         if (remember && !save({ expiresAt, response: body })) return;
         void send(body, expiresAt);
       },

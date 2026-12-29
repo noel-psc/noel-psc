@@ -196,7 +196,7 @@ func TestSurveyScoringAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := []store.SurveyStudyRecordsRow{
+	rows := []store.SurveyRecordsRow{
 		{ID: 3, Language: "zh", Scores: `{}`, DimensionScores: `{"constructor":{"valid":2,"weight":4,"weightedSum":13,"score":3.25},"total":{"valid":1,"weight":4,"weightedSum":12}}`},
 		{ID: 2, Language: "en", Scores: `{}`},
 		{ID: 1, Language: "zh", Scores: `{}`, DimensionScores: `{"constructor":{"valid":1,"weight":2,"weightedSum":4},"total":{"valid":1,"weight":1,"weightedSum":2}}`},

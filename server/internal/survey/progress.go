@@ -17,14 +17,15 @@ import (
 var errProgress = &access.Error{Status: 409, Code: "SURVEY_PROGRESS_CONFLICT", Message: "填写进度已改变，请恢复最新进度"}
 
 type progressRequest struct {
-	SessionID string                   `json:"sessionId"`
-	Action    string                   `json:"action"`
-	Consented optional[bool]           `json:"consented"`
-	Client    optional[string]         `json:"client"`
-	Revision  optional[int64]          `json:"revision"`
-	RequestID optional[string]         `json:"requestId"`
-	Answers   optional[map[string]any] `json:"answers"`
-	Quote     optional[string]         `json:"quote"`
+	SessionID  string                   `json:"sessionId"`
+	Action     string                   `json:"action"`
+	Consented  optional[bool]           `json:"consented"`
+	Individual optional[bool]           `json:"individual"`
+	Client     optional[string]         `json:"client"`
+	Revision   optional[int64]          `json:"revision"`
+	RequestID  optional[string]         `json:"requestId"`
+	Answers    optional[map[string]any] `json:"answers"`
+	Quote      optional[string]         `json:"quote"`
 }
 
 // Check presence as well as values. For example even an empty answers object
@@ -42,10 +43,10 @@ func (in progressRequest) prepare() (store.RecordSurveyMoveParams, error) {
 	if !keyPattern.MatchString(in.SessionID) {
 		return move, invalid("无效的续填凭证")
 	}
-	if in.Client.set && (in.Action != "start" || in.Client.value != "web" && in.Client.value != "wechat") {
+	if in.Client.set && (in.Action != "start" || !validClient(in.Client.value)) {
 		return move, invalid("仅在开始作答时标明网页或小程序")
 	}
-	if in.Consented.set != (in.Action == "start") || in.Consented.set && !in.Consented.value {
+	if in.Consented.set != (in.Action == "start") || in.Consented.set && !in.Consented.value || in.Individual.set && in.Action != "start" {
 		return move, invalid("请在开始填写时确认参与")
 	}
 	if in.Revision.set != (moving || in.Action == "shown") || in.Revision.set && in.Revision.value < 1 {
@@ -103,6 +104,11 @@ func (h *Handler) progress(w http.ResponseWriter, r *http.Request) {
 
 func (inv invitation) advance(ctx context.Context, q *store.Queries, in progressRequest, move store.RecordSurveyMoveParams, now int64) (any, error) {
 	b, d := inv.batch, inv.study
+	if in.Action == "start" {
+		if err := inv.checkNotice(in.Individual); err != nil {
+			return nil, err
+		}
+	}
 	a, err := q.GetSurveyAttempt(ctx, move.SessionHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		if b.Closed != 0 {
@@ -111,13 +117,9 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 		if in.Action != "start" {
 			return nil, sql.ErrNoRows
 		}
-		id, err := httpx.GenerateToken()
+		id, client, err := newRecord(in.Client)
 		if err != nil {
 			return nil, err
-		}
-		client := "unknown"
-		if in.Client.set {
-			client = in.Client.value
 		}
 		order, err := d.drawOrder(rand.Reader)
 		if err != nil {
@@ -128,7 +130,7 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 			return nil, err
 		}
 		if err := q.CreateSurveyAttempt(ctx, store.CreateSurveyAttemptParams{
-			SessionHash: move.SessionHash, BatchID: b.ID, Language: inv.language, RecordID: "r_" + id, StartedAt: now, Client: client,
+			SessionHash: move.SessionHash, BatchID: b.ID, Language: inv.language, RecordID: id, StartedAt: now, Client: client,
 			DisplayOrder: raw,
 		}); err != nil {
 			return nil, err

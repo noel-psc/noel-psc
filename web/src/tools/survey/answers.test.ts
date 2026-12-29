@@ -104,6 +104,16 @@ describe("respondent answers", () => {
     }
   });
 
+  it("replays the disclosed single-page scope, without upgrading an earlier pending response", () => {
+    const expiresAt = "2027-01-01T00:00:00Z";
+    const response = submission({ notes: "一句话" }, submissionId, "web", true);
+    expect(decodeResponse(JSON.stringify({ expiresAt, response }), 0)?.response).toEqual({
+      consented: true, individual: true, client: "web", answers: { notes: "一句话" }, submissionId,
+    });
+    expect(submission({}, submissionId, "wechat")).not.toHaveProperty("individual");
+    expect(decodeResponse(JSON.stringify({ expiresAt, response: { ...response, individual: "true" } }), 0)).toBeNull();
+  });
+
   it("keeps the exact pending submission across reloads, omitting blanks and expired data", () => {
     const path = answerPath(questions, { constructor: "4", detail: "已隐藏", note: "\n " });
     const body = submission(path.answers, submissionId);

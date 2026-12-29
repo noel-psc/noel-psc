@@ -41,8 +41,11 @@ function Introduction({ invitation, remember, storageError, offline, save, begin
       <SurveyMasthead title={title} language={language} cover={invitation.cover}/>
       <div className="respondent-notice">
         <p>{notice}</p>
-        <p>{english ? <>This survey is anonymous. The researcher can see your answers, including your written responses. Please leave out identifying details.</>
-          : <>匿名填写。研究者可查看你的各项回答，包括文字原文。请勿填写个人身份信息。</>}</p>
+        <p>{english ? <>This survey is anonymous. {invitation.individual
+          ? "The organizer can review and export each response, including written answers, for the stated purpose only. Taking part does not grant permission to quote you."
+          : "The researcher can see your answers, including your written responses."} Please leave out identifying details.</>
+          : <>匿名填写。{invitation.individual ? "组织者可为本次用途逐份查看和导出回答，包括文字原文。参与不代表同意公开引用。" :
+            "研究者可查看你的各项回答，包括文字原文。"}请勿填写个人身份信息。</>}</p>
         <p>{english ? <>Your progress is saved on the server as you change pages. Responses and unfinished surveys are kept until {expiry}. You can leave before submitting. Once submitted, you cannot withdraw your response yourself.</>
           : <>翻页时进度会保存在服务器。已交答卷和未完成的进度保留至{expiry}。提交前可直接退出，提交后无法自行撤回。</>}</p>
         <Consent english={english} id={id} checked={consented} invalid={invalid && !consented} onChange={setConsented} />
@@ -157,7 +160,7 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
   }
   if (stage.kind === "invitation") return <Introduction invitation={stage.invitation} remember={remember}
     offline={offline} storageError={storageError} save={save}
-    begin={() => issue(startRequest(crypto.randomUUID(), "web"))} />;
+    begin={() => issue(startRequest(crypto.randomUUID(), "web", stage.invitation.individual))} />;
   if (stage.kind === "waiting") return <Waiting transfer={stage.transfer} english={english} offline={offline} remember={remember}
     retry={() => setStage(retry)} forget={() => save("off")} />;
 

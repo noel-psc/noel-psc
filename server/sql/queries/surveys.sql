@@ -25,7 +25,7 @@ DELETE FROM surveys WHERE code = ? AND revision = ?;
 
 -- name: ListSurveyBatches :many
 SELECT b.id, b.revision, CAST(json_extract(b.definition, '$.title') AS TEXT) AS title, b.notice,
-    b.english_id, b.english_notice, b.purpose, b.created_at, b.expires_at, b.closed,
+    b.english_id, b.english_notice, b.purpose, b.individual, b.created_at, b.expires_at, b.closed,
     (SELECT count(*) FROM survey_responses r WHERE r.batch_id = b.id) AS total
 FROM survey_batches b WHERE b.survey_code = ? AND b.expires_at > sqlc.arg(now_ms)
 ORDER BY b.created_at DESC, b.id;
@@ -37,8 +37,8 @@ SELECT * FROM survey_batches WHERE id = ? AND expires_at > sqlc.arg(now_ms);
 SELECT * FROM survey_batches WHERE survey_code = ? AND request_id = ?;
 
 -- name: PublishSurvey :exec
-INSERT INTO survey_batches(id, survey_code, revision, request_id, definition, notice, created_at, expires_at, english_id, english_notice, purpose)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO survey_batches(id, survey_code, revision, request_id, definition, notice, created_at, expires_at, english_id, english_notice, purpose, individual)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: CloseSurveyBatch :execrows
 UPDATE survey_batches SET closed = 1 WHERE survey_code = ? AND id = ? AND expires_at > sqlc.arg(now_ms);
@@ -50,7 +50,8 @@ DELETE FROM survey_batches WHERE expires_at <= ?;
 SELECT payload_hash, receipt, submitted_at FROM survey_responses WHERE batch_id = ? AND submission_hash = ?;
 
 -- name: SubmitSurvey :one
-INSERT INTO survey_responses (batch_id, submission_hash, payload_hash, receipt, submitted_at) VALUES (?, ?, ?, ?, ?) RETURNING id;
+INSERT INTO survey_responses (batch_id, submission_hash, payload_hash, receipt, submitted_at, single_record, single_client)
+VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id;
 
 -- name: SaveSurveyAnswer :exec
 INSERT INTO survey_answers (response_id, question_id, answer) VALUES (?, ?, ?);

@@ -232,6 +232,7 @@ type SurveyBatch struct {
 	EnglishID     string
 	EnglishNotice string
 	Purpose       string
+	Individual    int64
 }
 
 type SurveyBatchImage struct {
@@ -279,6 +280,8 @@ type SurveyResponse struct {
 	PayloadHash    string
 	Receipt        string
 	SubmittedAt    int64
+	SingleRecord   string
+	SingleClient   string
 }
 
 type SurveyStepImage struct {

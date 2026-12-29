@@ -63,7 +63,7 @@ test("saved trials survive a lost acknowledgement and flag only the changed thre
   await saveCheck(page, "3 分跳过");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await button(page, "返回编辑").click();
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText(/还没有发放批次/)).toBeVisible();
   await page.reload();
   const report = await review(page);

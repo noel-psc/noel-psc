@@ -392,7 +392,8 @@ paths:
     get:
       operationId: getSurveyAnalysis
       tags: [surveys]
-      summary: Read completed study records, newest first. No response credentials, receipts or raw text by default.
+      summary: Read completed records, newest first. No response credentials, receipts or raw text by default.
+      description: Available for batches issued with the individual notice and for v3 structured records. Historical summary-only batches are rejected.
       security: [{ Workspace: [] }]
       parameters:
         - name: language
@@ -416,6 +417,41 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/workspace/surveys/{code}/batches/{batch}/originals:
+    parameters: *ownedBatch
+    post:
+      operationId: readSurveyOriginals
+      tags: [surveys]
+      summary: Read original text for explicit completed record IDs in one individually disclosed batch
+      description: Internal use only. Not permission to quote, publish, or transfer. Only nonblank text fields are returned. Unknown, incomplete and foreign records fail the entire request.
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [records]
+              properties:
+                records:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { type: string, maxLength: 128 }
+      responses:
+        '200':
+          description: A map from each requested record ID to its nonempty original text fields
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyOriginals' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 
   /api/v1/forms/{batch}:
     servers: &surveyServers
@@ -2424,6 +2460,7 @@ components:
         englishId: { type: string, description: Separate opaque invitation for the English edition. }
         englishNotice: { type: string }
         purpose: { $ref: '#/components/schemas/SurveyPurpose' }
+        individual: &individualNotice { type: boolean, enum: [true], description: 'Participants are told before consenting that the organizer can inspect and internally export each response including its written answers. Not a quotation grant. Absent for prior batches.' }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         closed: { type: boolean }
@@ -2514,12 +2551,14 @@ components:
         requestId: { $ref: '#/components/schemas/SurveyKey' }
         notice: { type: string, minLength: 1, maxLength: 2000, description: Purpose and contact instructions for respondents }
         englishNotice: { type: string, minLength: 1, maxLength: 2000, description: Required exactly when the English edition exists. }
+        individual: *individualNotice
         purpose: { $ref: '#/components/schemas/SurveyPurpose' }
         retentionDays: { type: integer, minimum: 1, maximum: 365, description: Days from publication until the batch and responses expire }
     PublicSurvey:
       type: object
       required: [definition, notice, expiresAt]
       properties:
+        individual: *individualNotice
         definition: { $ref: '#/components/schemas/SurveyDefinition' }
         notice: { type: string }
         expiresAt: { type: string, format: date-time }
@@ -2528,6 +2567,7 @@ components:
       additionalProperties: false
       required: [title, language, pageCount, notice, expiresAt]
       properties:
+        individual: *individualNotice
         title: { type: string }
         language: { $ref: '#/components/schemas/SurveyLanguage' }
         pageCount: { type: integer, minimum: 1 }
@@ -2549,6 +2589,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/SurveyClient'
         consented: { type: boolean, enum: [true] }
+        individual: { type: boolean, enum: [true], description: 'Start only: echo the invitation notice if and only if present. Never infer on resume.' }
         requestId: { $ref: '#/components/schemas/SurveyKey' }
         revision: { type: integer, minimum: 1 }
         answers: { $ref: '#/components/schemas/SurveyAnswers' }
@@ -2602,6 +2643,8 @@ components:
       properties:
         submissionId: { $ref: '#/components/schemas/SurveyKey' }
         consented: { type: boolean, enum: [true] }
+        individual: { type: boolean, enum: [true], description: 'Echo the single-page notice exactly when it was present.' }
+        client: { $ref: '#/components/schemas/SurveyClient' }
         answers: { $ref: '#/components/schemas/SurveyAnswers' }
     SurveyReceipt:
       type: object
@@ -2666,10 +2709,16 @@ components:
             allow: { type: integer }
             deny: { type: integer }
             unset: { type: integer }
+    SurveyOriginals:
+      type: object
+      additionalProperties:
+        type: object
+        additionalProperties: { type: string }
     SurveyAnalysis:
       type: object
-      required: [items]
+      required: [items, asOf]
       properties:
+        asOf: { type: string, format: date-time, description: 'Server time of this page. The first page sets the upper bound for a download.' }
         items:
           type: array
           items: { $ref: '#/components/schemas/SurveyRecord' }
@@ -2701,12 +2750,12 @@ components:
             items: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
     SurveyRecord:
       type: object
-      required: [id, language, client, durationMs, quote, fields, scores, score]
+      required: [id, language, client, quote, fields, scores, score]
       properties:
         id: { type: string, description: Stable opaque analysis ID unrelated to the receipt or session. }
         client: { type: string, enum: [web, wechat, unknown], description: Interface used to start this response. Unknown for an unattributed response. }
         language: { $ref: '#/components/schemas/SurveyLanguage' }
-        durationMs: { type: integer }
+        durationMs: { type: integer, description: 'Omitted for single-page forms without a measured start.' }
         variant: { type: string, enum: [A, B] }
         assignedMs: { type: integer, description: Milliseconds after starting. }
         shownMs: { type: integer, description: Milliseconds after starting. }

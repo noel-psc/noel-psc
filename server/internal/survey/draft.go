@@ -49,7 +49,7 @@ func snapshot(ctx context.Context, q *store.Queries, s store.Survey) (draft, err
 	batches := make([]batch, len(rows))
 	for i, row := range rows {
 		batches[i] = batch{ID: row.ID, Revision: row.Revision, Title: row.Title, Notice: row.Notice,
-			EnglishID: row.EnglishID, EnglishNotice: row.EnglishNotice, Purpose: row.Purpose,
+			EnglishID: row.EnglishID, EnglishNotice: row.EnglishNotice, Purpose: row.Purpose, Individual: row.Individual != 0,
 			CreatedAt: timestamp(row.CreatedAt), ExpiresAt: timestamp(row.ExpiresAt), Closed: row.Closed != 0, Total: row.Total}
 	}
 	return draft{Code: s.Code, Revision: s.Revision, UpdatedAt: timestamp(s.UpdatedAt), Definition: json.RawMessage(s.Definition), Batches: batches}, nil

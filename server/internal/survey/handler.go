@@ -41,6 +41,7 @@ func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+batchPath+"/{batch}/results", h.results)
 	mux.HandleFunc("GET "+batchPath+"/{batch}/comments", h.comments)
 	mux.HandleFunc("GET "+batchPath+"/{batch}/analysis", h.analysis)
+	mux.HandleFunc("POST "+batchPath+"/{batch}/originals", h.originals)
 }
 
 func (h *Handler) RegisterPublicRoutes(mux *http.ServeMux) {

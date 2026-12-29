@@ -180,21 +180,22 @@ func reportQuery(r *http.Request, allowed ...string) (reportParams, error) {
 	return params, nil
 }
 
-func batchDefinition(r *http.Request, q *store.Queries) (definition, error) {
+func batchDefinition(r *http.Request, q *store.Queries) (definition, bool, error) {
 	b, err := q.GetSurveyBatch(r.Context(), store.GetSurveyBatchParams{ID: r.PathValue("batch"), NowMs: time.Now().UnixMilli()})
 	if err != nil {
-		return definition{}, err
+		return definition{}, false, err
 	}
 	if b.SurveyCode != r.PathValue("code") {
-		return definition{}, sql.ErrNoRows
+		return definition{}, false, sql.ErrNoRows
 	}
-	return readDefinition(b.Definition)
+	d, err := readDefinition(b.Definition)
+	return d, b.Individual != 0, err
 }
 
 func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
 		asOf := time.Now().UTC()
-		d, err := batchDefinition(r, q)
+		d, _, err := batchDefinition(r, q)
 		if err != nil {
 			return nil, err
 		}
@@ -287,7 +288,7 @@ func (q *question) permitsQuote(choice string) bool {
 
 func (h *Handler) comments(w http.ResponseWriter, r *http.Request) {
 	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
-		d, err := batchDefinition(r, q)
+		d, _, err := batchDefinition(r, q)
 		if err != nil {
 			return nil, err
 		}

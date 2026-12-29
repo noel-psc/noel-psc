@@ -38,7 +38,7 @@ async function exportDefinition(page: Page) {
 
 async function reviewFits(page: Page) {
   await expectPageToFit(page);
-  const clipped = await page.locator("dialog[open], .sq-score-scroll, .survey-score-review, .sq-score-item, .survey-score-pager").evaluateAll(nodes =>
+  const clipped = await page.locator("dialog[open], .sq-score-scroll, .survey-score-review, .sq-score-item, .survey-record-pager, .survey-record-content").evaluateAll(nodes =>
     nodes.some(n => n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1));
   expect(clipped).toBe(false);
 }
@@ -155,9 +155,9 @@ async function release(page: Page) {
   await button(page, "确认发布").click();
   const zh = await page.getByLabel("中文填写链接", { exact: true }).inputValue();
   const en = await page.getByLabel("英文填写链接", { exact: true }).inputValue();
-  await button(page, "查看结果").click();
+  await button(page, "回收数据").click();
   await expect(page.getByText("已回收 0 份", { exact: true })).toBeVisible();
-  await expect(button(page, "逐份核分")).toHaveCount(0);
+  await expect(button(page, "查看答卷")).toHaveCount(0);
   return { zh, en };
 }
 
@@ -196,9 +196,10 @@ test("scoring review isolates languages, preserves objective zero and reconciles
     const url = new URL(request.url());
     if (url.pathname.endsWith("/analysis")) queries.push(url.searchParams);
   });
-  const review = page.getByRole("dialog", { name: "逐份核分" });
+  const review = page.getByRole("dialog", { name: "查看答卷" });
   await page.setViewportSize({ width: 320, height: 708 });
-  await button(page, "逐份核分").click();
+  await button(page, "查看答卷").click();
+  await button(page, "计分明细").click();
   await expect(review).toContainText("均分 4.33");
   await expect(review).toContainText("有效项不足，未出总分");
   await expect(review).toContainText("有效权重和 3");
@@ -213,14 +214,15 @@ test("scoring review isolates languages, preserves objective zero and reconciles
   expect(summaryText).not.toMatch(/Comfort|仅用于演练/);
   await button(page, "英文入口").click();
   await expect(summary).toContainText("Comfort");
-  await button(page, "逐份核分").click();
+  await button(page, "查看答卷").click();
+  await button(page, "计分明细").click();
   await expect(review).toContainText("均分 1.50");
   await expect(review).not.toContainText("完整合计");
   expect(queries.map(query => [query.get("language"), query.get("quotes")])).toEqual([["zh", "false"], ["en", "false"]]);
   await page.keyboard.press("Escape");
   const files: string[] = [];
   for (const format of ["分析包 JSON", "答卷表 CSV"]) {
-    await button(page, "导出研究数据").click();
+    await button(page, "导出答卷").click();
     await page.getByRole("radio", { name: format, exact: true }).check();
     files.push((await downloadText(page, "下载文件")).text);
   }
@@ -239,7 +241,8 @@ test("scoring review isolates languages, preserves objective zero and reconciles
   expect(english[header.indexOf("dimension.comfort.score")]).toBe("1.5");
   expect(english[header.indexOf("dimension.full.valid")]).toBe("");
   expect(queries.slice(2).map(query => query.has("language"))).toEqual([false, false]);
-  await button(page, "逐份核分").click();
+  await button(page, "查看答卷").click();
+  await button(page, "计分明细").click();
   await expect(review).toContainText("Comfort");
   const peer = await context.newPage();
   await peer.goto("/tools/survey");
@@ -258,7 +261,7 @@ test("scoring review keeps its place when the next page fails and retries agains
       const path = `/api/v1/forms${location.pathname}/progress`;
       for (let n = 0; n < 51; n++) {
         const sessionId = crypto.randomUUID();
-        for (const data of [{ action: "start", consented: true }, { action: "submit", revision: 1, requestId: crypto.randomUUID(),
+        for (const data of [{ action: "start", consented: true, individual: true }, { action: "submit", revision: 1, requestId: crypto.randomUUID(),
           answers: { effort: n === 0 ? "5" : "1", sign: "1" } }]) {
           const result = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, ...data }) });
           if (!result.ok) throw new Error(`Could not submit sample ${n}: ${result.status}`);
@@ -269,9 +272,10 @@ test("scoring review keeps its place when the next page fails and retries agains
   } finally { await reader.close(); }
   await button(page, "英文入口").click();
   await expect(page.getByText("已回收 51 份", { exact: true })).toBeVisible();
-  await button(page, "逐份核分").click();
-  const review = page.getByRole("dialog", { name: "逐份核分" });
-  const record = review.getByLabel("研究编号");
+  await button(page, "查看答卷").click();
+  await button(page, "计分明细").click();
+  const review = page.getByRole("dialog", { name: "查看答卷" });
+  const record = review.getByLabel("答卷编号");
   await record.selectOption({ index: 49 });
   const last = await record.inputValue();
   await page.setViewportSize({ width: 320, height: 708 });

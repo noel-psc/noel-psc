@@ -3,7 +3,7 @@ import { Modal } from "../../components/Modal";
 import { useSurveyReport } from "./useSurveyReport";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion } from "./api";
-import { StudyResults } from "./StudyResults";
+import { RecordActions, StudyResults } from "./StudyResults";
 import { conditionText, typeNames } from "./questionLabels";
 import { isMultipleType } from "./core/fields";
 import { percent, summarizeEdition, summaryCsv, type EditionSummary, type FieldSummary } from "./resultSummary";
@@ -223,8 +223,10 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
       </div>
     </div>
     {exporting && !concealed && !sessionError && <SummaryDownload batch={batch} summary={summary} close={() => setExporting(false)}/>}
-    {value.study && <StudyResults {...props} language={language} definition={value.definition} stats={value.study} total={value.total}
-      askQuote={questions.some(q => q.quote)}/>}
+    {batch.individual || value.study ? !concealed && !sessionError &&
+      <RecordActions {...props} language={language} definition={value.definition} total={value.total}/> :
+      <p className="survey-batch-note">本批次按原告知只提供选项和评分汇总，文字反馈可逐题查看。新发批次可逐份查看。</p>}
+    {value.study && <StudyResults stats={value.study} total={value.total} askQuote={questions.some(q => q.quote)}/>}
     {!value.total && <p className="survey-batch-note">{batch.englishId ? "这个入口" : "这批问卷"}还没有收到答卷。</p>}
     {summary.dimensions.length > 0 && <DimensionSummary dimensions={summary.dimensions}/>}
     <ol>
