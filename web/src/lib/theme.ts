@@ -1,23 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { applyPalette, DEFAULT_PALETTE, type PaletteState } from "./palette";
 import {
   readStoredPalette,
   readStoredTheme,
   saveStoredPalette,
   saveStoredTheme,
-  type ThemeMode,
+  type ThemeScope,
 } from "./storage";
 
-export function useTheme() {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    if (typeof document !== "undefined") {
-      const attr = document.documentElement.getAttribute("data-theme");
-      if (attr === "light" || attr === "dark") {
-        return attr;
-      }
-    }
-    return readStoredTheme();
-  });
+export function useTheme(scope: ThemeScope) {
+  const site = useState(() => readStoredTheme("site"));
+  const survey = useState(() => readStoredTheme("survey"));
+  const [theme, setTheme] = scope === "survey" ? survey : site;
 
   const [palette, setPalette] = useState<PaletteState>(() => {
     if (typeof document !== "undefined") {
@@ -26,10 +20,10 @@ export function useTheme() {
     return DEFAULT_PALETTE;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    saveStoredTheme(theme);
-  }, [theme]);
+    saveStoredTheme(scope, theme);
+  }, [scope, theme]);
 
   useEffect(() => {
     applyPalette(palette);

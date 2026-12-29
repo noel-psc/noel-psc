@@ -1,13 +1,11 @@
 (() => {
   const root = document.documentElement;
   try {
-    const saved = localStorage.getItem("noel_psc:theme");
-    const theme =
-      saved === "light" || saved === "dark"
-        ? saved
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light";
+    const survey = /^\/tools\/survey\/[^/]+\/?$/i.test(location.pathname);
+    const saved = localStorage.getItem(survey ? "noel_psc:survey-theme" : "noel_psc:theme");
+    const theme = saved === "light" || saved === "dark"
+      ? saved
+      : !survey && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     root.setAttribute("data-theme", theme);
   } catch {
     root.setAttribute("data-theme", "light");

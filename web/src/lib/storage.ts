@@ -1,7 +1,7 @@
 import type { ToolId } from "./api";
 import { DEFAULT_PALETTE, parseStoredPalette, type PaletteState } from "./palette";
 
-const THEME_KEY = "noel_psc:theme";
+const THEME_KEYS = { site: "noel_psc:theme", survey: "noel_psc:survey-theme" };
 const PALETTE_KEY = "noel_psc:palette";
 const SUBMIT_DRAFT_KEY = "noel_psc:submit_draft";
 const SCHEDULE_PARTICIPANT_PREFIX = "noel_psc:schedule:participant:";
@@ -43,25 +43,22 @@ export function saveSubmitDraft(draft: SubmitDraft | null): void {
 }
 
 export type ThemeMode = "light" | "dark";
+export type ThemeScope = keyof typeof THEME_KEYS;
 
-export function readStoredTheme(): ThemeMode {
+export function readStoredTheme(scope: ThemeScope): ThemeMode {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
+    const saved = localStorage.getItem(THEME_KEYS[scope]);
     if (saved === "light" || saved === "dark") {
       return saved;
     }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return scope === "site" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } catch {
     return "light";
   }
 }
 
-export function saveStoredTheme(mode: ThemeMode): void {
-  try {
-    localStorage.setItem(THEME_KEY, mode);
-  } catch {
-    // Ignore storage quota / private-browsing failures.
-  }
+export function saveStoredTheme(scope: ThemeScope, mode: ThemeMode): void {
+  safeSet(THEME_KEYS[scope], mode);
 }
 
 export function readStoredPalette(): PaletteState {

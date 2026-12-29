@@ -15,8 +15,9 @@ const isApplePlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPo
 const shortcutHint = isApplePlatform ? "⌘K" : "Ctrl K";
 
 function ShellContent() {
-  const { theme, setTheme, toggleTheme, palette, setPalette, resetPalette } = useTheme();
   const { pathname, state, key } = useLocation();
+  const surveyEditor = /^\/tools\/survey\/[^/]+\/?$/i.test(pathname);
+  const { theme, setTheme, toggleTheme, palette, setPalette, resetPalette } = useTheme(surveyEditor ? "survey" : "site");
   const draftRoute = pathname.startsWith("/workspace/notes/") || pathname.startsWith("/tools/survey/");
   const pageKey = draftRoute ? state?.draftKey ?? key : pathname;
   const navigation = useNavigationType();
@@ -40,7 +41,7 @@ function ShellContent() {
   const reading = !section || section === "notes" || section === "submit";
   const active = reading ? "/" : `/${section}`;
   const standaloneJournal = reading || section === "guestbook" || section === "works";
-  const surveyWorkspace = status?.unlocked && /^\/tools\/survey\/[^/]+\/?$/i.test(pathname);
+  const surveyWorkspace = status?.unlocked && surveyEditor;
   const wideTool = section === "tools" && !["/tools", "/tools/gantt", "/tools/survey"].includes(pathname);
 
   async function lockWorkspace() {
