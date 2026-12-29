@@ -109,6 +109,14 @@
 .survey-result h3, .survey-result-total { font-size: 1.125rem; }
 .survey-answer-rate { font-weight: 550; }
 .survey-answer-counts { row-gap: 0.25rem; }
+.survey-score-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .25rem .625rem;
+  color: var(--ink-muted);
+  font-size: .9375rem;
+}
+.survey-score-stats strong { color: var(--ink); font-weight: 600; }
 
 .survey-result-row {
   display: grid;
@@ -121,7 +129,6 @@
   padding-top: 1rem;
 }
 .survey-result-row h4 { font-weight: 600; margin-bottom: 0.125rem; }
-.survey-result-row strong { color: var(--primary); font-weight: 650; }
 .survey-breakdown summary {
   cursor: pointer;
   width: fit-content;

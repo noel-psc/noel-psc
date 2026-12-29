@@ -2428,8 +2428,9 @@ components:
                     items: { type: string }
     SurveyResults:
       type: object
-      required: [definition, total, questions]
+      required: [definition, total, questions, asOf]
       properties:
+        asOf: { type: string, format: date-time, description: Server time of the consistent read covering this edition's counts. Not the time the user downloaded a file. }
         definition: { $ref: '#/components/schemas/SurveyDefinition' }
         total: { type: integer, description: Completed responses in the selected edition. }
         study: { $ref: '#/components/schemas/SurveyStudyStats' }

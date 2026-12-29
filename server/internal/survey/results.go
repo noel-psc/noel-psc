@@ -23,6 +23,7 @@ type statistic struct {
 }
 
 type results struct {
+	AsOf       time.Time   `json:"asOf"`
 	Definition definition  `json:"definition"`
 	Total      int64       `json:"total"`
 	Questions  []statistic `json:"questions"`
@@ -140,6 +141,7 @@ func batchDefinition(r *http.Request, q *store.Queries) (definition, error) {
 
 func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
+		asOf := time.Now().UTC()
 		d, err := batchDefinition(r, q)
 		if err != nil {
 			return nil, err
@@ -202,7 +204,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		out := results{Definition: d, Questions: questions}
+		out := results{AsOf: asOf, Definition: d, Questions: questions}
 		if d.Format != studyFormat {
 			out.Total, err = q.CountSurveyResponses(ctx, id)
 			return out, err

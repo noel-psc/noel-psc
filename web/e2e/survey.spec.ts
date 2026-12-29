@@ -138,6 +138,17 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await button(page, "刷新结果").click();
     await expect(page.getByText("已回收 3 份")).toBeVisible();
     await expect(page.getByText(/作答率 1\/2/)).toBeVisible();
+    await expect(page.getByText("均分 2.67", { exact: true })).toBeVisible();
+    await expect(page.getByText("中位数 2.00", { exact: true })).toBeVisible();
+    await expect(page.getByText("样本标准差 2.08", { exact: true })).toBeVisible();
+    const asOf = await page.locator(".survey-batches time").getAttribute("datetime");
+    await button(page, "导出汇总").click();
+    const summary = await downloadText(page, "下载汇总 CSV");
+    expect(summary.text).toContain(asOf!);
+    expect(summary.text).toContain(",3,3,3,0,0,100%,3,2.67,2.00,2.08,");
+    expect(summary.text).toContain(",3,2,1,1,1,50%,");
+    expect(summary.text).not.toMatch(/分组讨论时间太短|不该交回的文字|试填文字|提交凭证/);
+    expect(summary.text.includes(new URL(invitation).pathname.slice(1))).toBe(false);
     await button(page, "查看文字反馈").click();
     await expect(page.getByRole("list", { name: "文字反馈" }).getByRole("listitem")).toHaveText(["分组讨论时间太短"]);
     await page.keyboard.press("Escape");

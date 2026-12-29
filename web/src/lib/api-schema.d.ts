@@ -1752,6 +1752,11 @@ export interface components {
             };
         };
         SurveyResults: {
+            /**
+             * Format: date-time
+             * @description Server time of the consistent read covering this edition's counts. Not the time the user downloaded a file.
+             */
+            asOf: string;
             definition: components["schemas"]["SurveyDefinition"];
             /** @description Completed responses in the selected edition. */
             total: number;

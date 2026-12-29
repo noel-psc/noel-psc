@@ -201,6 +201,8 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
     const scores = page.getByRole("region", { name: /这段描述和实地情况一致/ });
     await expect(scores).toContainText("均分 —");
     await expect(scores).toContainText("有效评分 0 份");
+    await expect(scores).toContainText("中位数 —");
+    await expect(scores).toContainText("样本标准差 —");
     await scores.getByText("选项分布").click();
     await expect(scores.getByText("暂无有效评分")).toBeVisible();
     await expect(scores).not.toContainText("0 / 0");
@@ -224,6 +226,7 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
     await expect(page.getByRole("heading", { name: /河岸慢行线|新草稿上的文字/ })).toHaveCount(0);
     await expect(scores).toContainText("均分 5.00");
     await expect(scores).toContainText("有效评分 1 份");
+    await expect(scores).toContainText("样本标准差 —");
     await expect(scores).toContainText("没去过，无法判断 1 份（不计分）");
     await expect(page.getByRole("region", { name: /我能看懂路线/ })).toContainText("均分 2.50");
     const record = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /去过的地方，你留下/ }) });
@@ -237,6 +240,14 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
     await expect(highest).toContainText("1 / 1");
     await expect(highest).toContainText("100%");
     await expectPageToFit(page);
+    await button(page, "导出汇总").click();
+    await expectPageToFit(page);
+    const csv = (await downloadText(page, "下载汇总 CSV")).text;
+    expect(csv).toContain("这段描述和实地情况一致");
+    expect(csv).not.toMatch(/新草稿上的文字|不应保留的标题|The last ferry/);
+    const accurate = csv.split("\r\n").filter(line => line.includes(",review.accurate,"));
+    expect(accurate.find(line => line.startsWith("作答项,"))).toContain(",2,2,2,0,0,100%,1,5.00,5.00,,");
+    expect(accurate.find(line => line.startsWith("特殊选项,"))).toContain('"没去过，无法判断",,1,,');
   } finally {
     await phone.close();
   }

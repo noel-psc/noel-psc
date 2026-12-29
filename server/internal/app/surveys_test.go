@@ -45,6 +45,7 @@ type feedbackBatch struct {
 }
 
 type feedbackResults struct {
+	AsOf       time.Time       `json:"asOf"`
 	Definition *jsontext.Value `json:"definition"`
 	Total      int             `json:"total"`
 	Questions  []struct {
@@ -137,7 +138,11 @@ func TestSurveyAnonymousFeedback(t *testing.T) {
 	if old.Notice != feedbackNotice || old.ExpiresAt != b.ExpiresAt {
 		t.Fatal("old invitation changed after republication")
 	}
+	before := time.Now()
 	results := noteRequest[feedbackResults](w, "GET", batch+"/results", nil, owner, 200)
+	if results.AsOf.Before(before) || results.AsOf.After(time.Now()) {
+		t.Fatalf("the summary timestamp must describe the read, not the release: %v", results.AsOf)
+	}
 	expectDocument(t, results.Definition, feedbackDefinition(2))
 	if results.Total != 3 || len(results.Questions) != 2 {
 		t.Fatalf("unexpected retained results: %+v", results)

@@ -2,11 +2,12 @@ import { useCallback, useState } from "react";
 import { Modal } from "../../components/Modal";
 import { useSurveyReport } from "./useSurveyReport";
 import { useWorkspace } from "../../access/WorkspaceSession";
-import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion, type SurveyResults, type SurveyRow } from "./api";
+import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion } from "./api";
 import { StudyResults } from "./StudyResults";
 import { conditionText, typeNames } from "./questionLabels";
-import { answerKey, isMultipleType } from "./core/fields";
-import { allQuestions, blockLabel, editionFor } from "./surveyModel";
+import { isMultipleType } from "./core/fields";
+import { percent, summarizeEdition, summaryCsv, type EditionSummary, type FieldSummary } from "./resultSummary";
+import { saveSurveyFile } from "./saveSurveyFile";
 
 interface BatchProps {
   code: string;
@@ -14,7 +15,7 @@ interface BatchProps {
   onUnauthorized: () => void;
 }
 
-const PERCENT = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
+const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium" });
 
 interface FeedbackProps extends BatchProps {
   language: SurveyLanguage;
@@ -65,58 +66,58 @@ function Feedback({ question, label, onClose, ...batch }: BatchProps & {
   </Modal>;
 }
 
-type Statistic = SurveyResults["questions"][number];
-
-function Counts({ item: { eligible, answered }, total }: { item: Statistic; total: number }) {
-  return <div className="survey-batch-row">
-    <p className="survey-answer-rate">作答率 {eligible ? `${answered}/${eligible}（${PERCENT.format(answered / eligible)}）` : "—（无适用答卷）"}</p>
-    <p className="survey-answer-counts survey-batch-note">
-      <span>适用 {eligible} 份</span><span>已答 {answered} 份</span>
-      <span>留空 {eligible - answered} 份</span><span>未触发 {total - eligible} 份</span>
-    </p>
-  </div>;
+function Counts({ item }: { item: FieldSummary }) {
+  const { eligible, answered, blank, skipped, stats, base, special } = item;
+  return <>
+    <div className="survey-batch-row">
+      <p className="survey-answer-rate">作答率 {eligible ? `${answered}/${eligible}（${percent.format(answered / eligible)}）` : "—（无适用答卷）"}</p>
+      <p className="survey-answer-counts survey-batch-note">
+        <span>适用 {eligible} 份</span><span>已答 {answered} 份</span>
+        <span>留空 {blank} 份</span><span>未触发 {skipped} 份</span>
+      </p>
+    </div>
+    {stats && <div className="survey-score-stats">
+      <span>均分 <strong>{stats.mean?.toFixed(2) ?? "—"}</strong></span>
+      <span>中位数 <strong>{stats.median?.toFixed(2) ?? "—"}</strong></span>
+      <span>样本标准差 <strong>{stats.deviation?.toFixed(2) ?? "—"}</strong></span>
+      <span>有效评分 {base} 份</span>
+    </div>}
+    {special && <p><bdi>{special.title}</bdi> {special.count} 份{stats && "（不计分）"}</p>}
+  </>;
 }
 
-function Distribution({ question, item, special }: { question: SurveyQuestion; item: Statistic; special?: SurveyRow["special"] }) {
-  const { distribution, optionCounts } = item;
+function Distribution({ question, item }: { question: SurveyQuestion; item: FieldSummary }) {
+  const { base, special } = item;
   const rating = question.type === "rating";
   const scale = question.type === "scale";
-  const answered = item.answered - (special ? optionCounts![special.id] : 0);
-  function row(key: string | number, title: string, count: number) {
-    const share = answered ? count / answered : undefined;
-    return <li key={key}>
-      <bdi>{title}</bdi>
-      <span aria-hidden className="survey-distribution-track">
-        {share !== undefined && <span style={{ width: `${100 * share}%` }} />}
-      </span>
-      <span>{rating || !answered ? `${count} 份` : `${count} / ${answered}`}</span>
-      <span className="survey-batch-note">{share === undefined ? "—" : PERCENT.format(share)}</span>
-    </li>;
-  }
   return <figure>
     <figcaption className="survey-batch-note mb-2">
-      {rating ? `评分分布（${answered ? `按 ${answered} 份评分计算` : "尚无评分"}）`
-        : !answered ? (scale ? "暂无有效评分" : "暂无有效选择")
+      {rating ? "评分分布"
+        : !base ? (scale ? "暂无有效评分" : "暂无有效选择")
         : special ? `选择人数 / 有效${scale ? "评分" : "选择"}人数（不含「${special.title}」）` : "选择人数 / 作答人数"}
-      {answered > 0 && isMultipleType(question.type) && "，多选比例之和可能超过 100%。"}
+      {base > 0 && isMultipleType(question.type) && "，多选比例之和可能超过 100%。"}
       {question.options?.some(option => option.when) && "。选项因前答而异，比例按本题全部作答人数计算。"}
     </figcaption>
     <ol className="survey-distribution" data-rating={rating}>
-      {rating ? distribution!.map((count, index) => row(index, `${index + 1} 分`, count))
-        : question.options!.map(({ id, title }, index) => row(id,
-          scale && title.trim() !== String(index + 1) ? `${index + 1} 分 · ${title}` : title, optionCounts![id]))}
+      {item.options.map(({ id, title, count, score }) => {
+        const share = base ? count / base : undefined;
+        return <li key={id}>
+          <bdi>{scale && title.trim() !== String(score) ? `${score} 分 · ${title}` : title}</bdi>
+          <span aria-hidden className="survey-distribution-track">
+            {share !== undefined && <span style={{ width: `${100 * share}%` }} />}
+          </span>
+          <span>{rating || !base ? `${count} 份` : `${count} / ${base}`}</span>
+          <span className="survey-batch-note">{share === undefined ? "—" : percent.format(share)}</span>
+        </li>;
+      })}
     </ol>
   </figure>;
 }
 
-function GridRowResult({ question, row, index, item, questions, total }: {
-  question: SurveyQuestion; row: SurveyRow; index: number; item: Statistic; questions: SurveyQuestion[]; total: number;
+function GridRowResult({ question, index, item, questions }: {
+  question: SurveyQuestion; index: number; item: FieldSummary; questions: SurveyQuestion[];
 }) {
-  const counts = item.optionCounts!;
-  const special = row.special;
-  const scored = item.answered - (special ? counts[special.id] : 0);
-  const scale = question.type === "scale";
-  const sum = scale && scored ? question.options!.reduce((value, option, i) => value + counts[option.id] * (i + 1), 0) : 0;
+  const row = item.row!;
   const heading = `survey-result-${item.id}`;
   return <section className="survey-result-row" aria-labelledby={heading}>
     <div>
@@ -125,16 +126,35 @@ function GridRowResult({ question, row, index, item, questions, total }: {
         {row.when && <>，{conditionText(row.when, questions)}</>}
       </p>
     </div>
-    <Counts item={item} total={total}/>
-    {(scale || special) && <div className="survey-answer-counts">
-      {scale && <><span>均分 <strong>{scored ? (sum / scored).toFixed(2) : "—"}</strong></span><span>有效评分 {scored} 份</span></>}
-      {special && <span><bdi>{special.title}</bdi> {counts[special.id]} 份{scale && "（不计分）"}</span>}
-    </div>}
+    <Counts item={item}/>
     <details className="survey-breakdown">
       <summary>选项分布</summary>
-      <Distribution question={question} item={item} special={special}/>
+      <Distribution question={question} item={item}/>
     </details>
   </section>;
+}
+
+function SummaryDownload({ batch, summary, close }: {
+  batch: SurveyBatch; summary: EditionSummary; close: () => void;
+}) {
+  const language = summary.language === "en" ? "英文" : "中文";
+  const suffix = batch.id.slice(-5);
+  function download() {
+    saveSurveyFile(`${language}汇总-${suffix}-${summary.title}`, "csv", summaryCsv(batch, summary));
+    close();
+  }
+  return <Modal title="导出汇总" onClose={close}>
+    <div className="space-y-3">
+      <p><strong><bdi>{summary.title}</bdi></strong><br/>{language}入口 · 批次 {suffix} · 已回收 {summary.total} 份</p>
+      <p className="survey-batch-note">统计于 {time.format(new Date(summary.asOf))}。如需纳入新答卷，请先刷新结果。</p>
+      <p>按题和矩阵行列出作答人数与选项分布，不含逐份答卷、开放题原话或正确答案。</p>
+      <p className="survey-batch-note">文件含题文和选项，下载后无法撤回。分享前请检查小样本是否可能暴露个人信息。</p>
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" className="site-btn-secondary" onClick={close}>取消</button>
+        <button type="button" className="workspace-primary" onClick={download}>下载汇总 CSV</button>
+      </div>
+    </div>
+  </Modal>;
 }
 
 export function SurveyBatchResults(props: BatchProps) {
@@ -154,29 +174,34 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
   const load = useCallback(() => surveyApi.results(code, batch.id, language), [code, batch.id, language]);
   const { value, error, reload } = useSurveyReport(load, onUnauthorized);
   const [feedback, setFeedback] = useState<{ question: SurveyQuestion; label: string }>();
+  const [exporting, setExporting] = useState(false);
   if (error) return <div className="survey-batch-row">
     <p className="workspace-error" role="alert">{error}</p>
     <button type="button" className="site-btn-secondary" onClick={reload}>刷新结果</button>
   </div>;
   if (!value) return <p role="status">正在读取结果…</p>;
 
-  const edition = editionFor(value.definition, language);
-  const questions = allQuestions(edition);
-  const counts = new Map(value.questions.map((entry) => [entry.id, entry]));
+  const summary = summarizeEdition(value, language);
+  const { questions } = summary;
   return <>
     <div className="survey-batch-row">
-      <p role="status" className="survey-result-total">已回收 {value.total} 份</p>
-      <button className="site-btn-secondary" type="button" onClick={reload}>刷新结果</button>
+      <div>
+        <p role="status" className="survey-result-total">已回收 {value.total} 份</p>
+        <p className="survey-batch-note">统计于 <time dateTime={value.asOf}>{time.format(new Date(value.asOf))}</time></p>
+      </div>
+      <div className="survey-link-actions">
+        <button className="site-btn-secondary" type="button" onClick={reload}>刷新结果</button>
+        {value.total > 0 && <button className="site-btn-secondary" type="button" aria-haspopup="dialog" onClick={() => setExporting(true)}>导出汇总</button>}
+      </div>
     </div>
+    {exporting && !concealed && !sessionError && <SummaryDownload batch={batch} summary={summary} close={() => setExporting(false)}/>}
     {value.study && <StudyResults {...props} definition={value.definition} stats={value.study} total={value.total}
       askQuote={questions.some(q => q.quote)}/>}
     {!value.total && <p className="survey-batch-note">{batch.englishId ? "这个入口" : "这批问卷"}还没有收到答卷。</p>}
     <ol>
-      {questions.map((question, index) => {
+      {summary.groups.map(({ question, label, fields }) => {
         const { when, type, rows } = question;
-        if (type === "material") return null;
-        const label = blockLabel(questions, index);
-        const item = counts.get(question.id);
+        const item = fields[0];
         return <li className="survey-result" key={question.id}>
           <div>
             <h3 id={`survey-result-${question.id}`}>{label}　<bdi>{question.title}</bdi></h3>
@@ -187,16 +212,16 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
             </p>
             {question.correct && value.study && <p className="study-key">
               正确选项「<bdi>{question.options!.find(o => o.id === question.correct)!.title}</bdi>」　
-              答对 {value.study.correctCounts[question.id]} 份{value.total > 0 && `（${PERCENT.format(value.study.correctCounts[question.id] / value.total)}）`}
+              答对 {value.study.correctCounts[question.id]} 份{value.total > 0 && `（${percent.format(value.study.correctCounts[question.id] / value.total)}）`}
             </p>}
           </div>
-          {rows ? rows.map((row, i) => <GridRowResult key={row.id} question={question} row={row} index={i}
-            item={counts.get(answerKey(question, row))!} questions={questions} total={value.total}/>) : <>
-            <Counts item={item!} total={value.total}/>
-            {type === "short" || type === "long" ? item!.answered > 0 &&
+          {rows ? fields.map((field, i) => <GridRowResult key={field.id} question={question} index={i}
+            item={field} questions={questions}/>) : <>
+            <Counts item={item}/>
+            {type === "short" || type === "long" ? item.answered > 0 &&
               <button type="button" className="site-btn-secondary justify-self-start" aria-describedby={`survey-result-${question.id}`}
                 onClick={() => setFeedback({ question, label })}>查看文字反馈</button>
-              : <Distribution question={question} item={item!} />}
+              : <Distribution question={question} item={item} />}
           </>}
         </li>;
       })}
