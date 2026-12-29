@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { SurveyDefinition, SurveyProgressRequest, SurveyStep } from "./api";
+import type { SurveyDefinition, SurveyProgressRequest, SurveyQuestion, SurveyStep } from "./api";
 import { answerPath } from "./core/answers";
 import {
   decodeStudy, failed, initialStage, pageRequest, pending, received, restorePage, retry, savedStage, savePage,
   startRequest, studyHeader, type ActivePage, type Outcome, type Stage, type StudyHeader,
 } from "./core/progress";
-import { previewEdition } from "./previewAnswers";
+import { previewEdition, previewRecord } from "./previewAnswers";
+import { allQuestions } from "./surveyModel";
+import { studyExample } from "./studyExample";
 
 const sessionId = "695c724c-e2fd-45a3-9adf-1682f9e782ac";
 const requestId = "dbc55016-f6b1-47ca-ac8c-4931f9c173f7";
@@ -206,4 +208,37 @@ it("uses the selected passage for reading and review without overwriting either 
   expect(path.visible[1].material?.body).toBe("A leafy canal.");
   expect(previewEdition(definition, "en", "A").pages[1].questions[0].body).toBe("A wooded hill.");
   expect(previewEdition(definition, "zh", "B").title).toBe("步道");
+});
+
+it("previews final eligibility, special codes and objective scores without inventing metadata or exporting prose", () => {
+  const questions = allQuestions(previewEdition(studyExample, "en", "B"));
+  const path = answerPath(questions, {
+    map_use: "ask", expectation: "Do not export", ferry: "uncertain", sign: "Old sign", stop: "pine", fare: "fee", shelter: "unsure",
+    "clarity.time": "yes", "clarity.familiar": "unknown", compare: "1", suggestion: "  ",
+  }, "en");
+  expect(previewRecord(questions, path, "en", "B", "allow")).toEqual({
+    language: "en", variant: "B", quote: "allow", score: 1, scores: { stop: 1, fare: 0, shelter: 0 },
+    fields: {
+      map_use: { status: "answered", value: "ask" }, expectation: { status: "answered" },
+      ferry: { status: "answered", value: "uncertain", code: 96 }, sign: { status: "skipped", code: 98 },
+      stop: { status: "answered", value: "pine" }, fare: { status: "answered", value: "fee" }, shelter: { status: "answered", value: "unsure" },
+      "clarity.time": { status: "answered", value: "yes" }, "clarity.weather": { status: "blank", code: 99 },
+      "clarity.familiar": { status: "answered", value: "unknown", code: 97 }, compare: { status: "skipped", code: 98 },
+      suggestion: { status: "blank", code: 99 },
+    },
+  });
+});
+
+it("preserves order for multi-select rows and does not mistake inherited names or hidden rows for answers", () => {
+  const questions: SurveyQuestion[] = [
+    { id: "constructor", title: "体验", type: "rating", required: false },
+    { id: "topics", title: "主题", type: "matrix_multiple", required: false,
+      options: [{ id: "city", title: "城市" }, { id: "river", title: "河流" }],
+      rows: [{ id: "first", title: "第一天" }, { id: "last", title: "最后一天", when: { question: "constructor", op: "lte", value: 2 } }] },
+  ];
+  const path = answerPath(questions, { "topics.first": ["river", "city"], "topics.last": ["city"] });
+  expect(previewRecord(questions, path, "zh", "A")).toEqual({ language: "zh", quote: "unset", score: 0, scores: {}, fields: {
+    constructor: { status: "blank", code: 99 }, "topics.first": { status: "answered", value: ["city", "river"] },
+    "topics.last": { status: "skipped", code: 98 },
+  } });
 });

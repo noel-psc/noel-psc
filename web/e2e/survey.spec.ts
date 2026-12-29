@@ -263,6 +263,14 @@ test("the private workshop example can be tried without writes and saved as inde
   await expect(suggestion).toHaveCount(0);
   await button(page, "提交试填").click();
   await expect(page.getByRole("heading", { name: "试填完成" })).toBeVisible();
+  const review = page.getByRole("region", { name: "作答路径" });
+  const skipped = review.getByRole("listitem").filter({ hasText: "哪些地方还可以改进" });
+  await expect(skipped).toContainText("未触发");
+  await expect(skipped).toContainText("第 4 题选 1–2 分时显示");
+  await expect(skipped).toContainText("本次：3 分");
+  await expect(review).toContainText("本次：线上讲评");
+  await expect(review).not.toContainText(/乍浦路桥|再多讲几张照片/);
+  await expect(page.getByText("预演分析记录")).toHaveCount(0);
   await button(page, "返回编辑").click();
   await page.getByRole("link", { name: "全部问卷" }).click();
   await example.click();

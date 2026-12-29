@@ -4,8 +4,8 @@ import type { SurveyAnswers, SurveyDefinition, SurveyLanguage, SurveyProgressReq
 import { answerPath } from "./core/answers";
 import { previewEdition } from "./previewAnswers";
 import { ResponseForm } from "./ResponseForm";
-import { isGridType } from "./core/fields";
-import { allQuestions, answerFieldCount } from "./surveyModel";
+import { allQuestions } from "./surveyModel";
+import { PreviewReview } from "./PreviewReview";
 import "./surveyPreview.css";
 
 export type PreviewState = {
@@ -38,7 +38,7 @@ export function SurveyPreview({ definition, state, onChange, settingsHost }: Pre
   const page = edition.pages[pageIndex];
   const path = answerPath(questions, state.answers, language, study && !state.done ? page : undefined);
   const complete = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (state.done) complete.current?.focus(); }, [state.done]);
+  useLayoutEffect(() => { if (state.done) complete.current?.focus({ preventScroll: true }); }, [state.done]);
 
   const alternatives = questions.some(q => q.alternative !== undefined);
   const controls = study && (definition.english || alternatives) && <div className="respondent-settings">
@@ -57,16 +57,10 @@ export function SurveyPreview({ definition, state, onChange, settingsHost }: Pre
   </div>;
   const settings = settingsHost ? createPortal(controls, settingsHost) : settingsHost === undefined && controls;
 
-  if (state.done) {
-    const hidden = answerFieldCount(questions) - path.eligible;
-    const unit = questions.some(question => isGridType(question.type)) ? "项" : "题";
-    return <>{settings}<div className="respondent respondent-message respondent-complete" lang={english ? "en" : "zh-CN"}
-      ref={complete} role="status" tabIndex={-1}>
-      <h2 className="respondent-title">{english ? "Preview complete" : "试填完成"}</h2>
-      <p>{english ? `Answered ${path.answered} of ${path.eligible}.${hidden ? ` ${hidden} skipped by conditions.` : ""} No response was submitted.`
-        : `回答了 ${path.answered} ${unit}${hidden > 0 ? `，有 ${hidden} ${unit}未触发` : ""}。本次试填未提交答卷。`}</p>
-    </div></>;
-  }
+  if (state.done) return <>{settings}<div className="preview-finish" ref={complete} tabIndex={-1}>
+    <PreviewReview edition={edition} questions={questions} path={path} language={language}
+      study={study} variant={variant} quote={state.quote}/>
+  </div></>;
 
   const last = pageIndex === pageCount - 1;
   const back = pageIndex > 0 && !edition.pages[pageIndex - 1].lockAfter;

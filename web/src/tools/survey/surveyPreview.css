@@ -22,3 +22,45 @@
 @media (forced-colors: active) {
   .respondent-settings button[aria-pressed=true] { border-bottom: 2px solid Highlight; }
 }
+
+.preview-finish {
+  padding: 1.75rem clamp(1rem, 6%, 2.5rem);
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.preview-finish:focus { outline: none; }
+.preview-finish h2 { font-size: 1.5rem; font-weight: 660; }
+.preview-finish h3 { margin-top: 1.5rem; font-size: 1.0625rem; font-weight: 650; }
+.preview-finish h4 { font-size: 1rem; font-weight: 600; }
+.preview-finish small, .preview-finish .trial-note {
+  color: var(--ink-muted);
+  font-size: .875rem;
+  font-weight: 450;
+}
+.preview-finish h4 small { margin-inline-end: .625rem; }
+.preview-finish li { padding-block: 1rem; border-block-start: 1px solid var(--border-subtle); }
+.preview-finish li > * + *, .preview-finish li div > * + * { margin-top: .25rem; }
+.preview-finish li > .trial-row { margin-top: .625rem; padding-inline-start: .75rem; }
+.preview-finish li [data-status=answered] { color: var(--primary); font-weight: 550; }
+.preview-finish li [data-status=skipped] { color: var(--ink-muted); }
+.preview-finish summary {
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--primary);
+  padding-block: .625rem;
+  font-size: .9375rem;
+  font-weight: 550;
+}
+.preview-finish pre {
+  margin-block: .5rem;
+  padding: .75rem;
+  font-size: .875rem;
+  max-height: 44dvh;
+  white-space: pre-wrap;
+  overflow: auto;
+  background: var(--survey-desk);
+}
+.preview-finish section { margin-top: 1rem; }
+.preview-finish h3 + ol { margin-top: .5rem; }

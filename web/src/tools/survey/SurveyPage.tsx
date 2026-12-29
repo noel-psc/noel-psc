@@ -104,6 +104,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const [removeError, setRemoveError] = useState("");
   const previewButton = useRef<HTMLButtonElement>(null);
   const previewTitle = useRef<HTMLHeadingElement>(null);
+  const trialScroll = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   const title = definition.title.trim() || "未命名问卷";
   const ready = draft && !busy && !dirty && !conflict;
@@ -120,6 +121,10 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       returnTo.current = null;
     }
   }, [preview]);
+
+  // A long last page and its report share a scroller. Focusing a report taller
+  // than the viewport does not by itself bring the start back into view.
+  useLayoutEffect(() => { trialScroll.current?.scrollTo(0, 0); }, [author.preview.done]);
 
   const { restore } = author;
   useEffect(() => {
@@ -208,11 +213,11 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       <div hidden={!editing} className="sq-work" onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onBlur={author.endTyping}>
         <SurveyEditor edit={author} compact={split}/>
         {split && editing && !preview && <aside className="sq-preview" aria-label="实时试填区">
-          <header><span><Smartphone size={16}/>手机试填</span>
+          <header><span>{author.preview.done ? "试填核对" : <><Smartphone size={16}/>手机试填</>}</span>
             {canTry && <button className="sq-action" onClick={author.restartPreview}><RotateCcw size={15}/>重新填</button>}
           </header>
           <div className="sq-trial-settings" ref={setSettingsHost}/>
-          {trial ? <div className="sq-reader">{trial}</div> : <p className="sq-preview-empty">添加第一题后，在这里试填。</p>}
+          {trial ? <div className="sq-reader" ref={trialScroll}>{trial}</div> : <p className="sq-preview-empty">添加第一题后，在这里试填。</p>}
         </aside>}
       </div>
       {draft && <div className="sq-reports" hidden={editing}>
@@ -224,18 +229,18 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     }}>
       <div className="sq-trial-bar">
         <button className="sq-action" onClick={() => setPreview(false)}><ArrowLeft size={17}/>返回编辑</button>
-        <h1 ref={previewTitle} tabIndex={-1}>受访者预览</h1>
-        <div className="site-segmented" role="group" aria-label="预览设备">
+        <h1 ref={previewTitle} tabIndex={-1}>{author.preview.done ? "试填核对" : "受访者预览"}</h1>
+        {!author.preview.done && <div className="site-segmented" role="group" aria-label="预览设备">
           <button aria-pressed={phone} onClick={() => setPhone(true)}><Smartphone size={16}/>手机</button>
           <button aria-pressed={!phone} onClick={() => setPhone(false)}><Monitor size={16}/>电脑</button>
-        </div>
+        </div>}
         <button className="sq-action" onClick={() => { author.restartPreview(); previewTitle.current?.focus(); }}><RotateCcw size={15}/>重新试填</button>
         {themeButton}
       </div>
-      <div className="sq-trial-scroll">
-        <p>试填不计入回收。正式填写时会先显示用途和同意选项。</p>
-        <div className="sq-trial-settings" data-desktop={!phone} ref={setSettingsHost}/>
-        <div className="sq-reader" data-desktop={!phone}>{trial}</div>
+      <div className="sq-trial-scroll" ref={trialScroll}>
+        {!author.preview.done && <p>试填不计入回收。正式填写时会先显示用途和同意选项。</p>}
+        <div className="sq-trial-settings" data-desktop={!phone || author.preview.done} ref={setSettingsHost}/>
+        <div className="sq-reader" data-desktop={!phone || author.preview.done}>{trial}</div>
       </div>
     </section>}
     {visible && panel?.kind === "outline" && <SurveyOutline anchor={panel.anchor} edit={author} close={closePanel}/>}
