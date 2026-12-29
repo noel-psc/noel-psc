@@ -3,7 +3,7 @@ import { useWorkspace } from "../../access/WorkspaceSession";
 import { Modal } from "../../components/Modal";
 import { useToast } from "../../components/ToastContext";
 import { ApiError } from "../../lib/api";
-import { surveyApi, type SaveSurveyCheck, type SurveyCheckReport, type SurveyDraft, type SurveyQuestion } from "./api";
+import { surveyApi, type SaveSurveyCheck, type SurveyCheckReport, type SurveyDefinition, type SurveyDraft, type SurveyQuestion } from "./api";
 import type { TrialRecord } from "./previewAnswers";
 import { allQuestions, blockLabel, editionFor } from "./surveyModel";
 import { useSurveyReport } from "./useSurveyReport";
@@ -90,15 +90,29 @@ function fieldTitle(questions: SurveyQuestion[], key: string) {
   return `${blockLabel(questions, at)}　${title}`;
 }
 
-function CheckOutcome({ draft, item }: { draft: SurveyDraft; item: Result }) {
+function CheckOutcome({ definition, item }: { definition: SurveyDefinition; item: Result }) {
   if (item.issue) return <p>无法检查：{item.issue}</p>;
   if (!item.changes.length) return <p className="check-match">与预期一致</p>;
-  const questions = allQuestions(editionFor(draft.definition, item.language));
+  const questions = allQuestions(editionFor(definition, item.language));
   return <ul className="check-changes">
     {item.changes.map(({ field, message }, index) => <li key={index}>
       {field && <bdi>{fieldTitle(questions, field)}</bdi>}<span>{message}</span>
     </li>)}
   </ul>;
+}
+
+export function RevisionChecks({ definition, report }: { definition: SurveyDefinition; report: SurveyCheckReport }) {
+  const changed = report.items.filter(item => item.issue || item.changes.length);
+  return <section className="revision-checks" aria-label="路径检查结果" tabIndex={-1}>
+    <h3>试填路径</h3>
+    <p role="status" className="check-note">{!report.items.length ? "原卷没有保存过试填路径。" : changed.length ?
+      `已重跑 ${report.items.length} 条路径。以下对照原先的预期与本次结果。` :
+      `${report.items.length} 条已保存的路径都与预期一致。`}</p>
+    {changed.length > 0 && <ul className="check-results">{changed.map(item => <li key={item.id}>
+      <h4>检查「<bdi>{item.name}</bdi>」 · {pathLabel(item)}</h4>
+      <CheckOutcome definition={definition} item={item}/>
+    </li>)}</ul>}
+  </section>;
 }
 
 interface ChecksProps extends CheckProps {
@@ -155,7 +169,7 @@ export function SurveyChecks({ draft, open, show, close, onUnauthorized }: Check
           {removing !== item.id && <button type="button" className="sq-action" disabled={busy} aria-label={`移除检查：${item.name}`}
             onClick={() => { setFailure(""); setRemoving(item.id); }}>移除</button>}
         </div>
-        <CheckOutcome draft={draft} item={item}/>
+        <CheckOutcome definition={draft.definition} item={item}/>
         {removing === item.id && <div className="check-row check-confirm">
           <span>移除后无法恢复这条预期。</span>
           <button type="button" className="sq-action" disabled={busy} onClick={() => setRemoving(undefined)}>取消</button>

@@ -179,7 +179,7 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await page.goto(privateUrl);
     await expect(page.getByRole("alert")).toContainText("问卷不存在或已被删除");
     await page.getByRole("link", { name: "返回全部问卷" }).click();
-    await expect(page.getByRole("link", { name: "新建问卷" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "空白创建" })).toBeVisible();
   } finally {
     await reader.close();
   }
@@ -316,7 +316,7 @@ test("file review is private, shows conditional questions and creates one draft 
     if (req.method() === "PUT") writes.push(req.url());
     if (new URL(req.url()).host === "example.invalid") external.push(req.url());
   });
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   const source = page.getByLabel("文稿内容");
   const text = ["# 读书会", "> survey:1", "", "## 活动回访", "", "### [single title required] 参加方式？",
     "- onsite: 到场", "- remote: 线上", "", "### [short page] 最想去哪个场地？", "> when title = onsite",
@@ -359,6 +359,7 @@ test("file review is private, shows conditional questions and creates one draft 
   await button(page, "导入为新问卷").click();
   await expect(review).toContainText("读书会");
   await button(page, "重试导入").click();
+  await button(page, "编辑问卷").click();
   await expect(page.getByLabel("问卷标题", { exact: true })).toHaveValue("读书会");
   expect(writes).toHaveLength(2);
   expect(writes[1]).toBe(writes[0]);
@@ -396,12 +397,13 @@ test("mobile JSON and Markdown downloads round trip the edited definition withou
   const copies = new Set([original]);
   for (const data of [json, md]) {
     await page.getByRole("link", { name: "全部问卷" }).click();
-    await button(page, "导入文件").click();
+    await button(page, "导入问卷").click();
     await page.getByLabel("文稿内容").fill(data.text);
     await button(page, "预览导入").click();
     await expect(page.getByRole("region", { name: "整卷预览" })).toContainText("第 4 题选 1–2 分时显示");
     await expectPageToFit(page);
     await button(page, "导入为新问卷").click();
+    await button(page, "编辑问卷").click();
     await expect(title).toHaveValue("街拍/试稿");
     expect(copies.has(page.url())).toBe(false);
     copies.add(page.url());
@@ -425,7 +427,7 @@ test("an invalid import, cancel or workspace lock cannot expose the source or cr
   await page.goto("/tools/survey");
   const writes: string[] = [];
   page.on("request", r => { if (r.method() === "PUT") writes.push(r.url()); });
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await page.getByText("模板与格式说明").click();
   const template = await downloadText(page, "JSON 模板");
   const source = page.getByLabel("文稿内容");
@@ -433,7 +435,7 @@ test("an invalid import, cancel or workspace lock cannot expose the source or cr
   await button(page, "预览导入").click();
   await expect(page.getByRole("alert")).toContainText("pages[0].questions[0].required");
   await button(page, "取消").click();
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await expect(source).toHaveValue("");
   await source.fill(template.text);
   await button(page, "预览导入").click();

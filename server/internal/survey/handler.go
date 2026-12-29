@@ -34,6 +34,7 @@ func (h *Handler) RegisterOwnerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+path+"/{code}", h.remove)
 	mux.HandleFunc("GET "+path+"/{code}/checks", h.runChecks)
 	mux.HandleFunc("POST "+path+"/{code}/checks", h.saveCheck)
+	mux.HandleFunc("POST "+path+"/{code}/checks/preview", h.runChecks)
 	mux.HandleFunc("DELETE "+path+"/{code}/checks/{check}", h.deleteCheck)
 	mux.HandleFunc("POST "+batchPath, h.publish)
 	mux.HandleFunc("POST "+batchPath+"/{batch}/close", h.closeBatch)

@@ -12,7 +12,7 @@ async function scoring(page: Page) {
 async function importWalk(page: Page, definition?: SurveyDefinition) {
   await unlock(page);
   await page.goto("/tools/survey");
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   let text: string;
   if (definition) text = JSON.stringify(definition);
   else {
@@ -27,6 +27,7 @@ async function importWalk(page: Page, definition?: SurveyDefinition) {
   await expect(preview).toContainText("反向计分");
   await expect(preview).toContainText("加权均分");
   await button(page, "导入为新问卷").click();
+  await button(page, "编辑问卷").click();
   await expect(button(page, "发放管理")).toBeEnabled();
 }
 

@@ -1,0 +1,35 @@
+.survey-revision-diff {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: .9375rem;
+}
+.survey-revision-diff > p + p { margin-top: .5rem; }
+.survey-revision-diff h3 { margin-top: 1rem; font-size: 1.0625rem; font-weight: 650; }
+.survey-revision-diff h4 { color: var(--primary); font-size: 1rem; font-weight: 600; }
+.survey-revision-diff h5 { font-size: 1rem; font-weight: 600; }
+.survey-revision-diff small { font-size: .875rem; font-weight: 400; color: var(--ink-muted); }
+.survey-revision-diff bdi { white-space: pre-wrap; }
+.revision-group { margin-top: .875rem; }
+.revision-item { border-top: 1px solid var(--border-subtle); margin-top: .75rem; padding-top: .75rem; }
+.revision-removed { color: var(--danger); }
+.revision-added { color: var(--primary); }
+.revision-fields > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: .625rem;
+  margin-top: .375rem;
+}
+.revision-fields dt { display: contents; }
+.revision-fields dt bdi { grid-column: 1 / -1; margin: .5rem 0 .25rem; font-weight: 550; }
+.revision-fields dt span, .revision-fields dd p span { font-size: .875rem; color: var(--ink-muted); }
+.revision-fields dd { min-width: 0; }
+.revision-fields dd p { margin-bottom: .625rem; }
+.revision-fields dd p span { display: block; }
+.revision-fields .revision-before { color: var(--ink-muted); }
+.survey-revision-diff summary { min-height: 44px; padding-block: .625rem; cursor: pointer; color: var(--primary); }
+.survey-revision-diff summary:focus-visible { outline-offset: -2px; }
+@media (max-width: 480px) {
+  .revision-fields > div { grid-template-columns: minmax(0, 1fr); margin-top: .625rem; }
+}

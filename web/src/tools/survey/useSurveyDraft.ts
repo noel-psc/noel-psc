@@ -29,30 +29,46 @@ export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause:
     return () => { active.current = false; };
   }, []);
 
+  async function write(code: string, revision: number, snapshot: SurveyDefinition) {
+    setBusy(true);
+    setFailure("");
+    try {
+      const updated = await surveyApi.save(code, { revision, definition: snapshot });
+      if (!active.current) return false;
+      // Only the exact snapshot sent is now clean, even if the author typed ahead.
+      setDraft({ ...updated, definition: snapshot });
+      setConflict(undefined);
+      newCode.current = null;
+      return true;
+    } catch (cause) {
+      if (!active.current || checkAccess(cause)) return false;
+      throw cause;
+    } finally {
+      if (active.current) setBusy(false);
+    }
+  }
+
+  // An import is not a local edit until the reviewed revision is acknowledged.
+  // Failure stays in its review dialog, never in the ordinary autosave queue.
+  async function saveRevision(revision: number, candidate: SurveyDefinition) {
+    if (!draft || !writable || dirty || busy || conflict) return false;
+    return write(draft.code, revision, candidate);
+  }
+
   async function save(asCopy = false) {
     if (asCopy ? !writable || busy : !canSave) return;
     const base = asCopy ? null : draft;
     const code = base?.code ?? (newCode.current ??= crypto.randomUUID());
-    setBusy(true);
-    setFailure("");
     try {
-      const updated = await surveyApi.save(code, { revision: base?.revision ?? 0, definition });
-      if (!active.current) return;
-      // The author may have typed ahead. Only the exact snapshot sent is now clean.
-      setDraft({ ...updated, definition });
-      setConflict(undefined);
-      newCode.current = null;
-      if (!base) replace(`/tools/survey/${code}`, true);
+      const saved = await write(code, base?.revision ?? 0, definition);
+      if (saved && !base) replace(`/tools/survey/${code}`, true);
     } catch (cause) {
-      if (!active.current || checkAccess(cause)) return;
       if (cause instanceof ApiError && (cause.status === 409 || cause.status === 404)) {
         newCode.current = null;
         setConflict(cause.status === 409 ? "changed" : "removed");
       } else {
         setFailure(cause instanceof ApiError ? cause.message : "尚未确认保存。请检查网络后重试。");
       }
-    } finally {
-      if (active.current) setBusy(false);
     }
   }
 
@@ -78,5 +94,5 @@ export function useSurveyDraft(initial: SurveyDraft | null, checkAccess: (cause:
   function updateBatches(batches: SurveyBatch[]) {
     setDraft(current => current && { ...current, batches });
   }
-  return { definition, edit, setComposing, draft, updateBatches, dirty, busy, failure, conflict, canSave, save, blocker, replace };
+  return { definition, edit, setComposing, draft, updateBatches, dirty, busy, failure, conflict, canSave, save, saveRevision, blocker, replace };
 }

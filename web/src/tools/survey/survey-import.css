@@ -1,15 +1,14 @@
-.survey-library-head, .survey-file-pick, .survey-file footer, .survey-templates > div,
-.survey-file-error, .survey-templates button, .survey-library-head > :not(h1) {
+.survey-file-pick, .survey-file footer, .survey-templates > div, .survey-file-error, .survey-templates button {
   display: flex;
   align-items: center;
 }
-.survey-library-head, .survey-file-pick, .survey-file footer { gap: 12px; }
-.survey-library-head { flex-wrap: wrap; }
-.survey-library-head h1 { margin-right: auto; }
-.survey-library-head > :not(h1) { min-height: 44px; min-width: 44px; justify-content: center; gap: 6px; font-size: .875rem; }
-.survey-library-head a:not(.workspace-primary) { color: var(--ink-muted); }
-.survey-library-head a:not(.workspace-primary):hover, .survey-templates button:hover { text-decoration: underline; text-underline-offset: .2em; }
-.survey-library-head .site-control { padding-inline: .625rem; }
+.survey-file-pick, .survey-file footer { gap: 12px; }
+.survey-templates button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.survey-file-base strong { font-size: 1rem; font-weight: 600; }
+.survey-file-base p { margin-top: 4px; }
+.survey-file-help { display: flex; align-items: start; flex-wrap: wrap; gap: 0 20px; }
+.survey-file-help .survey-templates[open] { flex-basis: 100%; }
+.survey-file-help > .site-control { min-height: 44px; padding-inline: 0; }
 .survey-file { min-width: 0; display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
 .survey-file-pick > button { flex-shrink: 0; min-height: 44px; gap: 6px; }
 .survey-file-pick > span, .survey-templates, .survey-file-note { color: var(--ink-muted); font-size: .875rem; }
@@ -31,7 +30,7 @@
 .survey-file > label textarea { height: clamp(112px, 32dvh, 320px); }
 .survey-file textarea[aria-invalid=true] { border-color: var(--danger); }
 .survey-file-error { gap: 2px 8px; flex-wrap: wrap; }
-.survey-file-error button { text-decoration: underline; text-underline-offset: .2em; cursor: pointer; min-height: 44px; }
+.survey-file-error > button:first-child { text-decoration: underline; text-underline-offset: .2em; cursor: pointer; min-height: 44px; }
 .survey-file-error code { font-size: .8125rem; overflow-wrap: anywhere; }
 .survey-templates summary { padding-block: 10px; cursor: pointer; min-height: 44px; }
 .survey-templates > div { flex-wrap: wrap; column-gap: 16px; }
@@ -58,10 +57,8 @@
 .survey-file-review .survey-file-rule { font-size: .875rem; color: var(--primary); margin-top: 4px; }
 .survey-file-body { line-height: 1.65; margin-top: 8px; }
 @media (max-width: 440px) {
-  .survey-library-head { gap: 4px; }
-  .survey-library-head .site-control { padding-inline: 4px; }
-  .survey-library-head .workspace-primary { padding-inline: 12px; }
-  .survey-library-head .full-label { display: none; }
+  .survey-file-help { column-gap: 12px; }
+  .survey-file > label textarea { height: clamp(112px, 26dvh, 220px); }
   .survey-file-pick, .survey-file footer { gap: 8px; }
   .survey-file footer .workspace-primary { padding-inline: 14px; }
 }

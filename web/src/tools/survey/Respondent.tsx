@@ -30,9 +30,10 @@ interface PreviewProps {
   onChange: (next: PreviewState) => void;
   settingsHost?: HTMLDivElement | null;
   onCheck?: (record: TrialRecord) => void;
+  onEdit?: (field: string) => void;
 }
 
-export function SurveyPreview({ definition, state, onChange, settingsHost, onCheck }: PreviewProps) {
+export function SurveyPreview({ definition, state, onChange, settingsHost, onCheck, onEdit }: PreviewProps) {
   const study = definition.format === "noel-survey/3";
   const language = definition.english && state.language === "en" ? "en" : "zh";
   const english = language === "en";
@@ -91,7 +92,7 @@ export function SurveyPreview({ definition, state, onChange, settingsHost, onChe
     onChange({ ...state, pageIndex: pageIndex - 1, answers: path.answers, position, errors: false, quote: undefined });
   }
   return <>{settings}<ResponseForm key={`${language}-${variant}-${state.shuffle?.round ?? 0}`} language={language} title={edition.title}
-    preview={{ submit: english ? "Finish preview" : "提交试填", empty: "添加第一题后，可以在这里试填。" }}
+    preview={{ submit: english ? "Finish preview" : "提交试填", empty: "添加第一题后，可以在这里试填。", onEdit }}
     page={page} look={definition.appearance} questions={study ? questions : undefined} path={path} errors={state.errors}
     pages={study ? {
       pageIndex, pageCount, position,

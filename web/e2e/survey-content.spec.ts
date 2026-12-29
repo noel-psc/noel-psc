@@ -4,25 +4,26 @@ import { button, consent, downloadText, saveDraft, unlock } from "./surveyFlow";
 import { expectPageToFit } from "./layout";
 
 async function upload(page: Page, alt: string): Promise<SurveyImage> {
-  const png = await button(page, "导入文件").screenshot();
+  const png = await button(page, "导入问卷").screenshot();
   const response = await page.request.post("/api/v1/workspace/survey-images", { data: png, headers: { "Content-Type": "image/png" } });
   expect(response.status()).toBe(201);
   return { id: (await response.json()).id, alt, caption: `${alt}示意图` };
 }
 
 async function readIntoDraft(page: Page, text: string) {
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await page.getByLabel("文稿内容").fill(text);
   await button(page, "预览导入").click();
   await expect(page.getByRole("region", { name: "整卷预览" })).toContainText("渡口路线");
   await button(page, "导入为新问卷").click();
+  await button(page, "编辑问卷").click();
   await expect(button(page, "发放管理")).toBeEnabled();
 }
 
 test("authors can mark a Unicode phrase, recover from an upload failure and reuse a private illustration", async ({ page }) => {
   await unlock(page);
   await page.goto("/tools/survey");
-  const png = await button(page, "导入文件").screenshot();
+  const png = await button(page, "导入问卷").screenshot();
   await readIntoDraft(page, ["# 渡口路线", "> survey:1", "## 行程反馈", "### [rating first required] 𠮷亭附近的指引清晰吗？"].join("\n"));
   const source = page.url();
   await page.setViewportSize({ width: 320, height: 730 });

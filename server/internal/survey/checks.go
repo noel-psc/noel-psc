@@ -112,11 +112,33 @@ func (h *Handler) saveCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) runChecks(w http.ResponseWriter, r *http.Request) {
-	h.owner(w, r, nil, func(q *store.Queries) (any, error) {
+	var candidate struct {
+		Revision   int64      `json:"revision"`
+		Definition definition `json:"definition"`
+	}
+	var body any
+	if r.Method == http.MethodPost {
+		body = &candidate
+	}
+	h.owner(w, r, body, func(q *store.Queries) (any, error) {
 		ctx, code := r.Context(), r.PathValue("code")
+		if body != nil && candidate.Revision < 1 {
+			return nil, invalid("缺少问卷修订号")
+		}
 		s, err := q.GetSurvey(ctx, code)
 		if err != nil {
 			return nil, err
+		}
+		var selectEdition func(string) (definition, error)
+		if body != nil {
+			if candidate.Revision != s.Revision {
+				return nil, errRevision
+			}
+			// A proposed replacement must be complete even without saved trials.
+			if err := candidate.Definition.validate(true); err != nil {
+				return nil, err
+			}
+			selectEdition = candidate.Definition.forLanguage
 		}
 		rows, err := q.ListSurveyChecks(ctx, code)
 		if err != nil {
@@ -126,9 +148,12 @@ func (h *Handler) runChecks(w http.ResponseWriter, r *http.Request) {
 		if len(rows) == 0 {
 			return report, nil
 		}
-		var d definition
-		if err = jsonv2.Unmarshal([]byte(s.Definition), &d, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return nil, err
+		if selectEdition == nil {
+			var d definition
+			if err = jsonv2.Unmarshal([]byte(s.Definition), &d, jsonv2.RejectUnknownMembers(true)); err != nil {
+				return nil, err
+			}
+			selectEdition = d.checkEdition
 		}
 		type editionCheck struct {
 			form definition
@@ -142,7 +167,7 @@ func (h *Handler) runChecks(w http.ResponseWriter, r *http.Request) {
 			}
 			edition, found := editions[in.Language]
 			if !found {
-				edition.form, edition.err = d.checkEdition(in.Language)
+				edition.form, edition.err = selectEdition(in.Language)
 				editions[in.Language] = edition
 			}
 			item := &report.Items[i]

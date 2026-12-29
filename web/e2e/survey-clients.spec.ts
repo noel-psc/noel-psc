@@ -15,7 +15,7 @@ test("eight judgments expose their own choices and retain missing reasons and th
   const source = await readFile("e2e/fixtures/night-trip.json", "utf8");
   await unlock(page);
   await page.goto("/tools/survey");
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await page.getByLabel("文稿内容").fill(source);
   await button(page, "预览导入").click();
   await button(page, "导入为新问卷").click();

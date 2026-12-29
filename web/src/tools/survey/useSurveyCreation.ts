@@ -18,13 +18,13 @@ export function useSurveyCreation() {
     return () => { mounted.current = false; };
   }, []);
 
-  async function create(definition: SurveyDefinition) {
+  async function create(definition: SurveyDefinition, preview = false) {
     if (saving) return;
     setSaving(true);
     setFailure("");
     try {
       const draft = await surveyApi.save(code, { revision: 0, definition });
-      if (mounted.current) void navigate(`/tools/survey/${draft.code}`);
+      if (mounted.current) void navigate(`/tools/survey/${draft.code}`, { state: preview ? { importPreview: true } : null });
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {

@@ -31,6 +31,7 @@ export type SurveyCondition = Schemas["SurveyCondition"];
 export type SurveySummary = Schemas["SurveySummary"];
 export type SurveyBatch = Schemas["SurveyBatch"];
 export type SurveyDraft = Schemas["SurveyDraft"];
+export type SurveySource = Schemas["SurveySource"];
 export type SaveSurveyCheck = Schemas["SaveSurveyCheck"];
 export type SurveyCheckReport = Schemas["SurveyCheckReport"];
 export type PublishSurvey = Schemas["PublishSurvey"];
@@ -60,12 +61,14 @@ export const surveyApi = {
   list: () => requestJSON<SurveySummary[]>(catalogue),
   uploadImage: (file: File) => requestJSON<{ id: string }>("/api/v1/workspace/survey-images", { method: "POST", body: file }),
   get: (code: string) => requestJSON<SurveyDraft>(survey(code)),
-  source: (code: string) => requestJSON<Schemas["SurveySource"]>(`${survey(code)}/source`),
+  source: (code: string) => requestJSON<SurveySource>(`${survey(code)}/source`),
   save: (code: string, body: Schemas["SaveSurvey"]) =>
     requestJSON<SurveyDraft>(survey(code), { method: "PUT", body }),
   delete: (code: string, revision: number) =>
     requestJSON<void>(survey(code), { method: "DELETE", body: { revision } }),
   checks: (code: string) => requestJSON<SurveyCheckReport>(`${survey(code)}/checks`),
+  previewChecks: (code: string, body: SurveySource) =>
+    requestJSON<SurveyCheckReport>(`${survey(code)}/checks/preview`, { method: "POST", body }),
   saveCheck: (code: string, body: SaveSurveyCheck) =>
     requestJSON<void>(`${survey(code)}/checks`, { method: "POST", body }),
   deleteCheck: (code: string, id: string) =>

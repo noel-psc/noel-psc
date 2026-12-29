@@ -245,6 +245,32 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /api/v1/workspace/surveys/{code}/checks/preview:
+    parameters: *surveyPath
+    post:
+      operationId: previewSurveyChecks
+      tags: [surveys]
+      summary: Rehearse saved trial paths against a complete proposed revision without saving it
+      description: The revision must be the owner's current saved revision. The candidate replaces the entire definition for this comparison only. No changes to the draft, images, expectations, publications or responses.
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SurveySource' }
+      responses:
+        '200':
+          description: The reviewed base revision and outcomes against the original expectations, without trial answers or respondent data
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyCheckReport' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /api/v1/workspace/surveys/{code}/checks/{check}:
     parameters:
       - name: code

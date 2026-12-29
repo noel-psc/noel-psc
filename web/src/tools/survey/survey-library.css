@@ -1,0 +1,35 @@
+.survey-library-head, .survey-library-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.survey-library-head { justify-content: space-between; }
+.survey-library-title { flex: 1 0 auto; }
+.survey-library-title h1 { margin-right: auto; }
+.survey-library-title a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: .875rem;
+  color: var(--ink-muted);
+}
+.survey-library-title a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.survey-copy { padding-inline: .625rem; }
+.survey-copy-label { display: grid; }
+.survey-copy-label > span { grid-area: 1 / 1; }
+.survey-copy-manual {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: .875rem;
+  color: var(--ink);
+}
+.survey-copy-manual textarea { margin-top: 6px; font-family: var(--font-mono); }
+.survey-library-head .survey-copy-manual { order: 1; }
+@media (max-width: 40rem) {
+  .survey-library-title { flex-basis: 100%; }
+  .survey-library-head { column-gap: 8px; }
+  .survey-library-head .survey-copy { padding-inline: 4px; }
+  .survey-library-head .workspace-primary { padding-inline: 14px; }
+}

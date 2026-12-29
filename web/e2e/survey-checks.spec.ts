@@ -6,10 +6,11 @@ import { button, downloadText, saveDraft, unlock } from "./surveyFlow";
 async function importForm(page: Page, text: string) {
   await unlock(page);
   await page.goto("/tools/survey");
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await page.getByLabel("文稿内容").fill(text);
   await button(page, "预览导入").click();
   await button(page, "导入为新问卷").click();
+  await button(page, "编辑问卷").click();
   await expect(button(page, "发放管理")).toBeEnabled();
 }
 

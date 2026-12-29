@@ -13,7 +13,7 @@ const sampleTitle = "渡口导览阅读研究";
 async function importStudy(page: Page) {
   await unlock(page);
   await page.goto("/tools/survey");
-  await action(page, "导入文件");
+  await action(page, "导入问卷");
   await page.getByText("模板与格式说明").click();
   const markdown = await downloadText(page, "研究卷 Markdown");
   const json = await downloadText(page, "研究卷 JSON");
@@ -23,6 +23,7 @@ async function importStudy(page: Page) {
   await expect(review).toContainText("Reading a ferry guide");
   await expect(review).toContainText("你平时更常乘坐哪种交通工具？");
   await action(page, "导入为新问卷");
+  await action(page, "编辑问卷");
   await expect(field(page, "问卷标题")).toHaveValue(sampleTitle);
   await action(page, "问卷操作");
   const saved = JSON.parse((await downloadText(page, "导出 JSON")).text) as SurveyDefinition;
@@ -408,13 +409,14 @@ test("printed labels persist and unavailable single options clear only their own
     "### [single next] 还会再去吗？", "> label P3.", "- yes: 会", "- no: 不会"].join("\n");
   await unlock(page);
   await page.goto("/tools/survey");
-  await action(page, "导入文件");
+  await action(page, "导入问卷");
   await field(page, "文稿内容").fill(guide);
   await action(page, "预览导入");
   const sheet = page.getByRole("region", { name: "整卷预览" });
   await expect(sheet).toContainText("P2(b).");
   await expect(sheet).toContainText(detail);
   await action(page, "导入为新问卷");
+  await action(page, "编辑问卷");
   await action(page, "第 2 题选项");
   await field(page, "原卷题号").fill("P2(a).");
   await page.keyboard.press("Escape");

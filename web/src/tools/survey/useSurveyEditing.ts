@@ -97,6 +97,32 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
     }
   }
 
+  function remember(previous: SurveyDefinition) {
+    // A concurrent edit reloaded during review supersedes our local history.
+    const current = previous === definition;
+    const snapshot: Snapshot = { definition: previous, field: current ? selection : "",
+      language: previous.english ? language : "zh" };
+    setHistory({ past: current ? [...history.past.slice(-79), snapshot] : [snapshot], future: [] });
+  }
+
+  function editFromTrial(field = "") {
+    // The preview may be reading a translation or a shuffled block. Go by ID, not by its displayed number.
+    setLanguage(preview.language ?? "zh");
+    select(field);
+    if (field) focus({ field });
+  }
+
+  function acceptRevision(previous: SurveyDefinition, next: SurveyDefinition) {
+    remember(previous);
+    group.current = undefined;
+    const version = next.english ? language : "zh";
+    edit(next);
+    setLanguage(version);
+    setPreview({ ...emptyPreview, language: version });
+    select("");
+    focus({ field: "" });
+  }
+
   function change(next: SurveyDefinition, { typing, target, report }: EditOptions = {}, version = language) {
     if (!typing) {
       const selected = editionFor(next, version);
@@ -119,9 +145,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
         return false;
       }
     }
-    if (startsGroup) {
-      setHistory({ past: [...history.past.slice(-79), { definition, language, field: selection }], future: [] });
-    }
+    if (startsGroup) remember(definition);
     group.current = typing;
     apply(next, target, version);
     return true;
@@ -166,7 +190,7 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
 
   return {
     hasEnglish: !!definition.english, language, switchLanguage, removeEnglish, edition, starts,
-    questions, change, changeEdition, changeQuestions, selection, select, target, focus,
+    questions, change, changeEdition, changeQuestions, acceptRevision, editFromTrial, selection, select, target, focus,
     preview, setPreview, restartPreview, canUndo: !!history.past.length, canRedo: !!history.future.length, restore,
     endTyping: useCallback(() => { group.current = undefined; }, []),
   };

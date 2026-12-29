@@ -10,7 +10,7 @@ const check = (parent: Page | Locator, name: string) => parent.getByRole("checkb
 async function importTemplate(page: Page) {
   await unlock(page);
   await page.goto("/tools/survey");
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await page.getByText("模板与格式说明").click();
   const markdown = await downloadText(page, "Markdown 模板");
   const json = await downloadText(page, "JSON 模板");
@@ -20,6 +20,7 @@ async function importTemplate(page: Page) {
   await expect(review).toContainText("没去过，无法判断");
   await expect(review).toContainText("The last ferry leaves at sunset.");
   await button(page, "导入为新问卷").click();
+  await button(page, "编辑问卷").click();
   await expect(field(page, "问卷标题")).toHaveValue("城市观察体验回访");
   return JSON.parse(json.text);
 }

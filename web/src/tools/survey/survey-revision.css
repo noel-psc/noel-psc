@@ -1,0 +1,40 @@
+.site-modal[open]:has(> .survey-revision) {
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, 100vw - 24px);
+}
+.site-modal:has(> .survey-revision) > header { flex: none; margin-bottom: .5rem; }
+.survey-file.survey-revision { min-height: 0; gap: .625rem; }
+.survey-revision > * { flex: none; min-width: 0; }
+.revision-bar, .revision-error { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.revision-bar p { flex: 1 1 12rem; min-width: 0; font-size: .9375rem; }
+.revision-bar p bdi, .revision-checks h4 { font-weight: 600; }
+.revision-bar .site-segmented { max-width: 100%; }
+.revision-bar .site-segmented button { min-height: 44px; padding-inline: .75rem; }
+.survey-revision .revision-scroll, .survey-revision > .survey-file-review {
+  flex: 1 1 auto;
+  min-height: min(9rem, 28dvh);
+  max-height: min(62dvh, 46rem);
+  border-block: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  padding: .875rem .5rem .875rem .125rem;
+  overscroll-behavior: contain;
+  scroll-padding: .5rem;
+}
+.revision-scroll:focus-visible { outline-offset: 2px; }
+.revision-checks { margin-top: 1rem; padding-top: .875rem; border-top: 1px solid var(--border-subtle); }
+.revision-checks h3 { font-weight: 650; margin-bottom: .25rem; }
+.revision-checks .check-results > li { padding-top: 0; border: 0; margin-top: .75rem; }
+.revision-error span { flex: 1 1 18rem; }
+.revision-decision > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .4rem; }
+.revision-decision .sq-action { color: var(--primary); padding-inline: 0; }
+.revision-checks:focus { outline: none; }
+.revision-checks:focus-visible h3 { text-decoration: underline; text-underline-offset: .25em; }
+.revision-decision label:has(input) { display: flex; align-items: center; gap: .5rem; cursor: pointer; min-height: 44px; }
+.revision-decision input { flex: none; width: 18px; height: 18px; }
+@media (max-width: 440px) {
+  .revision-bar { gap: .375rem; }
+  .revision-bar p { flex-basis: 100%; }
+  .revision-bar .site-segmented { width: 100%; }
+  .revision-bar .site-segmented button { flex: 1; padding-inline: .25rem; }
+}

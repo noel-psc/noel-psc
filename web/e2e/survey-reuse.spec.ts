@@ -6,10 +6,11 @@ import { studyExample } from "../src/tools/survey/studyExample";
 async function importSource(page: Page) {
   await unlock(page);
   await page.goto("/tools/survey");
-  await button(page, "导入文件").click();
+  await button(page, "导入问卷").click();
   await page.getByLabel("文稿内容").fill(JSON.stringify(studyExample));
   await button(page, "预览导入").click();
   await button(page, "导入为新问卷").click();
+  await button(page, "编辑问卷").click();
   await expect(page.getByLabel("问卷标题", { exact: true })).toHaveValue(studyExample.title);
   return page.url();
 }

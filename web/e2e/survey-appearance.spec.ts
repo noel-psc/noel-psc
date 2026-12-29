@@ -94,10 +94,10 @@ test("bilingual covers are invitation-only; a changed draft cannot alter the pub
     expect(response.status()).toBe(201);
     return { id: (await response.json()).id, alt };
   };
-  const cover = await upload("导入文件", "苏州河上的桥");
-  const englishCover = await upload("导入文件", "The east bank");
+  const cover = await upload("导入问卷", "苏州河上的桥");
+  const englishCover = await upload("导入问卷", "The east bank");
   const definition = { ...simple, appearance: { palette: "letter", progress: "hidden", font: "serif", cover, englishCover } };
-  await click(page, "导入文件");
+  await click(page, "导入问卷");
   await field(page, "文稿内容").fill(JSON.stringify(definition));
   await click(page, "预览导入");
   const review = page.getByRole("region", { name: "整卷预览" });

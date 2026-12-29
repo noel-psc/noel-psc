@@ -12,7 +12,7 @@ async function at(page: Page, id: string) {
 }
 
 async function publish(page: Page, definition: SurveyDefinition) {
-  await click(page, "导入文件");
+  await click(page, "导入问卷");
   await page.getByLabel("文稿内容").fill(JSON.stringify(definition));
   await click(page, "预览导入");
   await expect(page.getByRole("region", { name: "整卷预览" })).toContainText("逐题填写");
@@ -82,7 +82,7 @@ test("focus trial is an independent layout setting and follows changed answers a
 test("focus reader confirms just the assigned screen, persists its local position and locks only at the real page boundary", async ({ page, browser }) => {
   await unlock(page);
   await page.goto("/tools/survey");
-  const png = await button(page, "导入文件").screenshot();
+  const png = await button(page, "导入问卷").screenshot();
   const image = await page.request.post("/api/v1/workspace/survey-images", { headers: { "Content-Type": "image/png" }, data: png });
   const picture = { id: (await image.json()).id, alt: "渡口指引" };
   const draft: SurveyDefinition = { format: "noel-survey/3", title: "沿岸体验", appearance: { layout: "focus", palette: "cyanotype", progress: "bar" }, pages: [

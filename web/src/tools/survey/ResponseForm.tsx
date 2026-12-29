@@ -124,7 +124,7 @@ interface FormProps {
   questions?: SurveyQuestion[];
   language?: SurveyLanguage;
   look?: SurveyStyle;
-  preview?: { submit: string; empty: string };
+  preview?: { submit: string; empty: string; onEdit?: (field: string) => void };
   pages?: Pagination;
   path: AnswerPath;
   errors: boolean;
@@ -254,12 +254,16 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
           const { question } = block;
           if (question.type === "material") {
             return <section key={question.id} className="respondent-material" data-question={question.id}>
-              <PageTitle data-prompt tabIndex={-1} id={controlId(question.id)}><FormattedText text={question.title || (english ? "Reading passage" : "阅读材料")} marks={question.marks}/></PageTitle>
+              <PageTitle data-prompt tabIndex={-1} id={controlId(question.id)}>
+                <TrialPrompt onEdit={preview?.onEdit} id={question.id}>
+                  <FormattedText text={question.title || (english ? "Reading passage" : "阅读材料")} marks={question.marks}/>
+                </TrialPrompt>
+              </PageTitle>
               <MaterialContents material={question}/>
             </section>;
           }
           const next = !frame && visible[index + 1];
-          return <Question key={question.id} english={english} block={block} controlId={controlId} focused={!!frame}
+          return <Question key={question.id} english={english} block={block} controlId={controlId} focused={!!frame} onEdit={preview?.onEdit}
             next={next ? controlId(next.fields[0]?.key ?? next.question.id) : askQuote ? quoteId : submitId}
             answers={answers} errors={errors} onChange={changeAnswer} />;
         })}
@@ -326,8 +330,13 @@ function MaterialReview({ material, anchor, english, close }: {
 
 type Block = AnswerPath["visible"][number];
 
+function TrialPrompt({ id, onEdit, children }: { id: string; onEdit?: (id: string) => void; children: ReactNode }) {
+  return onEdit ? <button type="button" className="sq-edit-prompt" title="定位到编辑器" onClick={() => onEdit(id)}>{children}</button> : children;
+}
+
 interface QuestionProps {
   english: boolean;
+  onEdit?: (id: string) => void;
   focused: boolean;
   block: Block;
   controlId: (key: string) => string;
@@ -361,7 +370,7 @@ function scalePresentation(question: SurveyQuestion, english: boolean): ScalePre
   return { levels, compact: compactScale(question) };
 }
 
-function Question({ english, block, controlId, next, answers, errors, onChange, focused }: QuestionProps) {
+function Question({ english, block, controlId, next, answers, errors, onChange, focused, onEdit }: QuestionProps) {
   const [review, setReview] = useState<HTMLButtonElement>();
   const { number, material } = block;
   const { id, label, title, type, required, maxSelections } = block.question;
@@ -386,8 +395,10 @@ function Question({ english, block, controlId, next, answers, errors, onChange, 
       <span className="respondent-heading">
         <span>
           <span id={`${control}-label`} tabIndex={focused ? -1 : undefined} data-prompt={focused || undefined}>
-            <span className="respondent-number" aria-hidden={!label}>{label ?? `${number}.`}</span>{" "}
-            <span>{title.trim() ? <FormattedText text={title} marks={block.question.marks}/> : !label && (english ? `Question ${number}` : `第 ${number} 题`)}</span>
+            <TrialPrompt id={id} onEdit={onEdit}>
+              <span className="respondent-number" aria-hidden={!label}>{label ?? `${number}.`}</span>{" "}
+              <span>{title.trim() ? <FormattedText text={title} marks={block.question.marks}/> : !label && (english ? `Question ${number}` : `第 ${number} 题`)}</span>
+            </TrialPrompt>
           </span>
           {hint && <span id={`${control}-hint`} className="respondent-required">{hint}</span>}
         </span>

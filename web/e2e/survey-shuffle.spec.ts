@@ -17,10 +17,11 @@ const radio = (page: Page, name: string) => page.getByRole("radio", { name, exac
 async function open(page: Page, definition: SurveyDefinition) {
   await unlock(page);
   await page.goto("/tools/survey");
-  await click(page, "导入文件");
+  await click(page, "导入问卷");
   await page.getByLabel("文稿内容").fill(JSON.stringify(definition));
   await click(page, "预览导入");
   await click(page, "导入为新问卷");
+  await click(page, "编辑问卷");
   await expect(button(page, "发放管理")).toBeEnabled();
 }
 

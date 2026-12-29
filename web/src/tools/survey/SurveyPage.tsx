@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Copy, Ellipsis, Eye, FileJson, FileText, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2 } from "lucide-react";
-import { Link, useOutletContext, useParams } from "react-router";
+import { ArrowLeft, Copy, Ellipsis, Eye, FileJson, FileText, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2, Upload } from "lucide-react";
+import { Link, useLocation, useOutletContext, useParams } from "react-router";
 import { WorkspaceData } from "../../access/WorkspaceData";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
+import { useToast } from "../../components/ToastContext";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyDraft } from "./api";
 import { SurveyPreview } from "./Respondent";
+import { SurveyRevisionImport } from "./SurveyImport";
 import { SurveyAppearanceEditor } from "./SurveyAppearanceEditor";
 import { SurveyScoringEditor } from "./SurveyScoringEditor";
 import type { TrialRecord } from "./previewAnswers";
@@ -50,9 +52,7 @@ function ExportActions({ definition, close }: { definition: SurveyDraft["definit
     }
   }
   return <>
-    {definition.format === "noel-survey/3" && <p className="sq-setting-note sq-export-note">
-      导出的是私有文稿，包含各语言版本、已设置的两份材料正文和计分键。反向和维度规则也会一并导出。请妥善保管，勿发给填写者。
-    </p>}
+    <p className="sq-setting-note sq-export-note">导出的是完整私稿，包含题目和规则，不含答卷。请勿发给填写者。</p>
     <button className="sq-item" type="button" onClick={() => download("md")}><FileText size={17}/>导出 Markdown</button>
     <button className="sq-item" type="button" onClick={() => download("json")}><FileJson size={17}/>导出 JSON</button>
     {error && <p className="workspace-error p-2" role="alert">{error}</p>}
@@ -91,7 +91,10 @@ function CopySurvey({ definition, close }: { definition: SurveyDraft["definition
 }
 
 function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProps) {
-  const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, canSave, save, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess, template);
+  const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, canSave, save, saveRevision, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess, template);
+  const { notify } = useToast();
+  const { state } = useLocation();
+  const imported = Boolean(initial && state?.importPreview);
   const { requestLock, theme, toggleTheme } = useOutletContext<{
     requestLock: () => void; theme: ThemeMode; toggleTheme: () => void;
   }>();
@@ -99,11 +102,11 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const author = useSurveyEditing(definition, edit, draft?.revision);
   const { wide, split, toggle } = useWidePreview();
   const [view, setView] = useState<View>("design");
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(imported);
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [phone, setPhone] = useState(true);
   const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
-  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks" | "appearance" | "scoring">();
+  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks" | "appearance" | "scoring" | "revision">();
   const [trialToSave, setTrialToSave] = useState<TrialRecord>();
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -160,13 +163,22 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     }
   }
 
+  function leaveTrial(field?: string, publish = false) {
+    if (imported && draft) {
+      replace(`/tools/survey/${draft.code}`, true);
+      if (publish) setView("publish");
+      else author.editFromTrial(field);
+    }
+    setPreview(false);
+  }
+
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const themeLabel = theme === "dark" ? "切换到白昼" : "切换到夜幕";
   const themeButton = <button type="button" className="sq-tool sq-theme" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
     <ThemeIcon size={18} aria-hidden/>
   </button>;
   const trial = visible && canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}
-    settingsHost={settingsHost} onCheck={ready ? setTrialToSave : undefined}/>;
+    settingsHost={settingsHost} onCheck={ready ? setTrialToSave : undefined} onEdit={imported && preview ? leaveTrial : undefined}/>;
   const checks = draft && ready && visible && !preview && (view === "publish" || confirm === "checks") &&
     <SurveyChecks key={`${draft.code}:${draft.revision}`} draft={draft} open={confirm === "checks"} onUnauthorized={onUnauthorized}
       show={() => setConfirm("checks")} close={() => setConfirm(undefined)}/>;
@@ -234,10 +246,11 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       </div>}
     </div>
     {preview && <section className="sq-trial" onKeyDown={e => {
-      if (e.key === "Escape" && !e.nativeEvent.isComposing && !(e.target instanceof Element && e.target.closest("dialog"))) setPreview(false);
+      if (e.key === "Escape" && !e.nativeEvent.isComposing && !(e.target instanceof Element && e.target.closest("dialog"))) leaveTrial();
     }}>
-      <div className="sq-trial-bar">
-        <button className="sq-action" onClick={() => setPreview(false)}><ArrowLeft size={17}/>返回编辑</button>
+      <div className="sq-trial-bar" data-imported={imported || undefined}>
+        {imported && <Link className="sq-tool" to="/tools/survey" aria-label="全部问卷"><ArrowLeft size={18}/></Link>}
+        <button className="sq-action" onClick={() => leaveTrial()}>{imported ? "编辑问卷" : <><ArrowLeft size={17}/>返回编辑</>}</button>
         <h1 ref={previewTitle} tabIndex={-1}>{author.preview.done ? "试填核对" : "受访者预览"}</h1>
         {!author.preview.done && <div className="site-segmented" role="group" aria-label="预览设备">
           <button aria-pressed={phone} onClick={() => setPhone(true)}><Smartphone size={16}/>手机</button>
@@ -245,9 +258,14 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
         </div>}
         <button className="sq-action" onClick={() => { author.restartPreview(); previewTitle.current?.focus(); }}><RotateCcw size={15}/>重新试填</button>
         {themeButton}
+        {imported && <>
+          <button type="button" className="sq-tool" aria-label="锁定工作台" onClick={requestLock}><LockKeyhole size={17}/></button>
+          <button type="button" className="workspace-primary sq-publish" aria-label="发放管理" disabled={!ready}
+            onClick={() => leaveTrial(undefined, true)}>发放管理</button>
+        </>}
       </div>
       <div className="sq-trial-scroll" ref={trialScroll}>
-        {!author.preview.done && <p>试填不计入回收。正式填写时会先显示用途和同意选项。</p>}
+        {!author.preview.done && <p>{imported ? "已存为私人草稿。点题干可直接修改，试填不计入回收。" : "试填不计入回收。正式填写时会先显示用途和同意选项。"}</p>}
         <div className="sq-trial-settings" data-desktop={!phone || author.preview.done} ref={setSettingsHost}/>
         <div className="sq-reader" data-desktop={!phone || author.preview.done}>{trial}</div>
       </div>
@@ -263,9 +281,18 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       {editing && <button className="sq-item" type="button" aria-haspopup="dialog" onClick={() => { closePanel(); setConfirm("scoring"); }}>研究计分</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("checks"); }}><List size={17}/>路径检查</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("copy"); }}><Copy size={17}/>复制问卷</button>}
+      {editing && draft && <button className="sq-item" type="button" aria-haspopup="dialog" disabled={!ready}
+        onClick={() => { closePanel(); setConfirm("revision"); }}><Upload size={17}/>导入修订稿{!ready && <small>请先保存</small>}</button>}
       {editing && <ExportActions definition={definition} close={closePanel}/>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
     </QuestionPanel>}
+    {editing && draft && confirm === "revision" && <SurveyRevisionImport draft={draft} saving={busy}
+      close={() => setConfirm(undefined)} onUnauthorized={onUnauthorized} apply={async (base, candidate) => {
+        if (!await saveRevision(base.revision, candidate)) return;
+        author.acceptRevision(base.definition, candidate);
+        setConfirm(undefined);
+        notify("修订稿已保存。可以撤销，已发链接不变。");
+      }}/>}
     {visible && editing && confirm === "scoring" && <SurveyScoringEditor edit={author} close={() => setConfirm(undefined)}/>}
     {editing && confirm === "appearance" && <SurveyAppearanceEditor definition={definition} language={author.language} visible={visible}
       close={() => setConfirm(undefined)} onUnauthorized={onUnauthorized} apply={(next, report) => author.change(next, { report })}/>}
