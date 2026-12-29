@@ -72,6 +72,9 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await button(page, "重试发布").click();
     const invitation = await page.getByLabel("填写链接", { exact: true }).inputValue();
     expect(new URL(invitation).hostname).toBe("q.localhost");
+    await button(page, "填写二维码").click();
+    await expect(page.getByRole("dialog", { name: "填写二维码" })).toContainText("工作坊反馈");
+    await page.keyboard.press("Escape");
     await button(page, "查看结果").click();
     await expect(page.getByText("已回收 0 份")).toBeVisible();
     await expect(page.getByText("作答率 —（无适用答卷）")).toHaveCount(2);
@@ -144,6 +147,7 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await button(page, "停止收集").click();
     await button(page, "确认停收").click();
     await expect(button(page, "停止收集")).toHaveCount(0);
+    await expect(button(page, "填写二维码")).toHaveCount(0);
     await phone.goto(invitation);
     await expect(phone.getByRole("heading", { name: "问卷已停止收集" })).toBeVisible();
     await expectRespondentOnly(phone, invitation);

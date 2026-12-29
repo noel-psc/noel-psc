@@ -1,5 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Copy } from "lucide-react";
+import { Copy, QrCode } from "lucide-react";
+import { QRCodeCanvas } from "qrcode.react";
+import { useWorkspace } from "../../access/WorkspaceSession";
+import { Modal } from "../../components/Modal";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useToast } from "../../components/ToastContext";
 import { ApiError } from "../../lib/api";
@@ -9,6 +12,7 @@ import "./survey-batches.css";
 import { publishIssue } from "./definition";
 import { allQuestions, noticeLimit, surveySize } from "./surveyModel";
 import { purposeNames } from "./studyData";
+import { saveSurveyFile } from "./saveSurveyFile";
 
 interface Props {
   draft: SurveyDraft;
@@ -36,8 +40,37 @@ function EditionSummary({ edition, label }: { edition: SurveyEdition; label: str
   </div>;
 }
 
-function Invitation({ id, language = "" }: { id: string; language?: string }) {
+function InvitationCode({ batch, url, title, close }: {
+  batch: SurveyBatch; url: string; title: string; close: () => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [failure, setFailure] = useState(false);
+  const suffix = batch.id.slice(-5);
+  function download() {
+    canvas.current!.toBlob(file => {
+      if (!canvas.current) return;
+      setFailure(!file);
+      if (file) saveSurveyFile(`${title}-${suffix}-${batch.title}`, "png", file);
+    }, "image/png");
+  }
+  return <Modal title={title} onClose={close}>
+    <div className="survey-qr">
+      <p><bdi>{batch.title}</bdi></p>
+      <p className="survey-batch-note">{batch.purpose && `${purposeNames[batch.purpose]} · `}批次 {suffix}　{DATE.format(new Date(batch.expiresAt))} 到期</p>
+      <QRCodeCanvas ref={canvas} value={url} size={512} level="M" marginSize={4} role="img" aria-label={title}
+        style={{ width: "min(100%, 17rem)", height: "auto" }}/>
+      {new URL(url).hostname === "q.localhost" && <p className="survey-batch-note">本机预览地址，其他设备扫码无法打开。</p>}
+      {failure && <p role="alert" className="workspace-error">未能生成图片，请重试或复制填写链接。</p>}
+      <button type="button" className="workspace-primary" onClick={download}>下载 PNG</button>
+    </div>
+  </Modal>;
+}
+
+function Invitation({ batch, id, language = "" }: { batch: SurveyBatch; id: string; language?: string }) {
   const { notify } = useToast();
+  const { concealed, error } = useWorkspace();
+  const [showCode, setShowCode] = useState(false);
+  const codeTitle = `${language}填写二维码`;
   const field = useRef<HTMLInputElement>(null);
   const [native, setNative] = useState(false);
   const label = language + (native ? "小程序路径" : "填写链接");
@@ -66,10 +99,16 @@ function Invitation({ id, language = "" }: { id: string; language?: string }) {
     <div className="survey-invitation">
       <input className="site-input" aria-label={label} readOnly ref={field} value={url}
         onFocus={event => event.currentTarget.select()} />
-      <button className="site-btn-secondary" type="button" onClick={copy}>
-        <Copy size={16} aria-hidden />复制{label}
-      </button>
+      <div className="survey-link-actions">
+        <button className="site-btn-secondary" type="button" onClick={copy}>
+          <Copy size={16} aria-hidden />复制{label}
+        </button>
+        {!native && <button className="site-btn-secondary" type="button" aria-label={codeTitle} aria-haspopup="dialog" onClick={() => setShowCode(true)}>
+          <QrCode size={17} aria-hidden/>二维码
+        </button>}
+      </div>
     </div>
+    {showCode && !native && !concealed && !error && <InvitationCode batch={batch} url={url} title={codeTitle} close={() => setShowCode(false)}/>}
     {native && <p className="survey-batch-note">用于配置心纹小程序的打开页面，不能当作网页链接转发。发布小程序时须已包含问卷分包。</p>}
   </div>;
 }
@@ -260,9 +299,9 @@ function BatchManager(props: Props) {
         </div>
       </div>
       {view === "publish" ? <>
-        {!batch.closed && <Invitation key={batch.id} id={batch.id} language={batch.englishId ? "中文" : ""}/>}
+        {!batch.closed && <Invitation key={batch.id} batch={batch} id={batch.id} language={batch.englishId ? "中文" : ""}/>}
         <p className="survey-batch-note whitespace-pre-wrap" dir="auto">{batch.notice}</p>
-        {!batch.closed && batch.englishId && <Invitation key={batch.englishId} id={batch.englishId} language="英文"/>}
+        {!batch.closed && batch.englishId && <Invitation key={batch.englishId} batch={batch} id={batch.englishId} language="英文"/>}
         {batch.englishNotice && <p className="survey-batch-note whitespace-pre-wrap" lang="en">{batch.englishNotice}</p>}
         <div className="survey-batch-row">
           {!batch.closed && <button type="button" className="site-control survey-stop" disabled={busy}

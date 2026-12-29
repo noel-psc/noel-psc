@@ -1,4 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import jsQR from "jsqr";
 import type { SurveyDefinition, SurveyLanguage, SurveyRecord } from "../src/tools/survey/api";
 import { expectPageToFit } from "./layout";
 import { button, downloadText, newSurvey, saveDraft, unlock } from "./surveyFlow";
@@ -148,6 +150,66 @@ async function report(page: Page, format: string) {
   await radio(page, format).check();
   return (await downloadText(page, "下载文件")).text;
 }
+
+// Decode the actual pixels of both the mobile display and the downloaded file.
+async function scan(page: Page, png: Buffer, expected: string) {
+  const pixels = await page.evaluate(async bytes => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]), { resizeWidth: 176, resizeHeight: 176 });
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    image.close();
+    return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
+  }, Array.from(png));
+  expect(jsQR(new Uint8ClampedArray(pixels), 176, 176)?.data === expected, "QR must contain only the selected filling link").toBe(true);
+}
+
+test("web QR images follow the chosen language and batch, never a mini-program path or a closed invitation", async ({ page }) => {
+  await importStudy(page);
+  const links = await release(page);
+  await page.setViewportSize({ width: 320, height: 710 });
+  const requests: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.protocol !== "blob:" && url.origin !== new URL(page.url()).origin) requests.push(url.hostname);
+  });
+  async function checkCode(language: string, url: string) {
+    const label = `${language}填写二维码`;
+    await action(page, label);
+    const dialog = page.getByRole("dialog", { name: label });
+    await expect(dialog).toContainText("其他设备扫码无法打开");
+    const image = dialog.getByRole("img", { name: label });
+    await expect(image).toBeInViewport({ ratio: 1 });
+    await expectPageToFit(page);
+    await scan(page, await image.screenshot(), url);
+    const pending = page.waitForEvent("download");
+    await action(page, "下载 PNG");
+    const file = await pending;
+    expect(file.suggestedFilename().startsWith(label) && file.suggestedFilename().endsWith(".png")).toBe(true);
+    await scan(page, await readFile(await file.path()), url);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+  await checkCode("中文", links.zh);
+  await checkCode("英文", links.en);
+  const english = page.getByRole("group", { name: "英文填写载体" });
+  await english.getByRole("button", { name: "心纹小程序" }).click();
+  await expect(button(page, "英文填写二维码")).toHaveCount(0);
+  await expect(button(page, "中文填写二维码")).toBeVisible();
+  await action(page, "再发一批");
+  await field(page, "批次用途").selectOption("demo");
+  await action(page, "确认发布");
+  await expect(field(page, "中文填写链接")).not.toHaveValue(links.zh);
+  await checkCode("中文", await field(page, "中文填写链接").inputValue());
+  await action(page, "停止收集");
+  await action(page, "确认停收");
+  await expect(page.getByRole("button", { name: /填写二维码/ })).toHaveCount(0);
+  await field(page, "发放批次").selectOption(new URL(links.zh).pathname.slice(1));
+  await checkCode("英文", links.en);
+  expect(requests).toEqual([]);
+});
 
 test("four bilingual routes deliver one passage and export the frozen keys, scores, permissions and missing reasons", async ({ page, browser }) => {
   test.setTimeout(130_000);

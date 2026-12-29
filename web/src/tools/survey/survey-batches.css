@@ -55,6 +55,12 @@
 .survey-batch-row { justify-content: space-between; }
 .survey-batch-picker select { flex: 0 1 21rem; padding-inline: 0.5rem; }
 .survey-invitation input { flex: 1 1 21rem; min-width: 0; }
+.survey-link-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.survey-link-actions button { min-height: 44px; padding-inline: .75rem; gap: .375rem; }
+.survey-qr { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; row-gap: .375rem; }
+.survey-qr > p:first-child { font-weight: 600; }
+.survey-qr canvas { margin-block: .5rem; forced-color-adjust: none; }
+.survey-qr button { margin-top: .625rem; }
 .survey-access { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
 .survey-access strong { font-weight: 550; }
 .survey-access .site-segmented button { min-height: 44px; }
