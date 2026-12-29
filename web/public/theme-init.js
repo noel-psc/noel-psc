@@ -1,15 +1,16 @@
 (() => {
   const root = document.documentElement;
+  const survey = /^\/tools\/survey\/[^/]+\/?$/i.test(location.pathname);
+  let theme;
   try {
-    const survey = /^\/tools\/survey\/[^/]+\/?$/i.test(location.pathname);
-    const saved = localStorage.getItem(survey ? "noel_psc:survey-theme" : "noel_psc:theme");
-    const theme = saved === "light" || saved === "dark"
-      ? saved
-      : !survey && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    root.setAttribute("data-theme", theme);
+    theme = localStorage.getItem(survey ? "noel_psc:survey-theme" : "noel_psc:theme");
   } catch {
-    root.setAttribute("data-theme", "light");
+    // Use the same first-visit fallback as the app.
   }
+  if (theme !== "light" && theme !== "dark") {
+    theme = !survey && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  root.setAttribute("data-theme", theme);
   try {
     const rawPalette = localStorage.getItem("noel_psc:palette");
     if (rawPalette) {

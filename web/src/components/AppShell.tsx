@@ -124,7 +124,7 @@ function ShellContent() {
         onOpenChange={setCmdOpen}
         theme={theme}
         setTheme={setTheme}
-        palette={palette}
+        palette={surveyEditor ? null : palette}
         setPalette={setPalette}
         resetPalette={resetPalette}
         onRequestLock={status?.unlocked ? requestLock : undefined}

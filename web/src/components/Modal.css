@@ -2,7 +2,7 @@ body:has(.site-modal[open]) { overflow: hidden; }
 
 .site-modal {
   color: var(--ink);
-  background: var(--surface-low);
+  background: var(--surface-raised);
   overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 1.55;
@@ -11,13 +11,12 @@ body:has(.site-modal[open]) { overflow: hidden; }
   width: min(460px, 100vw - 24px);
   max-width: none;
   max-height: calc(100dvh - 32px);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--overlay-edge);
+  border-radius: var(--radius-md);
   padding: 20px 24px 24px;
   overscroll-behavior: contain;
   box-shadow: var(--shadow-dialog);
 }
-[data-theme="dark"] .site-modal { color-scheme: dark; }
 .site-modal.wide { width: min(640px, 100vw - 24px); }
 .site-modal[open] {
   animation: modal-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;

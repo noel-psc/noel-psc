@@ -73,6 +73,22 @@ export function TimeGrid({
   const dragStartCellRef = useRef<{ colIdx: number; rowIdx: number } | null>(null);
   const baseSnapshotRef = useRef<Map<string, "available" | "maybe"> | null>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const touchPainting = mobilePaintEnabled && viewMode === "paint" && !disabled;
+
+  useEffect(() => {
+    if (!touchPainting) return;
+    const table = tableRef.current!;
+    // Chromium can treat a fast stroke as a fling and swallow the next tap
+    // even with touch-action:none. Only claim a stroke that started on a slot.
+    function paintMove(event: TouchEvent) {
+      if (event.cancelable && event.touches.length === 1 && pointerHandledRef.current &&
+        event.target instanceof Element && event.target.closest("[data-slot]")) event.preventDefault();
+    }
+    table.addEventListener("touchmove", paintMove, { passive: false });
+    return () => table.removeEventListener("touchmove", paintMove);
+  }, [touchPainting]);
+
+  const headers = useMemo(() => dates.map((d) => formatDateHeader(dateMode, d)), [dateMode, dates]);
 
   const rows = useMemo(() => {
     const list: number[] = [];
@@ -157,19 +173,15 @@ export function TimeGrid({
     dateKey: string,
     minuteOfDay: number,
   ) => {
-    setRoving({ col: colIdx, row: rowIdx });
-    onInspectCell({ dateKey, minuteOfDay }, true);
-    if (disabled || viewMode !== "paint") {
-      pointerHandledRef.current = false;
-      return;
-    }
-    if (e.pointerType === "touch" && !mobilePaintEnabled) {
-      pointerHandledRef.current = false;
-      return;
-    }
+    if (!e.isPrimary || e.button !== 0) return;
+    // Leave taps to click so scrolling cannot pin a slot or start a stroke.
+    pointerHandledRef.current = false;
+    if (disabled || viewMode !== "paint" || (e.pointerType === "touch" && !mobilePaintEnabled)) return;
 
     e.preventDefault();
     pointerHandledRef.current = true;
+    setRoving({ col: colIdx, row: rowIdx });
+    onInspectCell({ dateKey, minuteOfDay }, true);
     const k = slotKey(dateKey, minuteOfDay);
     const existing = mySlots.get(k);
     const action: "available" | "maybe" | "erase" =
@@ -184,7 +196,7 @@ export function TimeGrid({
 
   // Resolve target cell via elementFromPoint so touch implicit pointer capture never breaks multi-cell swipe painting.
   const handleGridPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging || disabled || viewMode !== "paint") return;
+    if (!dragging || !e.isPrimary || disabled || viewMode !== "paint") return;
     const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-slot]");
     const slot = hit?.dataset.slot;
     if (!slot) return;
@@ -196,12 +208,9 @@ export function TimeGrid({
     applyRectangle(colIdx, rowIdx);
   };
 
-  const handleCellClick = (dateKey: string, minuteOfDay: number, colIdx: number, rowIdx: number) => {
+  const handleCellClick = (dateKey: string, minuteOfDay: number, colIdx: number, rowIdx: number, detail: number) => {
+    if (detail > 0 && pointerHandledRef.current) return;
     setRoving({ col: colIdx, row: rowIdx });
-    if (pointerHandledRef.current) {
-      pointerHandledRef.current = false;
-      return;
-    }
     onInspectCell({ dateKey, minuteOfDay }, true);
     if (disabled || viewMode !== "paint") return;
     const next = new Map(mySlots);
@@ -249,7 +258,7 @@ export function TimeGrid({
   return (
     <div
       className="timegrid-wrap"
-      data-touch-paint={(mobilePaintEnabled && viewMode === "paint") || undefined}
+      data-touch-paint={touchPainting || undefined}
       onPointerMove={handleGridPointerMove}
       onPointerUp={stopDragging}
       onPointerCancel={stopDragging}
@@ -258,15 +267,12 @@ export function TimeGrid({
         <thead>
           <tr>
             <th scope="col" className="timegrid-corner">时段</th>
-            {dates.map((d) => {
-              const hdr = formatDateHeader(dateMode, d);
-              return (
-                <th key={d} scope="col" className="timegrid-day-head">
-                  <div className="timegrid-day-primary">{hdr.primary}</div>
-                  <div className="timegrid-day-secondary">{hdr.secondary}</div>
-                </th>
-              );
-            })}
+            {headers.map((hdr, colIdx) => (
+              <th key={dates[colIdx]} scope="col" className="timegrid-day-head">
+                <div className="timegrid-day-primary">{hdr.primary}</div>
+                <div className="timegrid-day-secondary">{hdr.secondary}</div>
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -298,21 +304,28 @@ export function TimeGrid({
                   const isInspected =
                     inspectedCell?.dateKey === dateKey &&
                     inspectedCell?.minuteOfDay === minuteOfDay;
-                  const dimmed = Boolean(focusedParticipantSlots && !focusedParticipantSlots.has(k));
-
-                  const mark = isFinalized ? "finalized" : isHighlighted ? "highlighted" : isInspected ? "inspected" : undefined;
+                  const dimmed = focusedParticipantSlots ? !focusedParticipantSlots.has(k) : undefined;
+                  const mark = isInspected || isHighlighted || isFinalized
+                    ? [isInspected && "inspected", isHighlighted && "highlighted", isFinalized && "finalized"].filter(Boolean).join(" ")
+                    : undefined;
                   const hatch =
                     (viewMode === "paint" && myStatus === "maybe") ||
                     (viewMode === "heatmap" && counts.maybe > 0 && tier !== 0);
 
                   const labelParts = [
-                    `${dateKey} ${formatShiftedSlotLabel(minuteOfDay, timezoneDeltaMinutes)}`,
+                    `${dateMode === "weekdays" ? headers[colIdx].primary : dateKey} ${formatShiftedSlotLabel(minuteOfDay, timezoneDeltaMinutes)}`,
                     `空闲 ${counts.avail} 人`,
                   ];
                   if (counts.maybe > 0) labelParts.push(`可协调 ${counts.maybe} 人`);
                   if (viewMode === "paint" && myStatus) {
                     labelParts.push(myStatus === "available" ? "你：空闲" : "你：可协调");
                   }
+                  if (viewMode === "heatmap" && tier === "peak") {
+                    labelParts.push(counts.avail === participants.length ? "全员空闲" : "峰值");
+                  }
+                  if (dimmed !== undefined) labelParts.push(dimmed ? "高亮参与者未选" : "高亮参与者已选");
+                  if (isHighlighted) labelParts.push("选中的推荐时段");
+                  if (isFinalized) labelParts.push("已敲定");
 
                   const isTabStop = colIdx === safeRovingCol && rowIdx === safeRovingRow;
 
@@ -322,21 +335,23 @@ export function TimeGrid({
                         type="button"
                         tabIndex={isTabStop ? 0 : -1}
                         aria-label={labelParts.join("，")}
+                        aria-current={isInspected || undefined}
+                        aria-pressed={viewMode === "paint" ? Boolean(myStatus) : undefined}
                         data-slot={k}
                         data-tier={viewMode === "heatmap" && tier !== 0 ? String(tier) : undefined}
                         data-mine={viewMode === "paint" ? myStatus : undefined}
                         data-mark={mark}
-                        data-dim={dimmed || undefined}
+                        data-dim={dimmed}
                         onFocus={() => onInspectCell({ dateKey, minuteOfDay }, false)}
                         onPointerDown={(e) => handleCellPointerDown(e, colIdx, rowIdx, dateKey, minuteOfDay)}
-                        onPointerEnter={() => {
-                          if (!dragging) onInspectCell({ dateKey, minuteOfDay }, false);
+                        onPointerEnter={(e) => {
+                          if (!dragging && e.pointerType !== "touch") onInspectCell({ dateKey, minuteOfDay }, false);
                         }}
                         onKeyDown={(e) => handleCellKeyDown(e, colIdx, rowIdx)}
-                        onClick={() => handleCellClick(dateKey, minuteOfDay, colIdx, rowIdx)}
+                        onClick={(e) => handleCellClick(dateKey, minuteOfDay, colIdx, rowIdx, e.detail)}
                         className={`timegrid-btn${hatch ? " maybe-hatch" : ""}`}
                       >
-                        {isFinalized || (viewMode === "heatmap" && tier === "peak") ? (
+                        {viewMode === "heatmap" && tier === "peak" ? (
                           <span aria-hidden="true">✦</span>
                         ) : viewMode === "heatmap" && counts.avail + counts.maybe > 0 ? (
                           <span>{counts.avail + counts.maybe}</span>
@@ -358,14 +373,13 @@ export function TimeGrid({
       <div className="timegrid-legend" aria-label="图例">
         {viewMode === "heatmap" ? (
           <>
-            <span className="timegrid-legend-item">
-              <span className="timegrid-swatch" style={{ background: "var(--heat-1)" }} aria-hidden />少
+            <span className="timegrid-count-key">数字为可参与人数（含可协调）</span>
+            <span className="timegrid-legend-item timegrid-scale">
+              <span className="timegrid-swatch" style={{ backgroundColor: "var(--heat-1)" }} aria-hidden />少
+              <span className="timegrid-swatch" style={{ backgroundColor: "var(--heat-3)" }} aria-hidden />多
             </span>
             <span className="timegrid-legend-item">
-              <span className="timegrid-swatch" style={{ background: "var(--heat-3)" }} aria-hidden />多
-            </span>
-            <span className="timegrid-legend-item">
-              <span className="timegrid-swatch" style={{ background: "var(--heat-peak)" }} aria-hidden />✦ 全员/峰值
+              <span className="timegrid-swatch timegrid-scale" style={{ backgroundColor: "var(--heat-peak)" }} aria-hidden />✦ 全员/峰值
             </span>
             <span className="timegrid-legend-item">
               <span className="timegrid-swatch maybe-hatch" aria-hidden />含可协调
@@ -374,10 +388,10 @@ export function TimeGrid({
         ) : (
           <>
             <span className="timegrid-legend-item">
-              <span className="timegrid-swatch" style={{ background: "var(--primary)" }} aria-hidden />空闲
+              <span className="timegrid-swatch timegrid-available" aria-hidden />空闲
             </span>
             <span className="timegrid-legend-item">
-              <span className="timegrid-swatch maybe-hatch" style={{ background: "var(--primary-soft)" }} aria-hidden />可协调（~）
+              <span className="timegrid-swatch maybe-hatch" aria-hidden />可协调（~）
             </span>
             <span className="timegrid-legend-item">方向键移动，Shift + 方向键连选</span>
           </>

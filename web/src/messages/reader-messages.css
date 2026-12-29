@@ -28,8 +28,9 @@
   color: var(--primary);
 }
 
-.reader-messages .site-control:hover {
-  background: var(--surface-high);
+.reader-messages .site-control[aria-expanded="true"] {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
 }
 
 .reader-messages-heading .site-control {
@@ -54,7 +55,7 @@
 
 .reader-message-caption span,
 .reader-message-contact span,
-.reader-messages fieldset p,
+:where(.reader-messages fieldset) p,
 .reader-messages-status,
 .reader-message-list time {
   color: var(--ink-muted);
@@ -74,19 +75,17 @@
   min-height: 44px;
   margin-top: 0.375rem;
   padding: 0.625rem 0.875rem;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-sm);
   background: var(--input-bg);
+  color: var(--ink);
   font-size: max(16px, 1rem);
   line-height: 1.5;
-  transition: border-color var(--motion-effects), box-shadow var(--motion-effects);
+  transition: border-color var(--motion-effects);
 }
 
-.reader-messages :is(textarea, input):focus-visible {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 16%, transparent);
-}
+.reader-messages :is(textarea, input)[aria-invalid="true"] { border-color: var(--danger); }
+.reader-messages :is(textarea, input)[readonly] { background: var(--surface-high); }
 
 .reader-messages textarea {
   min-height: 7rem;
@@ -133,6 +132,12 @@
   accent-color: var(--primary);
 }
 
+.reader-message-actions input:not(:checked, :focus-visible) {
+  outline: 1px solid var(--control-edge);
+  outline-offset: -1px;
+  border-radius: 3px;
+}
+
 .reader-messages [role="alert"],
 .reader-messages fieldset .reader-message-error {
   color: var(--danger);
@@ -174,6 +179,7 @@
 
 .reader-message-list p {
   margin-top: 0.5rem;
+  color: var(--reader-body);
   font-family: var(--reader-serif);
   font-size: 1.0625rem;
   line-height: 1.85;

@@ -51,10 +51,10 @@ export function readStoredTheme(scope: ThemeScope): ThemeMode {
     if (saved === "light" || saved === "dark") {
       return saved;
     }
-    return scope === "site" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } catch {
-    return "light";
+    // A blocked preference store should not force a light page in a dark room.
   }
+  return scope === "site" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function saveStoredTheme(scope: ThemeScope, mode: ThemeMode): void {

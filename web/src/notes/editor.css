@@ -18,13 +18,7 @@
   font-size: 0.875rem;
 }
 .note-actions { margin-inline-start: auto; gap: 0.25rem; }
-.note-actions button:disabled {
-  background: transparent;
-  color: var(--ink-muted);
-  opacity: 1;
-  cursor: default;
-}
-.note-actions .workspace-primary:disabled { background: var(--surface-high); }
+.note-actions button:disabled { cursor: default; }
 .note-layout {
   display: flex;
   flex-wrap: wrap;
@@ -51,20 +45,25 @@
   min-width: 44px;
   min-height: 44px;
   padding-inline: 0.5rem;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
   font-weight: 500;
 }
 .note-preview-switch button { cursor: pointer; }
+@media (hover: hover) {
+  .note-fonts label:hover span, .note-preview-switch button:hover { background: var(--surface-hover); }
+}
 .note-fonts input:checked + span,
 .note-preview-switch button[aria-pressed="true"] {
-  color: var(--primary);
-  text-decoration: underline 2px;
-  text-underline-offset: 0.45em;
+  color: var(--ink);
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+  font-weight: 650;
 }
-.note-fonts input:focus-visible + span,
-.note-preview-switch button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-@media (hover: hover) {
-  .note-fonts label:hover, .note-preview-switch button:hover { color: var(--ink); }
+.note-fonts input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .note-fonts input:checked + span,
+  .note-preview-switch button[aria-pressed="true"] { text-decoration: underline 2px; text-underline-offset: 0.35em; }
 }
 .note-page { margin-top: clamp(0.875rem, 1.5vw, 1.5rem); }
 /* Let the real reading spread use the same space as the public page, keeping
@@ -111,13 +110,17 @@
   min-width: 0;
   flex: 1 1 12rem;
   max-width: 18rem;
-  padding-inline: 0.75rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.5rem;
-  background: var(--surface);
   color: var(--ink);
   font-size: 1rem;
 }
+.note-author-field input,
+.photo-options input:not([type="range"]) {
+  padding-inline: 0.75rem;
+  border: 1px solid var(--control-edge);
+  border-radius: 0.5rem;
+  background: var(--input-bg);
+}
+.note-author-field input::placeholder, .photo-options input::placeholder { color: var(--ink-muted); }
 .note-title, .note-canvas .ProseMirror { caret-color: var(--primary); }
 .note-canvas { min-width: 0; }
 .note-canvas .ProseMirror {
@@ -127,7 +130,20 @@
   cursor: text;
   scroll-margin-block: 7rem;
 }
-.note-canvas .ProseMirror:focus, .note-title:focus { outline: none; }
+/* Keep the focus cue in the margin so the text stays aligned with the preview. */
+.note-fields { position: relative; }
+.note-canvas .ProseMirror:focus-visible, .note-title:focus-visible { outline: none; }
+.note-fields:has(> .note-title:focus-visible)::before,
+.note-canvas .ProseMirror:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -0.75rem;
+  top: 0.5rem;
+  height: 2rem;
+  border-inline-start: 3px solid var(--focus-ring);
+  pointer-events: none;
+}
+.note-canvas .ProseMirror:focus-visible::before { top: 1.125rem; }
 .note-canvas .ProseMirror > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
   content: "写下正文，输入 / 插入内容";
   color: var(--ink-muted);
@@ -153,7 +169,7 @@
 .note-canvas .tiptap-mathematics-render { cursor: pointer; }
 .note-canvas .note-photo { position: relative; }
 .note-canvas .note-photo img { cursor: grab; }
-.note-photo[data-selected] img { outline: 2px solid var(--primary); }
+.note-photo[data-selected] img { outline: 2px solid var(--primary); outline-offset: 2px; }
 .note-photo .photo-adjust {
   display: grid;
   position: absolute;
@@ -162,12 +178,14 @@
   width: 44px;
   height: 44px;
   place-items: center;
-  background: var(--surface-low);
-  color: var(--primary);
-  border: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--control-edge);
   border-radius: 50%;
   cursor: pointer;
 }
+.note-photo .photo-adjust:hover { background: var(--surface-hover); }
+.note-photo .photo-adjust:focus-visible { outline-offset: -4px; }
 .photo-options { display: grid; gap: 1rem; }
 .photo-options label { display: block; color: var(--ink-muted); font-size: 0.875rem; }
 .photo-options output { float: right; font-variant-numeric: tabular-nums; }
@@ -180,17 +198,12 @@
   font-size: 1rem;
   color: var(--ink);
 }
-.photo-options input:not([type="range"]) {
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.5rem;
-  padding-inline: 0.75rem;
-  background: var(--surface);
-}
 .site-control.note-remove {
   margin-inline-start: -0.75rem;
   padding-inline: 0.75rem;
-  color: color-mix(in oklab, var(--danger) 75%, var(--ink));
+  color: var(--danger);
 }
+.site-control.note-remove:enabled:hover { background: var(--danger-soft); }
 @media (max-width: 47.999rem) {
   .note-canvas .ProseMirror { min-height: clamp(10rem, 100svh - 34rem - env(safe-area-inset-bottom), 40rem); }
 }

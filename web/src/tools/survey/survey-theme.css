@@ -5,6 +5,11 @@
   --survey-desk: #f4f6f6;
   --survey-edge: #808c90;
   --survey-focus: var(--primary);
+  --focus-ring: var(--survey-focus);
+  --control-edge: var(--survey-edge);
+  --control-track: var(--survey-desk);
+  --surface-raised: var(--surface-low);
+  --overlay-edge: var(--border-subtle);
   --surface: var(--survey-canvas);
   --surface-low: var(--survey-canvas);
   --surface-high: var(--survey-desk);
@@ -56,6 +61,7 @@
   --survey-action-hover: #565653;
   --survey-action-ink: #eeedea;
   --survey-track: #434340;
+  --surface-raised: var(--survey-dialog);
   --survey-mark: #a7a6a1;
   --danger: #eea7a1;
   --danger-soft: #4c3230;

@@ -325,7 +325,7 @@ export default function DrawPage() {
         {isRoomMode ? (
           <div className="flex flex-wrap items-center gap-2">
             <ProjectActions />
-            <Link to="/tools/draw" className="access-button">
+            <Link to="/tools/draw" className="site-btn-secondary">
               新建本地抽签
             </Link>
           </div>
@@ -440,7 +440,7 @@ export default function DrawPage() {
                     type="button"
                     disabled={busyAction}
                     onClick={isRoomMode ? () => void handleRoomDraw() : handleLocalDraw}
-                    className="draw-cta"
+                    className="workspace-primary"
                   >
                     <Dices className="h-4 w-4" aria-hidden="true" />
                     <span>抽签</span>
@@ -476,7 +476,7 @@ export default function DrawPage() {
                     <label htmlFor="candidate-textarea" className="draw-section-title">
                       候选名单（{listDirty ? parsedRaw.length : localCandidates.length} 人）
                       {listDirty ? (
-                        <span className="ml-2 text-xs font-normal text-[var(--gold-ink)]">
+                        <span className="ml-2 text-xs font-normal text-[var(--ink-muted)]">
                           名单已改，抽签时自动生效
                         </span>
                       ) : null}
@@ -499,7 +499,7 @@ export default function DrawPage() {
                         return (
                           <span key={name} className="draw-chip" data-drawn={used || undefined}>
                             <span>{name}</span>
-                            {used ? <span className="text-[11px]">已抽</span> : null}
+                            {used ? <span className="draw-used">已抽</span> : null}
                           </span>
                         );
                       })}
@@ -517,7 +517,7 @@ export default function DrawPage() {
                         <span className="draw-live-badge">已锁定</span>
                       ) : null}
                       {room.archived ? (
-                        <span className="draw-code-badge" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>
+                        <span className="draw-live-badge" data-archived>
                           已归档
                         </span>
                       ) : null}
@@ -535,7 +535,7 @@ export default function DrawPage() {
                         maxLength={60}
                         className="site-input"
                       />
-                      <button type="submit" disabled={busyAction} className="draw-cta">
+                      <button type="submit" disabled={busyAction} className="workspace-primary">
                         <UserPlus className="h-4 w-4" aria-hidden="true" />
                         <span>加入</span>
                       </button>
@@ -558,7 +558,7 @@ export default function DrawPage() {
                         >
                           <span>{c.name}</span>
                           {c.drawnCount > 0 ? (
-                            <span className="font-mono text-[11px]">×{c.drawnCount}</span>
+                            <span className="draw-used">已抽 ×{c.drawnCount}</span>
                           ) : null}
                           {canEdit ? (
                             <button
@@ -622,11 +622,7 @@ export default function DrawPage() {
                           type="button"
                           disabled={busyAction}
                           onClick={() => setConfirmArchive(true)}
-                          className="site-btn-secondary"
-                          style={{
-                            borderColor: "color-mix(in oklch, var(--danger) 50%, var(--border-subtle))",
-                            color: "var(--danger)",
-                          }}
+                          className="site-btn-secondary draw-archive"
                         >
                           <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>归档房间</span>
@@ -740,11 +736,11 @@ export default function DrawPage() {
                           <p className="draw-history-digest">SHA-256: {r.digestSha256}</p>
                           <button
                             type="button"
-                            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--primary)]"
+                            className="site-control w-11 shrink-0"
                             aria-label="复制校验哈希"
                             onClick={() => void copyText(r.digestSha256, "校验哈希")}
                           >
-                            <Copy size={12} aria-hidden />
+                            <Copy size={16} aria-hidden />
                           </button>
                         </div>
                       </li>
@@ -895,7 +891,7 @@ function RoomCreation({
       <button
         type="submit"
         disabled={creating || !creation.ready}
-        className={primary ? "draw-cta w-full" : "site-btn-secondary w-full"}
+        className={primary ? "workspace-primary w-full" : "site-btn-secondary w-full"}
       >
         {creating ? "创建中…" : "创建联机房间"}
       </button>
@@ -922,11 +918,11 @@ function ResultStage({
     <div className="animate-draw-reveal draw-reveal-card">
       <div className="draw-reveal-meta">
         <span>{subtitle}</span>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => onCopy(false)} className="draw-copy-btn">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => onCopy(false)} className="site-btn-secondary">
             复制
           </button>
-          <button type="button" onClick={() => onCopy(true)} className="draw-copy-btn">
+          <button type="button" onClick={() => onCopy(true)} className="site-btn-secondary">
             Markdown
           </button>
         </div>
@@ -947,16 +943,13 @@ function ResultStage({
       ) : null}
 
       {mode === "group" && result.groups ? (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           {result.groups.map((members, idx) => (
-            <div
-              key={idx}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--input-bg)] p-3.5"
-            >
-              <div className="pb-1.5 text-xs font-semibold text-[var(--primary)]">
+            <div key={idx}>
+              <div className="pb-1.5 text-sm font-semibold text-[var(--gold-ink)]">
                 第 {idx + 1} 组（{members.length} 人）
               </div>
-              <div className="flex flex-wrap gap-1.5 text-sm font-medium text-[var(--ink)]">
+              <div className="text-sm font-medium text-[var(--ink)]">
                 {members.join("、")}
               </div>
             </div>
@@ -969,9 +962,9 @@ function ResultStage({
           {result.order.map((name, idx) => (
             <li
               key={`${name}-${idx}`}
-              className="flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--input-bg)] px-3 py-2 text-sm font-medium text-[var(--ink)]"
+              className="flex items-baseline gap-2.5 text-sm font-medium text-[var(--ink)]"
             >
-              <span className="font-mono text-xs font-bold text-[var(--gold-ink)]">
+              <span className="shrink-0 font-mono text-xs font-bold text-[var(--gold-ink)]">
                 #{idx + 1}
               </span>
               <span>{name}</span>
@@ -984,8 +977,8 @@ function ResultStage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="draw-digest">SHA-256: {digest}</div>
           {onCopyDigest ? (
-            <button type="button" className="draw-copy-btn" onClick={() => onCopyDigest(digest)}>
-              <Copy size={13} aria-hidden className="mr-1" />复制哈希
+            <button type="button" className="site-btn-secondary" onClick={() => onCopyDigest(digest)}>
+              <Copy size={16} aria-hidden />复制哈希
             </button>
           ) : null}
         </div>

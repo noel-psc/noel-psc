@@ -3,6 +3,7 @@ import { Moon, Palette, RotateCcw, Sun } from "lucide-react";
 import {
   customPaletteFromHex,
   customPaletteFromHue,
+  oklchToHex,
   PALETTE_PRESETS,
   type PaletteState,
 } from "../lib/palette";
@@ -38,7 +39,7 @@ export function ThemePopover({
   const currentPreset = PALETTE_PRESETS.find((item) => item.id === palette.id);
   const activeHue = palette.id === "custom" ? palette.hue : (currentPreset?.hue ?? 38);
   const activeHex = palette.id === "custom"
-    ? palette.hex
+    ? theme === "dark" ? oklchToHex(0.79, Math.min(palette.chroma, 0.125), palette.hue) : palette.hex
     : (currentPreset?.swatches[theme][1] ?? PALETTE_PRESETS[0].swatches[theme][1]);
 
   useLayoutEffect(() => {
@@ -121,7 +122,7 @@ export function ThemePopover({
         >
           <section className="theme-section" aria-labelledby={modeHeadingId}>
             <h2 id={modeHeadingId} className="theme-section-title">明暗</h2>
-            <div className="theme-modes" role="group" aria-label="明暗模式">
+            <div className="site-segmented theme-modes" role="group" aria-label="明暗模式">
               <button
                 ref={firstButtonRef}
                 type="button"

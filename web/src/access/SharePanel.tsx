@@ -16,10 +16,10 @@ function CopyLink({ label, url }: { label: string; url: string }) {
           readOnly
           aria-label={label}
           value={url}
-          className="min-w-0 flex-1 font-mono text-xs"
+          className="site-input font-mono"
           onFocus={(e) => e.currentTarget.select()}
         />
-        <button className="access-button" type="button" onClick={async () => {
+        <button className="site-btn-secondary" data-copied={action === "done" || undefined} type="button" onClick={async () => {
           try {
             await navigator.clipboard.writeText(url);
             setAction("done");
@@ -31,7 +31,7 @@ function CopyLink({ label, url }: { label: string; url: string }) {
           }
         }}>
           {action === "done" ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
-          {action === "done" ? "已复制" : "复制"}{label}
+          <span className="min-w-[7em]">{action === "done" ? "已复制" : "复制"}{label}</span>
         </button>
       </div>
       {action === "manual" && <p className="access-hint">请选中上方链接手动复制。</p>}
@@ -176,8 +176,8 @@ export function SharePanel({ tool, code, info, manageToken, onClose, onClaim, on
             {!fresh && !busy ? <p role="alert" className="access-error">访问设置已更改，请返回后重新确认。</p>
               : error && <p role="alert" className="access-error">{error}</p>}
             <div className="access-controls">
-              <button type="button" className="access-button" onClick={() => begin()}>返回</button>
-              <button className="access-button primary" disabled={busy || disabled || !fresh}>{busy ? "正在处理…" : action.submit}</button>
+              <button type="button" className="site-btn-secondary" onClick={() => begin()}>返回</button>
+              <button className="workspace-primary" disabled={busy || disabled || !fresh}>{busy ? "正在处理…" : action.submit}</button>
             </div>
           </fieldset>
         </form>

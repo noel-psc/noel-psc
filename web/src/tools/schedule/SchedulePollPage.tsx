@@ -51,7 +51,7 @@ export default function SchedulePollPage() {
   const { notify } = useToast();
   const viewerTimezone = useMemo(() => getLocalTimezone(), []);
   const isCoarsePointer = useMemo(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches,
+    () => typeof window !== "undefined" && window.matchMedia("(any-pointer: coarse)").matches,
     [],
   );
 
@@ -419,6 +419,7 @@ export default function SchedulePollPage() {
               <input
                 type="text"
                 value={finalizeNote}
+                aria-label="敲定备注"
                 onChange={(e) => setFinalizeNote(e.target.value)}
                 placeholder="敲定备注（可选，如会议室/腾讯会议）"
                 className="site-input poll-note-input"
@@ -429,6 +430,9 @@ export default function SchedulePollPage() {
           <div className="poll-rec-list">
             {poll.recommendedWindows.map((win, idx) => {
               const hdr = formatDateHeader(poll.dateMode, win.dateKey);
+              const range = timezoneDelta === 0
+                ? formatSlotRange(win.startMinute, win.endMinute)
+                : formatShiftedRange(win.startMinute, win.endMinute, timezoneDelta);
               const isSelected =
                 highlightedWindow?.dateKey === win.dateKey &&
                 highlightedWindow?.startMinute === win.startMinute &&
@@ -442,6 +446,7 @@ export default function SchedulePollPage() {
                 >
                   <button
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => {
                       const next = isSelected ? null : win;
                       setHighlightedWindow(next);
@@ -452,12 +457,7 @@ export default function SchedulePollPage() {
                     }}
                     className="poll-rec-pick"
                   >
-                    <span>
-                      {hdr.primary}{" "}
-                      {timezoneDelta === 0
-                        ? formatSlotRange(win.startMinute, win.endMinute)
-                        : formatShiftedRange(win.startMinute, win.endMinute, timezoneDelta)}
-                    </span>
+                    <span>{hdr.primary} {range}</span>
                     <span className="poll-rec-count">
                       ({win.availableCount}/{win.totalParticipants}
                       {win.maybeCount > 0 ? ` +${win.maybeCount}可协调` : ""})
@@ -467,6 +467,7 @@ export default function SchedulePollPage() {
                   {canEdit ? (
                     <button
                       type="button"
+                      aria-label={`敲定 ${hdr.primary} ${range}`}
                       disabled={saving}
                       onClick={() => void handleFinalizeWindow(win)}
                       className="poll-rec-finalize"
@@ -527,6 +528,7 @@ export default function SchedulePollPage() {
                   {isCoarsePointer ? (
                     <button
                       type="button"
+                      aria-label="滑动涂抹"
                       aria-pressed={mobilePaintEnabled}
                       onClick={() => setMobilePaintEnabled((v) => !v)}
                       className="poll-swipe-btn"
@@ -608,6 +610,7 @@ export default function SchedulePollPage() {
                   {pinnedCell ? (
                     <button
                       type="button"
+                      aria-label="取消锁定此时段的参与者列表"
                       className="poll-pin-tag"
                       onClick={() => setPinnedCell(null)}
                     >
@@ -661,7 +664,7 @@ export default function SchedulePollPage() {
                       <button
                         type="button"
                         aria-pressed={focused}
-                        title="点击高亮此人空闲时段"
+                        title="高亮此人已选的时段"
                         onClick={() => setFocusedParticipantId(focused ? null : p.id)}
                         className="poll-participant-toggle"
                       >

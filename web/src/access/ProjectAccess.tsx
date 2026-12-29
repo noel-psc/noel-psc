@@ -36,11 +36,11 @@ export function ProjectActions() {
   const managing = info.role !== "member";
   const privateItem = info.mode === "private";
   return <>
-    <button type="button" className="access-button" onClick={openShare}>
+    <button type="button" className="site-btn-secondary" onClick={openShare}>
       {privateItem ? <Settings2 size={16} aria-hidden /> : <Share2 size={16} aria-hidden />}
       {privateItem ? "访问设置" : managing ? "分享与管理" : "分享"}
     </button>
-    {!managing && info.mode === "password" && <button type="button" className="access-button" onClick={() => void leave()}>
+    {!managing && info.mode === "password" && <button type="button" className="site-btn-secondary" onClick={() => void leave()}>
       <LogOut size={16} aria-hidden />退出项目
     </button>}
   </>;
@@ -74,10 +74,9 @@ function PasswordGate({ unlock }: { unlock: (passphrase: string) => Promise<void
           setPending(false);
         }
       }}>
-        <fieldset disabled={pending} aria-invalid={Boolean(error)}>
-          <ProjectPassword value={passphrase} onChange={(v) => { setPassphrase(v); setError(""); }} />
-          {error && <p id="access-gate-error" className="access-error" role="alert">{error}</p>}
-          <button className="access-button primary" disabled={pending || !passphrase}>{pending ? "正在验证…" : "进入项目"}</button>
+        <fieldset disabled={pending}>
+          <ProjectPassword value={passphrase} error={error} onChange={(v) => { setPassphrase(v); setError(""); }} />
+          <button className="workspace-primary" disabled={pending || !passphrase}>{pending ? "正在验证…" : "进入项目"}</button>
         </fieldset>
       </form>
     </section>
@@ -98,8 +97,8 @@ export function ProjectGate({ tool, children }: { tool: ToolId; children: ReactN
         <h1>项目链接无效</h1>
         <p>请检查链接是否完整。</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <Link className="access-button primary" to={TOOL_HOME[tool].path}>{TOOL_HOME[tool].label}</Link>
-          <Link className="access-button" to="/tools">返回工具箱</Link>
+          <Link className="workspace-primary" to={TOOL_HOME[tool].path}>{TOOL_HOME[tool].label}</Link>
+          <Link className="site-btn-secondary" to="/tools">返回工具箱</Link>
         </div>
       </section>
     );
@@ -226,7 +225,7 @@ function ProjectSession({ tool, code, children }: { tool: ToolId; code: string; 
 
   if (state === "offline" || workspace.error) return <section className="access-gate">
     <h1>暂时无法验证访问权限</h1>
-    <button className="access-button" onClick={workspace.error ? workspace.refresh : refresh}>重新加载</button>
+    <button className="site-btn-secondary" onClick={workspace.error ? workspace.refresh : refresh}>重新加载</button>
   </section>;
   if (state === "loading" || unlocked === undefined || (typeof state === "object" && state.info.role === "owner" && !unlocked)) {
     return <p className="access-gate" role="status">正在验证访问权限…</p>;
@@ -234,18 +233,18 @@ function ProjectSession({ tool, code, children }: { tool: ToolId; code: string; 
   if (state === "missing") return <section className="access-gate">
     <h1>项目不存在或已过期</h1>
     <div className="flex flex-wrap justify-center gap-2">
-      <Link className="access-button primary" to={TOOL_HOME[tool].path}>{TOOL_HOME[tool].label}</Link>
-      <Link className="access-button" to="/tools">返回工具箱</Link>
+      <Link className="workspace-primary" to={TOOL_HOME[tool].path}>{TOOL_HOME[tool].label}</Link>
+      <Link className="site-btn-secondary" to="/tools">返回工具箱</Link>
     </div>
   </section>;
   if (state === "private") return <section className="access-gate">
     <LockKeyhole size={28} aria-hidden />
     <h1>仅工作台所有者可访问</h1>
-    <Link className="access-button" to="/workspace">前往工作台</Link>
+    <Link className="site-btn-secondary" to="/workspace">前往工作台</Link>
   </section>;
   if (state === "invalid") return <section className="access-gate">
     <h1>管理链接无效或已撤销</h1>
-    <button className="access-button" onClick={ignoreInvalidLink}>忽略此管理链接</button>
+    <button className="site-btn-secondary" onClick={ignoreInvalidLink}>忽略此管理链接</button>
   </section>;
   if (state === "password") return <PasswordGate unlock={unlock} />;
 

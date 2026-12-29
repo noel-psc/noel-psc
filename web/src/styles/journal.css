@@ -5,7 +5,7 @@
   background-color: var(--surface);
   padding-bottom: max(5rem, env(safe-area-inset-bottom));
 }
-.journal :focus-visible { outline-color: var(--primary); outline-offset: 4px; }
+.journal-header :is(a, .site-control):focus-visible { outline-offset: 3px; }
 .journal-main { width: min(var(--page-width), 1340px); margin-inline: auto; }
 
 /* The header belongs to the viewport, never to a page or a loading state.
@@ -57,9 +57,9 @@
   min-width: 44px;
 }
 .journal-utils { justify-self: end; gap: 4px; margin-right: -0.5rem; }
-.journal-header :is(button, a):hover,
+.journal-header :is(a, .site-control):hover,
 .journal-header [aria-current="page"] { color: var(--primary); }
-.journal-header button:hover { background: transparent; }
+.journal-utils .site-control:enabled:hover { background: var(--surface-high); }
 .journal-page { max-width: 42rem; margin-inline: auto; }
 .journal-content { width: 100%; min-width: 0; max-width: 51rem; margin-inline: auto; }
 .journal-wide { width: 100%; min-width: 0; max-width: 72.5rem; margin-inline: auto; }

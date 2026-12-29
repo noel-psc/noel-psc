@@ -73,6 +73,7 @@ function UnlockForm() {
           required
           disabled={pending}
           aria-describedby="workspace-hint workspace-error"
+          aria-invalid={!!error}
           className="site-input min-h-12"
           value={passphrase}
           onChange={(event) => {

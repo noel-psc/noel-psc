@@ -253,10 +253,11 @@ export default function SubmitNotePage() {
               )}
             </div>
             <input
+              className="site-input"
               id={`${id}-title`}
               ref={titleRef}
               type="text"
-              placeholder="给文章起个标题；若只写短句，可留空"
+              placeholder="写个标题，或直接写正文"
               value={title}
               aria-invalid={titleLength > 120}
               onChange={(event) => { setTitle(event.target.value); setRestoredNotice(false); }}
@@ -289,6 +290,7 @@ export default function SubmitNotePage() {
               <span className="submit-toolbar-hint">自动暂存草稿</span>
             </div>
             <textarea
+              className="site-input"
               id={`${id}-body`}
               ref={bodyRef}
               rows={8}
@@ -317,6 +319,7 @@ export default function SubmitNotePage() {
                 )}
               </div>
               <input
+                className="site-input"
                 id={`${id}-author`}
                 ref={authorRef}
                 type="text"
@@ -329,6 +332,7 @@ export default function SubmitNotePage() {
             <div className="submit-field">
               <label htmlFor={`${id}-email`}>回信邮箱 <span>（选填）</span></label>
               <input
+                className="site-input"
                 id={`${id}-email`}
                 ref={emailRef}
                 type="email"

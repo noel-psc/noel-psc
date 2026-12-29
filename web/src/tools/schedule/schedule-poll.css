@@ -162,6 +162,7 @@
 
 .poll-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem;
   min-width: 0;
   padding: clamp(1rem, 2.2vw, 1.375rem);
@@ -201,7 +202,7 @@
   align-items: center;
   gap: 0.375rem 0.625rem;
   padding: 0.25rem 0.375rem 0.25rem 0.875rem;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-pill);
   background: var(--input-bg);
   color: var(--ink);
@@ -216,7 +217,16 @@
 
 .poll-rec-chip[data-selected="true"] {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 22%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--primary);
+}
+
+.poll-rec-chip[data-selected="true"]:not([data-peak]) {
+  background: var(--primary-soft);
+}
+
+.poll-rec-pick[aria-pressed="true"] > :first-child {
+  text-decoration: underline 2px;
+  text-underline-offset: 0.25em;
 }
 
 .poll-rec-pick {
@@ -231,7 +241,6 @@
 }
 
 .poll-rec-count {
-  opacity: 0.82;
   font-weight: 400;
 }
 
@@ -255,7 +264,7 @@
   cursor: not-allowed;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (any-pointer: coarse) {
   .poll-rec-chip {
     border-radius: var(--radius-md);
   }
@@ -305,12 +314,18 @@
   gap: 0.5rem;
 }
 
+@media (max-width: 24rem) {
+  .poll-brush-group .site-segmented > button {
+    padding-inline: 0.5rem;
+  }
+}
+
 .poll-swipe-btn {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   padding-inline: 0.875rem;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-pill);
   background: var(--surface-high);
   color: var(--ink);
@@ -323,6 +338,16 @@
   background: var(--primary-soft);
   border-color: var(--primary);
   color: var(--primary);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 0.5px currentColor;
+}
+
+@media (hover: hover) {
+  .poll-rec-chip:not([data-selected], [data-peak]):has(.poll-rec-pick:hover),
+  .poll-swipe-btn[aria-pressed="false"]:hover,
+  .poll-participant-item:not([data-active]):has(.poll-participant-toggle:hover) {
+    background-color: var(--surface-hover);
+  }
 }
 
 .poll-save-form {
@@ -399,19 +424,19 @@
 .timegrid-wrap {
   min-width: 0;
   overflow-x: auto;
+  scroll-padding-inline-start: 6rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-low);
   user-select: none;
 }
 
-.timegrid-wrap[data-touch-paint="true"] {
+.timegrid-wrap[data-touch-paint="true"] .timegrid-btn {
   touch-action: none;
 }
 
 .timegrid-table {
   width: 100%;
-  min-width: 460px;
   border-collapse: collapse;
   font-size: 0.75rem;
 }
@@ -502,40 +527,89 @@
 .timegrid-row-30 { height: 2.1rem; }
 .timegrid-row-60 { height: 2.6rem; }
 
+@media (max-width: 767px), (any-pointer: coarse) {
+  .timegrid-time-col,
+  .timegrid-cell {
+    height: 44px;
+  }
+}
+
 .timegrid-btn {
+  --slot-tone: var(--surface-low);
+  --slot-fill: var(--slot-tone);
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-  background: transparent;
-  color: var(--ink-muted);
+  background-color: var(--slot-fill);
+  color: var(--ink);
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
-  transition: background-color 120ms ease, opacity 120ms ease;
 }
 
+.timegrid-btn[data-tier="1"] { --slot-tone: var(--heat-1); }
+.timegrid-btn[data-tier="2"] { --slot-tone: var(--heat-2); }
+.timegrid-btn[data-tier="3"] { --slot-tone: var(--heat-3); color: var(--heat-3-ink); }
+.timegrid-btn[data-tier="4"] { --slot-tone: var(--heat-4); color: var(--heat-4-ink); }
+.timegrid-btn[data-tier="peak"] { --slot-tone: var(--heat-peak); color: var(--heat-peak-ink); }
+.timegrid-btn[data-mine="available"] { --slot-tone: var(--primary); color: var(--primary-ink); }
+.timegrid-btn[data-mine="maybe"] { --slot-tone: var(--primary-soft); }
+
+.timegrid-btn[data-dim="true"] {
+  --slot-fill: color-mix(in srgb, var(--slot-tone) 25%, var(--surface-low));
+  color: var(--ink);
+}
+
+/* Keep the hatch off the glyphs, including on mixed-availability peaks. */
+.timegrid-btn.maybe-hatch > span {
+  padding-inline: 0.2rem;
+  background-color: var(--slot-fill);
+}
+
+/* The outer edge belongs to keyboard focus. All marks use the tier's text contrast. */
 .timegrid-btn:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid currentColor;
   outline-offset: -2px;
-  z-index: 1;
 }
 
-.timegrid-btn[data-tier="1"] { background: var(--heat-1); color: var(--ink); }
-.timegrid-btn[data-tier="2"] { background: var(--heat-2); color: var(--ink); }
-.timegrid-btn[data-tier="3"] { background: var(--heat-3); color: var(--heat-3-ink); }
-.timegrid-btn[data-tier="4"] { background: var(--heat-4); color: var(--heat-4-ink); }
-.timegrid-btn[data-tier="peak"] { background: var(--heat-peak); color: var(--heat-peak-ink); }
-.timegrid-btn[data-mine="available"] { background: var(--primary); color: var(--primary-ink); }
-.timegrid-btn[data-mine="maybe"] { background: var(--primary-soft); color: var(--primary); }
-.timegrid-btn[data-dim="true"] { opacity: 0.28; }
-.timegrid-btn[data-mark="inspected"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.timegrid-btn[data-mark="highlighted"] { box-shadow: inset 0 0 0 2px var(--primary); }
-.timegrid-btn[data-mark="finalized"] { box-shadow: inset 0 0 0 2px var(--gold); }
+@media (prefers-contrast: more) {
+  .timegrid-btn:focus-visible {
+    outline-width: 3px;
+    outline-offset: -3px;
+  }
+}
+
+.timegrid-btn:is([data-mark], [data-dim="false"])::before {
+  content: "";
+  position: absolute;
+  inset: 5px 6px;
+  pointer-events: none;
+}
+
+.timegrid-btn[data-mark~="inspected"]::before { outline: 1px dashed currentColor; }
+.timegrid-btn[data-mark~="highlighted"]::before { border-bottom: 2px solid currentColor; }
+.timegrid-btn[data-dim="false"]::before { border-left: 3px solid currentColor; }
+
+.timegrid-btn[data-mark~="finalized"]::after {
+  content: "";
+  position: absolute;
+  right: 0.875rem;
+  width: 0.375rem;
+  height: 0.6875rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+  pointer-events: none;
+}
 
 .timegrid-legend {
+  position: sticky;
+  left: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -555,10 +629,39 @@
 
 .timegrid-swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 1px solid color-mix(in oklch, var(--ink) 18%, transparent);
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--control-edge);
   border-radius: 3px;
+}
+
+.timegrid-count-key { display: none; }
+.timegrid-available { background-color: var(--primary); }
+
+.timegrid-swatch.maybe-hatch {
+  background-color: var(--primary-soft);
+  color: var(--ink);
+}
+
+@media (forced-colors: active) {
+  /* Both scale endpoints become Canvas. Describe the counts instead. */
+  .timegrid-scale { display: none; }
+  .timegrid-count-key { display: inline; }
+  .timegrid-available { forced-color-adjust: none; background-color: Highlight; border-color: ButtonText; }
+  .timegrid-swatch.maybe-hatch { border-color: ButtonText; }
+  /* Use the system palette explicitly so forced colors retain the hatch. */
+  .timegrid-wrap .timegrid-btn,
+  .timegrid-swatch.maybe-hatch {
+    forced-color-adjust: none;
+    --slot-fill: ButtonFace;
+    background-color: var(--slot-fill);
+    color: ButtonText;
+  }
+
+  .timegrid-btn[data-mine="available"] {
+    --slot-fill: Highlight;
+    color: HighlightText;
+  }
 }
 
 /* Inspector & Participants */
@@ -577,6 +680,8 @@
 }
 
 .poll-pin-tag {
+  flex-shrink: 0;
+  min-height: 36px;
   color: var(--primary);
   font-family: var(--font-sans);
   font-size: 0.72rem;
@@ -611,6 +716,7 @@
 
 .poll-participant-item[data-active="true"] {
   border-color: var(--primary);
+  box-shadow: inset 3px 0 var(--primary);
   background: var(--primary-soft);
 }
 
@@ -634,6 +740,7 @@
 
 .poll-participant-meta {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0.4rem;
   color: var(--ink-muted);
@@ -666,12 +773,12 @@
   background: var(--danger-soft);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (any-pointer: coarse) {
   .poll-participant-toggle,
-  .poll-participant-del {
+  .poll-participant-del,
+  .poll-pin-tag,
+  .poll-clear-btn {
     min-height: 44px;
-  }
-  .poll-participant-del {
     min-width: 44px;
   }
 }
@@ -689,7 +796,7 @@
   width: 100%;
   min-height: 44px;
   padding-inline: 1rem;
-  border: 1px solid color-mix(in oklch, var(--danger) 55%, var(--border-subtle));
+  border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger);

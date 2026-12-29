@@ -163,6 +163,7 @@
 .gantt-editor-options .gantt-editor-choice:has(input:checked) {
   color: var(--ink);
   background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
 }
 
 .gantt-editor-choice:has(input:checked) small {
@@ -224,7 +225,8 @@
 }
 
 .gantt-editor-operation.danger {
-  color: var(--gantt-danger-ink);
+  color: var(--danger);
+  font-weight: 650;
 }
 
 .gantt-editor .access-row .access-picker {

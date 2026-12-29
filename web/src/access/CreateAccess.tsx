@@ -12,29 +12,30 @@ export function passwordIssue(value: string) {
   return length >= 8 && length <= 64 ? "" : "请使用 8–64 个字符";
 }
 
-export function ProjectPassword({ value, onChange, creating = false }: {
+export function ProjectPassword({ value, onChange, creating = false, error }: {
   value: string;
   onChange: (value: string) => void;
   creating?: boolean;
+  error?: string;
 }) {
   const id = useId();
   const [visible, setVisible] = useState(false);
-  const issue = creating && value ? passwordIssue(value) : "";
+  const issue = creating && value ? passwordIssue(value) : error;
   return (
     <div className="access-password">
       <div>
         <input
-          type={visible ? "text" : "password"} name="project-password" value={value}
+          className="site-input" type={visible ? "text" : "password"} name="project-password" value={value}
           onChange={(event) => onChange(event.target.value)}
           required spellCheck={false} autoCapitalize="none" autoComplete={creating ? "new-password" : "off"}
-          aria-label="项目口令" aria-describedby={issue ? id : undefined}
+          aria-label="项目口令" aria-invalid={Boolean(issue)} aria-describedby={issue ? id : undefined}
           placeholder={creating ? "设置项目口令，8–64 个字符" : "项目口令"}
         />
-        <button type="button" aria-pressed={visible} aria-label={visible ? "隐藏口令" : "显示口令"} onClick={() => setVisible(!visible)}>
+        <button type="button" aria-label={visible ? "隐藏口令" : "显示口令"} onClick={() => setVisible(!visible)}>
           {visible ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
         </button>
       </div>
-      {issue && <span id={id} className="access-error">{issue}</span>}
+      {issue && <span id={id} className="access-error" role={creating ? undefined : "alert"}>{issue}</span>}
     </div>
   );
 }

@@ -42,7 +42,7 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
   theme: ThemeMode;
   setTheme: (mode: ThemeMode) => void;
-  palette: PaletteState;
+  palette: PaletteState | null;
   setPalette: (palette: PaletteState) => void;
   resetPalette: () => void;
   onRequestLock?: () => void;
@@ -211,7 +211,11 @@ export function CommandPalette({
           notify("已切换为夜幕模式");
         },
       },
-      ...PALETTE_PRESETS.map<CommandItem>((preset) => ({
+    ];
+
+    // Survey editing has its own light/dark preference, not a site accent.
+    if (palette) {
+      for (const preset of PALETTE_PRESETS) appearances.push({
         id: `palette-${preset.id}`,
         group: "外观设置",
         label: `配色：${preset.label}`,
@@ -223,10 +227,10 @@ export function CommandPalette({
           onOpenChange(false);
           notify(`已切换配色为「${preset.label}」`);
         },
-      })),
-    ];
+      });
+    }
 
-    if (palette.id !== "paper") {
+    if (palette && palette.id !== "paper") {
       appearances.push({
         id: "palette-reset",
         group: "外观设置",
@@ -243,7 +247,7 @@ export function CommandPalette({
     }
 
     return [...pages, ...workspaceActions, ...articles, ...appearances];
-  }, [feed, notify, onOpenChange, onRequestLock, palette.id, resetPalette, setPalette, setTheme, status?.unlocked, theme]);
+  }, [feed, notify, onOpenChange, onRequestLock, palette, resetPalette, setPalette, setTheme, status?.unlocked, theme]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -365,7 +369,8 @@ export function CommandPalette({
           aria-expanded={open}
           aria-controls={listId}
           aria-activedescendant={safeActive >= 0 ? `${listId}-${filtered[safeActive].id}` : undefined}
-          placeholder="搜索页面、小记、工具或切换外观…"
+          aria-label="搜索页面、小记或命令"
+          placeholder="搜索页面、小记或命令"
           className="cmd-input"
           value={query}
           onChange={(event) => {

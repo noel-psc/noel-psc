@@ -737,6 +737,11 @@ test("a dark-system author can keep daylight across editing, trial and reload", 
   const canvas = page.locator(".survey-host");
   await expect(night).toBeVisible();
   await expect(canvas).toHaveCSS("color-scheme", "light");
+  await page.keyboard.press("Control+k");
+  const commands = page.getByRole("dialog", { name: "快捷命令" });
+  await expect(commands.getByRole("option", { name: /切换为夜幕/ })).toBeVisible();
+  await expect(commands.getByRole("option", { name: /配色：|恢复默认配色/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await button(page, "预览与试填").click();
   await expect(page.locator(".sq-trial .sq-reader")).toHaveCSS("color-scheme", "light");
   await button(page, "返回编辑").click();

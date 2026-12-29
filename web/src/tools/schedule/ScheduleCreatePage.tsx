@@ -189,19 +189,17 @@ export default function ScheduleCreatePage() {
             <span className="schedule-label">
               日期范围（已选 {activeDates.length} 天）
             </span>
-            <div role="tablist" aria-label="日期模式" className="site-segmented">
+            <div role="group" aria-label="日期模式" className="site-segmented">
               <button
                 type="button"
-                role="tab"
-                aria-selected={dateMode === "specific_dates"}
+                aria-pressed={dateMode === "specific_dates"}
                 onClick={() => setDateMode("specific_dates")}
               >
                 具体日期
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={dateMode === "weekdays"}
+                aria-pressed={dateMode === "weekdays"}
                 onClick={() => setDateMode("weekdays")}
               >
                 周常星期
@@ -211,23 +209,21 @@ export default function ScheduleCreatePage() {
 
           {dateMode === "specific_dates" ? (
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+              <div className="schedule-week-nav">
                 <button
                   type="button"
                   disabled={weekOffset === 0}
                   onClick={() => setWeekOffset((v) => Math.max(0, v - 1))}
-                  className="inline-flex min-h-9 shrink-0 items-center gap-0.5 rounded-full px-2 whitespace-nowrap hover:bg-[var(--surface-high)] disabled:opacity-40"
                 >
                   <ChevronLeft size={14} aria-hidden />上一周
                 </button>
-                <span className="truncate font-mono tabular-nums">
+                <span aria-live="polite" className="font-mono tabular-nums">
                   {upcoming14[0].slice(5).replace("-", "/")} – {upcoming14[upcoming14.length - 1].slice(5).replace("-", "/")}
                 </span>
                 <button
                   type="button"
                   disabled={weekOffset >= 12}
                   onClick={() => setWeekOffset((v) => Math.min(12, v + 1))}
-                  className="inline-flex min-h-9 shrink-0 items-center gap-0.5 rounded-full px-2 whitespace-nowrap hover:bg-[var(--surface-high)] disabled:opacity-40"
                 >
                   下一周<ChevronRight size={14} aria-hidden />
                 </button>
@@ -279,7 +275,7 @@ export default function ScheduleCreatePage() {
             </div>
 
             <div
-              role="tablist"
+              role="group"
               aria-label="时间粒度"
               className="site-segmented schedule-granularity"
             >
@@ -293,8 +289,7 @@ export default function ScheduleCreatePage() {
                 <button
                   key={val}
                   type="button"
-                  role="tab"
-                  aria-selected={slotMinutes === val}
+                  aria-pressed={slotMinutes === val}
                   onClick={() => setSlotMinutes(val)}
                 >
                   {label}

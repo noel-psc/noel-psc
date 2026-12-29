@@ -292,7 +292,8 @@ test.describe("noel-psc end-to-end", () => {
   }) => {
     await page.goto("/tools/schedule");
     await page.getByLabel(/活动标题/).fill("15分钟评审会");
-    await page.getByRole("tab", { name: "15 分钟" }).click();
+    await page.getByRole("button", { name: "15 分钟" }).click();
+    await expect(page.getByRole("button", { name: "15 分钟", pressed: true })).toBeVisible();
     await page.getByRole("button", { name: "创建", exact: true }).click();
 
     await page.waitForURL(/\/tools\/schedule\/[a-z0-9]{10}$/);
@@ -333,7 +334,7 @@ test.describe("noel-psc end-to-end", () => {
       await expect(page.getByText("最佳时段")).toBeVisible();
 
       // Alice finalizes Top 1 slot; Bob sees finalized banner automatically via SSE
-      await page.getByRole("button", { name: "敲定", exact: true }).first().click();
+      await page.getByRole("button", { name: /^敲定 .+\d:\d\d/ }).first().click();
       await expect(page.getByText("已敲定", { exact: true })).toBeVisible();
       await expect(bobPage.getByText("已敲定", { exact: true })).toBeVisible();
     } finally {

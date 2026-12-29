@@ -25,7 +25,7 @@ export const PALETTE_PRESETS: readonly PalettePreset[] = [
     chroma: 0.145,
     swatches: {
       light: ["#ecebe6", "#b4370a"],
-      dark: ["#212120", "#ff824f"],
+      dark: ["#1b1b19", "#ff9163"],
     },
   },
   {
@@ -35,7 +35,7 @@ export const PALETTE_PRESETS: readonly PalettePreset[] = [
     chroma: 0.115,
     swatches: {
       light: ["#f4f7fc", "#2f4c8f"],
-      dark: ["#0d0e12", "#b7c6ee"],
+      dark: ["#151922", "#9ebeff"],
     },
   },
   {
@@ -45,7 +45,7 @@ export const PALETTE_PRESETS: readonly PalettePreset[] = [
     chroma: 0.095,
     swatches: {
       light: ["#edf2ed", "#246649"],
-      dark: ["#181e1a", "#7fd1a7"],
+      dark: ["#151d19", "#86d5aa"],
     },
   },
   {
@@ -55,7 +55,7 @@ export const PALETTE_PRESETS: readonly PalettePreset[] = [
     chroma: 0.105,
     swatches: {
       light: ["#f2eef6", "#6b3d8f"],
-      dark: ["#1d1924", "#c9aef0"],
+      dark: ["#1d1922", "#cfaff4"],
     },
   },
 ] as const;

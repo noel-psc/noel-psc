@@ -164,7 +164,7 @@ test("existing manager explicitly claims a guest poll, stale links lose authorit
     await member.locator("button[data-slot]").first().click();
     await member.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("已填（1）")).toBeVisible();
-    await page.getByRole("button", { name: "敲定", exact: true }).first().click();
+    await page.getByRole("button", { name: /^敲定 .+\d:\d\d/ }).first().click();
     await expect(member.getByText("已敲定", { exact: true })).toBeVisible();
     const calendar = `/api/v1/schedule/polls/${poll.code}/calendar.ics`;
     expect((await request.get(calendar)).status()).toBe(401);
