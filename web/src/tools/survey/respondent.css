@@ -1,15 +1,29 @@
 .respondent-page {
+  display: grid;
+  grid-template-columns: minmax(0, 49rem);
+  place-content: start center;
   min-height: 100dvh;
   background: var(--survey-canvas);
 }
 
-.respondent-page > .respondent {
-  max-width: 49rem;
-  margin-inline: auto;
-}
-
-.respondent-page > .respondent[data-grid],
+.respondent-page:has(> .respondent[data-grid]) { grid-template-columns: minmax(0, 64rem); }
 .sq-reader[data-desktop=true]:has(.respondent[data-grid]) { max-width: 64rem; }
+
+/* Use the paper's top margin so even a full-width cover or title has its own line. */
+.respondent-theme {
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  margin-block: .25rem;
+  margin-inline-end: clamp(.5rem, 10% - 22px, 60px);
+  width: 44px;
+  height: 44px;
+  border-radius: .5rem;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.respondent-page :is(.respondent-body, .respondent-message) { padding-block-start: 0; }
+.respondent-page .respondent-title[tabindex] { scroll-margin-block-start: calc(44px + .5rem); }
 
 .respondent {
   container: respondent / inline-size;
@@ -87,8 +101,6 @@
 
 .respondent-notice label:has(:disabled) { color: var(--ink-muted); cursor: not-allowed; }
 .respondent-hint { padding-left: 1.875rem; color: var(--ink-muted); font-size: .875rem; }
-.respondent-storage { border-bottom: 0; border-top: 1px solid var(--border-subtle); margin-block: 1.75rem 0; padding-block: .75rem 0; }
-.respondent-storage label { font-size: .9375rem; font-weight: 450; }
 .respondent-quote { min-width: 0; margin-top: 2.25rem; }
 .respondent-quote legend { width: 100%; font-size: 1.0625rem; font-weight: 600; border-top: 1px solid var(--border-subtle); padding-top: 1.375rem; }
 .respondent-quote > div:first-of-type { margin-block: .625rem 1rem; font-size: .9375rem; }
@@ -448,7 +460,7 @@ html:has(.respondent-page .respondent-review[open]) { overflow-y: hidden; scroll
 }
 
 @media (hover: hover) {
-  .respondent-choices label:hover, .respondent-clear:enabled:hover, .respondent-recall:hover { background: var(--surface-hover); }
+  .respondent-theme:hover, .respondent-choices label:hover, .respondent-clear:enabled:hover, .respondent-recall:hover { background: var(--surface-hover); }
   .respondent-rating input:hover + span { border-color: var(--primary); }
   .respondent-levels input:not(:checked):hover + .respondent-mark { background: var(--surface-hover); }
   .respondent-submit:enabled:hover { background: color-mix(in oklch, var(--primary) 86%, var(--ink)); }

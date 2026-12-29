@@ -54,9 +54,13 @@ async function start(reader: Page, link: string, en: boolean) {
   expect(invitation.individual).toBe(true);
   await expect(reader.locator(".respondent-notice")).toContainText(en ? "export each response" : "逐份查看和导出");
   expect(`${invitation.title} ${invitation.notice}`).not.toContain("clock tower");
+  const remember = field(reader, en ? "Save answers on this device" : "在本机暂存答案");
+  await expect(remember).toBeChecked();
   await field(reader, en ? "I have read the information above and agree to take part" : "我已阅读以上说明，同意参与").check();
   await action(reader, en ? "Start survey" : "开始填写");
   await radio(reader, en ? "Using a map" : "公交车").check();
+  await expect(remember).toHaveCount(0);
+  await expect(button(reader, en ? "Clear saved answers" : "清除本机暂存")).toHaveCount(0);
   await expect(reader.locator("html")).toHaveAttribute("lang", en ? /^en/ : /^zh/);
   await expect(reader.locator("nav,a")).toHaveCount(0);
   await expect(reader.getByText("Blue Lantern ferry", { exact: true })).toHaveCount(0);
@@ -102,10 +106,15 @@ async function researchPath(browser: Browser, link: string, lang: SurveyLanguage
       await expect(button(reader, next)).toBeEnabled();
       await reader.reload();
       await expect(reading).toHaveText(body);
+      const clear = button(reader, en ? "Clear saved answers" : "清除本机暂存");
+      await expect(clear).toBeVisible();
       await action(reader, back);
       await expect(reader.getByRole("textbox")).toHaveValue(`classify-only-${lang}`);
+      await expect(clear).toHaveCount(0);
+      await expect(field(reader, en ? "Save answers on this device" : "在本机暂存答案")).toHaveCount(0);
       await action(reader, next);
       await expect(reading).toHaveText(body);
+      await expect(clear).toHaveCount(0);
     }
     await radio(reader, yes ? (en ? "Pine Island" : "松岛") : (en ? "East pier" : "东码头")).check();
     await radio(reader, en ? "It is free" : "免费").check();
@@ -496,7 +505,7 @@ test("a second tab cannot overwrite progress and a shared device can forget the 
   test.setTimeout(55_000);
   await importStudy(page);
   const { en } = await release(page);
-  const reader = await browser.newContext({ viewport: { width: 390, height: 812 } });
+  const reader = await browser.newContext({ viewport: { width: 390, height: 812 }, colorScheme: "dark" });
   try {
     const initial = await reader.newPage();
     await start(initial, en, true);
@@ -504,16 +513,31 @@ test("a second tab cannot overwrite progress and a shared device can forget the 
     const second = await reader.newPage();
     await second.goto(en);
     await expect(second.getByRole("textbox")).toHaveValue("Ticket price");
+    await expect(button(second, "Clear saved answers")).toBeVisible();
+    await action(second, "Switch to light mode");
+    await expect(second.locator(".respondent-page")).toHaveCSS("color-scheme", "light");
+    await expect(initial.getByRole("textbox")).toHaveValue("Ticket price");
     await action(second, "Lock answers and continue");
     await expect(initial.getByRole("heading", { name: "Saved progress changed" })).toBeVisible();
     await expect(initial.getByRole("textbox")).toHaveCount(0);
     // The storage event also fires for a pending move, before the server confirms it.
     await expect(radio(second, "I cannot remember")).toBeVisible();
+    await expect(button(second, "Clear saved answers")).toHaveCount(0);
+    await radio(second, "I cannot remember").check();
     await initial.reload();
-    await expect(radio(initial, "I cannot remember")).toBeVisible();
+    await expect(button(initial, "Switch to dark mode")).toBeVisible();
+    await expect(radio(initial, "I cannot remember")).toBeChecked();
     await expect(button(initial, "Previous page")).toHaveCount(0);
-    await field(initial, "Save answers on this device").uncheck();
+    await expect(field(initial, "Save answers on this device")).toHaveCount(0);
+    await expect(radio(second, "I cannot remember")).toBeChecked();
+    await action(initial, "Clear saved answers");
+    await expect(button(initial, "Clear saved answers")).toHaveCount(0);
+    await expect(radio(initial, "I cannot remember")).toBeChecked();
+    await expect(button(initial, "Previous page")).toHaveCount(0);
     await expect(second.getByRole("heading", { name: "Saved progress changed" })).toBeVisible();
+    await radio(initial, "Yes").check();
+    await initial.getByRole("textbox").fill("Keep this answer in memory only");
+    expect(await initial.evaluate(() => localStorage.getItem(`noel_psc:survey:${location.pathname.slice(1)}`))).toBe("off");
     await initial.reload();
     await expect(button(initial, "Start survey")).toBeVisible();
     await expect(field(initial, "Save answers on this device")).not.toBeChecked();
@@ -527,6 +551,60 @@ test("a second tab cannot overwrite progress and a shared device can forget the 
   } finally {
     await reader.close();
   }
+});
+
+test("a restored question drops its clear action on turning and keeps edits if device storage fails", async ({ page, browser }) => {
+  await importStudy(page);
+  await field(page, "问卷标题").fill("渡口导览阅读研究与访客体验调查 SurveyForVisitorsToTheFerryTerminal");
+  await action(page, "问卷操作");
+  await action(page, "填写外观");
+  await radio(page, "逐题").check();
+  await action(page, "应用");
+  await saveDraft(page);
+  const { zh } = await release(page);
+  const reader = await browser.newPage({ viewport: { width: 320, height: 724 }, colorScheme: "dark", hasTouch: true });
+  const actions: string[] = [];
+  reader.on("request", request => {
+    if (request.url().endsWith("/progress")) actions.push(request.postDataJSON().action);
+  });
+  try {
+    await reader.goto(zh);
+    await expect(field(reader, "在本机暂存答案")).toBeChecked();
+    const light = button(reader, "切换到白昼");
+    const target = (await light.boundingBox())!;
+    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+    await expectPageToFit(reader);
+    await field(reader, "我已阅读以上说明，同意参与").check();
+    await action(reader, "开始填写");
+    await radio(reader, "公交车").check();
+    await action(reader, "下一题");
+    const answer = reader.getByRole("textbox");
+    await answer.fill("首班船时间");
+    await reader.reload();
+    await expect(answer).toHaveValue("首班船时间");
+    const clear = button(reader, "清除本机暂存");
+    await expect(clear).toBeVisible();
+    await action(reader, "上一题");
+    await expect(radio(reader, "公交车")).toBeChecked();
+    await expect(clear).toHaveCount(0);
+    await action(reader, "下一题");
+    await expect(answer).toHaveValue("首班船时间");
+    await expect(clear).toHaveCount(0);
+    await expect(field(reader, "在本机暂存答案")).toHaveCount(0);
+    await reader.evaluate(() => {
+      Storage.prototype.setItem = () => { throw new DOMException("Storage full", "QuotaExceededError"); };
+    });
+    await answer.fill("最后一班船");
+    await expect(reader.getByRole("alert")).toContainText("无法更新本机暂存");
+    await light.tap();
+    await expect(reader.locator(".respondent-page")).toHaveCSS("color-scheme", "light");
+    await expect(answer).toHaveValue("最后一班船");
+    await expect(button(reader, "确认锁答并继续")).toBeEnabled();
+    expect(actions).toEqual(["start", "resume"]);
+    await reader.reload();
+    await expect(button(reader, "开始填写")).toBeVisible();
+    await expect(light).toBeVisible();
+  } finally { await reader.close(); }
 });
 
 test("a continuous draft upgrades in place and keeps page locks, language-specific edits and the private key", async ({ page }) => {

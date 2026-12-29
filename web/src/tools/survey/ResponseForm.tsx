@@ -92,7 +92,6 @@ interface Pagination {
   confirming?: boolean;
   onImagesChange?: (ready: boolean) => void;
   status?: ReactNode;
-  storage?: ReactNode;
 }
 
 function QuotePermission({ english, pages, id }: { english: boolean; pages: Pagination; id: string }) {
@@ -288,7 +287,6 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
             </p>}
           </div>
         ) : preview && <p className="respondent-empty">{preview.empty}</p>}
-        {pages?.storage}
       </div>
     </form>
     </SurveyPresentation>

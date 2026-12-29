@@ -8,6 +8,8 @@ import { decodeResponse, submission, type ResponseDraft, type SavedResponse } fr
 import { Respondent } from "./ResponseForm";
 import { StudyReader } from "./StudyReader";
 import { decodeStudy, type SavedStudy } from "./core/progress";
+import { Sun, Moon } from "lucide-react";
+import { saveStoredTheme } from "../../lib/storage";
 
 const batchId = location.pathname.slice(1);
 const key = `noel_psc:survey:${batchId}`;
@@ -86,7 +88,31 @@ function unavailable(status: number, language?: SurveyLanguage): Screen | null {
   return null;
 }
 
-function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => void }) {
+function ReaderTheme({ english }: { english: boolean }) {
+  // theme-init.js reads the preference on this origin. Only a deliberate
+  // choice should override the system on the next visit.
+  const [dark, setDark] = useState(() => initial.storageError
+    ? window.matchMedia("(prefers-color-scheme: dark)").matches
+    : document.documentElement.dataset.theme === "dark");
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
+  const Icon = dark ? Sun : Moon;
+  const label = dark ? english ? "Switch to light mode" : "切换到白昼" : english ? "Switch to dark mode" : "切换到夜幕";
+  return <button type="button" className="respondent-theme" aria-label={label} title={label}
+    onPointerDown={event => event.preventDefault()} onClick={() => {
+      setDark(!dark);
+      saveStoredTheme("site", dark ? "light" : "dark");
+    }}>
+    <Icon size={19} aria-hidden/>
+  </button>;
+}
+
+function Reader() {
+  const [look, setLook] = useState<SurveyStyle | undefined>(() => {
+    const { screen } = initial;
+    if (screen.kind === "study" && "study" in screen.source) return screen.source.study.style;
+  });
   const [screen, setScreen] = useState(initial.screen);
   const [language, setLanguage] = useState(initial.language);
   const [remember, setRemember] = useState(initial.remember);
@@ -184,7 +210,7 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
         translation: !language ? "Unable to open the survey. Check your connection and reload." : undefined });
     });
     return () => { active = false; };
-  }, [screen, remember, language, save, setLook]);
+  }, [screen, remember, language, save]);
 
   async function send(body: SurveySubmission, expiresAt: string) {
     const pending = { kind: "pending", body, expiresAt } as const;
@@ -210,11 +236,13 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
     }
   }
 
-  if (screen.kind === "study") return <StudyReader source={screen.source} batchId={batchId} offline={offline}
-    remember={remember} storageError={storageError} save={save} finish={finish} />;
-  if (screen.kind === "form") {
+  let content;
+  if (screen.kind === "study") {
+    content = <StudyReader source={screen.source} batchId={batchId} offline={offline}
+      remember={remember} storageError={storageError} save={save} finish={finish} />;
+  } else if (screen.kind === "form") {
     const { definition, notice, expiresAt, individual } = screen.form;
-    return <Respondent definition={definition} live={{
+    content = <Respondent definition={definition} live={{
       notice, expiresAt, individual, draft: screen.draft, error: screen.error, remember, storageError, offline,
       save: draft => save(draft ? { expiresAt, response: draft.consented && individual ? { ...draft, individual } : draft } : "off"),
       submit: answers => {
@@ -223,9 +251,7 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
         void send(body, expiresAt);
       },
     }} />;
-  }
-
-  return (
+  } else content = (
     <div className="respondent respondent-message" ref={message} role="status" tabIndex={-1}>
       {screen.kind === "loading" && <p>正在打开问卷… {!language && <span lang="en">Opening survey…</span>}</p>}
       {screen.kind === "stop" && <>
@@ -251,14 +277,10 @@ function Invitation({ setLook }: { setLook: (style: SurveyStyle | undefined) => 
       </>}
     </div>
   );
-}
-
-function Reader() {
-  const [look, setLook] = useState<SurveyStyle | undefined>(() => {
-    const { screen } = initial;
-    if (screen.kind === "study" && "study" in screen.source) return screen.source.study.style;
-  });
-  return <div className="survey-surface respondent-page" {...surveyLook(look)}><Invitation setLook={setLook}/></div>;
+  return <div className="survey-surface respondent-page" {...surveyLook(look)}>
+    <ReaderTheme english={english}/>
+    {content}
+  </div>;
 }
 
 createRoot(document.getElementById("root")!).render(<Reader/>);

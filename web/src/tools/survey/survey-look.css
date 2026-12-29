@@ -122,7 +122,6 @@
 .respondent[data-layout="focus"] .respondent-progress > .respondent-clear { margin-right: auto; margin-left: -.5rem; }
 .respondent[data-layout="focus"] .respondent-body > .respondent-material { border: 0; padding: 0; }
 .respondent[data-layout="focus"] .respondent-page-heading + .respondent-material { margin-top: 1.875rem; }
-.respondent[data-layout="focus"] .respondent-storage { border: 0; padding-top: .5rem; }
 @container respondent (max-width: 23rem) {
   .respondent[data-layout="focus"] .respondent-progress .respondent-submit { padding-inline: .875rem; }
 }

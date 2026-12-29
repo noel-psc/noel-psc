@@ -93,6 +93,7 @@ function Waiting({ transfer, english, offline, remember, retry, forget }: {
 export function StudyReader({ batchId, source, offline, remember, storageError, save, finish }: Props) {
   const [study] = useState(() => studyHeader(source));
   const [stage, setStage] = useState(() => initialStage(source));
+  const [restored, setRestored] = useState(() => "study" in source && source.request.action === "resume");
   const english = study.language === "en";
   const transfer = pending(stage);
   const imagesReady = useRef(false);
@@ -156,6 +157,7 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
   }, [batchId, transfer]);
 
   function issue(request: SurveyProgressRequest) {
+    setRestored(false);
     persist({ kind: "waiting", transfer: { request } });
   }
   if (stage.kind === "invitation") return <Introduction invitation={stage.invitation} remember={remember}
@@ -172,6 +174,13 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
     // A display reply may already be queued. Merge edits into its page state.
     setStage(current => current.kind === "page" && current.step === step ? { ...current, path: next, quote: choice } : current);
   }
+  const device = storageError ? <p role="alert">{english
+    ? "Your browser cannot update saved answers. Finish the survey in this tab."
+    : "浏览器无法更新本机暂存，请在本页完成填写。"}</p> : restored && <div className="respondent-confirm">
+    {remember ? <button className="respondent-clear" type="button" onClick={() => save("off")}>
+      {english ? "Clear saved answers" : "清除本机暂存"}
+    </button> : <p role="status">{english ? "Saved answers cleared. Stay in this tab to finish." : "已清除本机暂存，请在本页完成填写。"}</p>}
+  </div>;
   const status = display && (display.failure ? <div className="respondent-confirm">
     <p role="alert">{display.failure === "limit" ? english ? "Too many requests. Wait a moment and try again." : "操作过于频繁，请稍后重试。"
       : english ? "We could not confirm the passage was displayed. Your answers are still here." : "未能确认材料已显示。你可以继续作答，翻页前请重试。"}</p>
@@ -181,15 +190,14 @@ export function StudyReader({ batchId, source, offline, remember, storageError, 
   return <ResponseForm key={step.revision} title={study.title} language={study.language} look={study.style} page={step.page} path={path}
     errors={stage.errors} offline={offline} error={stage.rejected ? english ? "Check your answers and try again." : "请检查本页答案后重试。" : undefined}
     pages={{
-      pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status, position,
-      onTurn: (position, errors) => persist({ ...stage, position, errors, rejected: false }),
+      pageIndex: step.pageIndex, pageCount: study.pageCount, confirming: !!display, status: <>{status}{device}</>, position,
+      onTurn: (position, errors) => {
+        setRestored(false);
+        persist({ ...stage, position, errors, rejected: false });
+      },
       onImagesChange: display ? imagesChanged : undefined,
       onBack: step.canBack ? () => issue(pageRequest(sessionId, step, "back", path.answers, crypto.randomUUID())) : undefined,
       quoteTitles: step.quoteTitles, quote, onQuote: choice => edit(path, choice),
-      storage: <div className="respondent-notice respondent-storage">
-        <Remember english={english} remember={remember} storageError={storageError}
-          onChange={checked => save(checked ? savedStage(study, stage) : "off")} />
-      </div>,
     }} onAnswer={next => edit(next, quote)}
     onInvalid={() => setStage(current => current.kind === "page" && current.step === step ? { ...current, errors: true } : current)}
     onSubmit={() => issue(pageRequest(sessionId, step, last ? "submit" : "next", path.answers, crypto.randomUUID(), quote))} />;

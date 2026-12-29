@@ -9,7 +9,8 @@ async function expectRespondentOnly(page: Page, invitation: string, actions: str
   await expect(page).toHaveURL(invitation);
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.getByRole("link")).toHaveCount(0);
-  await expect(page.getByRole("button")).toHaveCount(actions.length);
+  await expect(page.getByRole("button", { name: /^切换到(白昼|夜幕)$/ })).toBeVisible();
+  await expect(page.getByRole("button")).toHaveCount(actions.length + 1);
   for (const action of actions) await expect(button(page, action)).toBeVisible();
 }
 
@@ -87,6 +88,8 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await phone.goto(invitation);
     await expect(phone.getByRole("heading", { name: "工作坊反馈" })).toBeVisible();
     await expectRespondentOnly(phone, invitation, ["提交问卷"]);
+    const remember = phone.getByLabel("在本机暂存答案", { exact: true });
+    await expect(remember).toBeChecked();
     await expectPageToFit(phone);
     await button(phone, "提交问卷").click();
     await expect(phone.getByText(/请先确认参与意愿/)).toBeVisible();
@@ -104,8 +107,18 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await expect(phone.getByRole("heading", { name: "提交成功" })).toBeVisible();
 
     await phone.goto(invitation);
+    await remember.uncheck();
     await consent(phone).check();
     await rate(phone, 2);
+    await reason(phone).fill("共用设备不应记住这次输入");
+    await phone.reload();
+    await expect(remember).not.toBeChecked();
+    await expect(consent(phone)).not.toBeChecked();
+    await expect(reason(phone)).toHaveCount(0);
+    await remember.check();
+    await consent(phone).check();
+    await rate(phone, 2);
+    await expect(reason(phone)).toHaveValue("");
     await button(phone, "提交问卷").click();
     await expect(phone.getByRole("heading", { name: "提交成功" })).toBeVisible();
 
@@ -135,6 +148,7 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     expect(acknowledged).toBeTruthy();
     await expect(phone.getByText(acknowledged)).toBeVisible();
     await expectRespondentOnly(phone, invitation);
+    expect(await phone.evaluate(() => localStorage.getItem(`noel_psc:survey:${location.pathname.slice(1)}`))).toBeNull();
     await button(page, "刷新结果").click();
     await expect(page.getByText("已回收 3 份")).toBeVisible();
     await expect(page.getByText(/作答率 1\/2/)).toBeVisible();
@@ -688,11 +702,31 @@ test("night focus follows the field and question number without repainting the r
   await page.getByLabel("用途与联系方式").fill("只用于工作坊复盘，活动群联系组织者。");
   await button(page, "确认发布").click();
   const url = await page.getByLabel("填写链接", { exact: true }).inputValue();
+  const editor = page.url();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
+  const paper = page.locator(".respondent-page");
+  await expect(paper).toHaveCSS("color-scheme", "dark");
   await rate(page, 2);
   await checkReadability();
   await expectPageToFit(page);
+  await reason(page).fill("只切换阅读颜色");
+  const daylight = button(page, "切换到白昼");
+  const night = button(page, "切换到夜幕");
+  await daylight.click();
+  await expect(paper).toHaveCSS("color-scheme", "light");
+  await expect(reason(page)).toBeFocused();
+  await expect(reason(page)).toHaveValue("只切换阅读颜色");
+  await page.reload();
+  await expect(paper).toHaveCSS("color-scheme", "light");
+  await expect(reason(page)).toHaveValue("只切换阅读颜色");
+  await night.press("Enter");
+  await expect(daylight).toBeFocused();
+  await expect(paper).toHaveCSS("color-scheme", "dark");
+  await daylight.press("Space");
+  await expect(paper).toHaveCSS("color-scheme", "light");
+  await page.goto(editor);
+  await expect(page.locator(".survey-host")).toHaveCSS("color-scheme", "dark");
 });
 
 test("a dark-system author can keep daylight across editing, trial and reload", async ({ page }) => {
