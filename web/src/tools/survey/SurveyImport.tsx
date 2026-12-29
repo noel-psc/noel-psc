@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
 import { Copy, Download, Upload } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { Modal } from "../../components/Modal";
-import { ApiError } from "../../lib/api";
-import { surveyApi, type SurveyDefinition, type SurveyEdition } from "./api";
+import type { SurveyDefinition, SurveyEdition } from "./api";
+import { useSurveyCreation } from "./useSurveyCreation";
 import { SurveyFileError } from "./fileSource";
 import { conditionText, typeNames } from "./questionLabels";
 import { researchExample } from "./researchExample";
@@ -139,22 +138,16 @@ function Review({ definition }: { definition: SurveyDefinition }) {
 }
 
 export function SurveyImport({ close }: { close: () => void }) {
-  const { concealed, error, refresh } = useWorkspace();
-  const navigate = useNavigate();
+  const { concealed, error } = useWorkspace();
+  const { create, saving, failure, clearFailure } = useSurveyCreation();
   const [text, setText] = useState("");
   const [filename, setFilename] = useState("");
   const [problem, setProblem] = useState<SurveyFileError>();
   const [preview, setPreview] = useState<SurveyDefinition>();
-  const [busy, setBusy] = useState<"reading" | "saving">();
-  const [failure, setFailure] = useState("");
-  const [code] = useState(() => crypto.randomUUID());
+  const [reading, setReading] = useState(false);
+  const busy = reading || saving;
   const fileInput = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
 
   function edit(value: string, name = "") {
     setText(value);
@@ -164,13 +157,13 @@ export function SurveyImport({ close }: { close: () => void }) {
 
   async function read(file: File) {
     if (busy) return;
-    setBusy("reading");
+    setReading(true);
     try {
       edit(await readSurveyText(file), file.name);
     } catch (cause) {
       setProblem(cause instanceof SurveyFileError ? cause : new SurveyFileError("文件读取失败，请重新选择文件或粘贴文稿。"));
     } finally {
-      setBusy(undefined);
+      setReading(false);
     }
   }
 
@@ -207,47 +200,23 @@ export function SurveyImport({ close }: { close: () => void }) {
     area.scrollTop = top - area.clientHeight / 2;
   }
 
-  async function create() {
-    if (!preview || busy) return;
-    setBusy("saving");
-    setFailure("");
-    try {
-      // A retry after a lost response targets this same new UUID at revision zero.
-      const draft = await surveyApi.save(code, { revision: 0, definition: preview });
-      if (mounted.current) void navigate(`/tools/survey/${draft.code}`);
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-        void refresh();
-        setFailure("请确认工作台已解锁，再重试导入。");
-      } else if (cause instanceof ApiError && cause.status === 409) {
-        setFailure("上次导入的问卷已有修改，请关闭后到问卷目录核对。已有问卷不会被覆盖。");
-      } else if (cause instanceof ApiError && (cause.status === 400 || cause.status === 413 || cause.status === 429)) {
-        setFailure(cause.message);
-      } else {
-        setFailure("尚未确认创建结果。请在这里重试，不会重复创建问卷。");
-      }
-      setBusy(undefined);
-    }
-  }
-
   return <>
     <input type="file" ref={fileInput} hidden accept=".md,.json" aria-label="选择问卷文件" onChange={event => {
       const file = event.target.files?.[0];
       event.target.value = "";
       if (file) void read(file);
     }}/>
-    {!concealed && !error && <Modal title={preview ? "核对问卷" : "导入问卷"} wide busy={!!busy} onClose={close}>
+    {!concealed && !error && <Modal title={preview ? "核对问卷" : "导入问卷"} wide busy={busy} onClose={close}>
       {preview ? <div className="survey-file">
         <Review definition={preview}/>
         {failure && <p role="alert" className="workspace-error">{failure}</p>}
         <footer>
-          <button className="site-control px-3" disabled={!!busy} onClick={() => { setPreview(undefined); setFailure(""); }}>返回修改</button>
-          <button className="workspace-primary" disabled={!!busy} onClick={create}>
+          <button className="site-control px-3" disabled={busy} onClick={() => { setPreview(undefined); clearFailure(); }}>返回修改</button>
+          <button className="workspace-primary" disabled={busy} onClick={() => void create(preview)}>
             {busy ? "正在创建…" : failure ? "重试导入" : "导入为新问卷"}
           </button>
         </footer>
-      </div> : <fieldset className="survey-file" disabled={!!busy}>
+      </div> : <fieldset className="survey-file" disabled={busy}>
         <div className="survey-file-pick">
           <button className="site-btn-secondary" type="button" onClick={() => fileInput.current?.click()}>
             <Upload size={16} aria-hidden/>{busy ? "读取中…" : "选择文件"}

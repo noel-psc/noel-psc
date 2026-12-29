@@ -170,6 +170,71 @@ test("private draft, independent trial, delivery retry and final-path counts acr
   }
 });
 
+test("a reused feedback form keeps its rules but starts without the original trial, history or collections", async ({ page, browser }) => {
+  await compose(page);
+  const original = page.url();
+  await rate(page, 1);
+  await reason(page).fill("原卷试填");
+  await button(page, "发放管理").click();
+  await page.getByLabel("用途与联系方式").fill("活动后联系组织者。");
+  await button(page, "确认发布").click();
+  const link = await page.getByLabel("填写链接", { exact: true }).inputValue();
+  const phone = await browser.newPage();
+  await phone.goto(link);
+  await consent(phone).check();
+  await rate(phone, 1);
+  await reason(phone).fill("原场次反馈");
+  await button(phone, "提交问卷").click();
+  await expect(phone.getByRole("heading", { name: "提交成功" })).toBeVisible();
+  await phone.close();
+
+  await page.setViewportSize({ width: 320, height: 690 });
+  const copy = async () => {
+    await button(page, "问卷操作").click();
+    await button(page, "复制问卷").click();
+  };
+  await copy();
+  await button(page, "取消").click();
+  await expect(page).toHaveURL(original);
+  await copy();
+  await expectPageToFit(page);
+  const title = page.getByLabel("新问卷标题");
+  await title.fill(" ");
+  await expect(button(page, "创建副本")).toBeDisabled();
+  await title.fill("下期工作坊反馈");
+  await page.route("**/workspace/surveys/*", async route => {
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  }, { times: 1 });
+  await button(page, "创建副本").click();
+  await expect(title).toHaveValue("下期工作坊反馈");
+  await button(page, "重试复制").click();
+  const editorTitle = page.getByLabel("问卷标题", { exact: true });
+  await expect(editorTitle).toHaveValue("下期工作坊反馈");
+  await expect(page).not.toHaveURL(original);
+  await expect(button(page, "撤销修改")).toBeDisabled();
+  await button(page, "预览与试填").click();
+  await expect(reason(page)).toHaveCount(0);
+  await rate(page, 2);
+  await expect(reason(page)).toHaveValue("");
+  await button(page, "返回编辑").click();
+  await button(page, "查看结果").click();
+  await expect(page.getByText(/还没有发放批次/)).toBeVisible();
+  await button(page, "设计问卷").click();
+  await page.getByLabel("第 2 题题干").fill("下一期你想体验什么？");
+  await saveDraft(page);
+  await page.getByRole("link", { name: "全部问卷" }).click();
+  await expect(page.getByRole("link", { name: /下期工作坊反馈/ })).toHaveCount(1);
+  await page.goto(original);
+  await expect(editorTitle).toHaveValue("工作坊反馈");
+  await expect(page.getByLabel("第 2 题题干")).toHaveValue("哪里没达到你的预期？");
+  await button(page, "发放管理").click();
+  await expect(page.getByLabel("填写链接", { exact: true })).toHaveValue(link);
+  await button(page, "查看结果").click();
+  await expect(page.getByText("已回收 1 份")).toBeVisible();
+  await button(page, "查看文字反馈").click();
+  await expect(page.getByRole("list", { name: "文字反馈" })).toContainText("原场次反馈");
+});
 test("the private workshop example can be tried without writes and saved as independent drafts", async ({ page }) => {
   await page.goto("/tools/survey/example");
   await expect(page.getByLabel("站长口令")).toBeVisible();

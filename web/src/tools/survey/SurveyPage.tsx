@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Ellipsis, Eye, FileJson, FileText, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Copy, Ellipsis, Eye, FileJson, FileText, List, LockKeyhole, Monitor, Moon, PanelRight, Redo2, RotateCcw, Smartphone, Sun, Trash2, Undo2 } from "lucide-react";
 import { Link, useOutletContext, useParams } from "react-router";
 import { WorkspaceData } from "../../access/WorkspaceData";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyDraft } from "./api";
 import { SurveyPreview } from "./Respondent";
@@ -11,6 +12,7 @@ import { SurveyBatches } from "./SurveyBatches";
 import { SurveyEditor, SurveyOutline } from "./SurveyEditor";
 import { QuestionPanel } from "./QuestionPanel";
 import { useSurveyDraft } from "./useSurveyDraft";
+import { useSurveyCreation } from "./useSurveyCreation";
 import { useSurveyEditing, useWidePreview } from "./useSurveyEditing";
 import "./survey-theme.css";
 import "./survey.css";
@@ -53,6 +55,37 @@ function ExportActions({ definition, close }: { definition: SurveyDraft["definit
   </>;
 }
 
+function CopySurvey({ definition, close }: { definition: SurveyDraft["definition"]; close: () => void }) {
+  const { create, saving, failure } = useSurveyCreation();
+  const [title, setTitle] = useState(() => {
+    const base = definition.title.trim() || "未命名问卷";
+    const suggested = `${base}（副本）`;
+    return Array.from(suggested).length <= 100 ? suggested : base;
+  });
+  const name = title.trim();
+  const tooLong = name.length > 100 && Array.from(name).length > 100;
+  return <Modal title="复制问卷" onClose={close} busy={saving}>
+    <form className="space-y-4" onSubmit={event => {
+      event.preventDefault();
+      if (name && !tooLong) void create({ ...definition, title: name });
+    }}>
+      <label className="block">新问卷标题
+        <input className="site-input mt-1" autoComplete="off" required readOnly={saving || !!failure}
+          value={title} aria-invalid={tooLong} onChange={event => setTitle(event.target.value)}/>
+      </label>
+      {tooLong && <p className="workspace-error" role="alert">问卷标题最多 100 字。</p>}
+      <p className="text-sm text-[var(--ink-muted)]">{definition.english ? "复制中英文两版的题目和规则，英文标题不变。" : "复制当前稿的题目和规则。"}发放链接和答卷只留在原卷。</p>
+      {failure && <p className="workspace-error" role="alert">{failure}</p>}
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" className="site-btn-secondary" disabled={saving} onClick={close}>取消</button>
+        <button type="submit" className="workspace-primary" disabled={saving || !name || tooLong}>
+          {saving ? "正在创建…" : failure ? "重试复制" : "创建副本"}
+        </button>
+      </div>
+    </form>
+  </Modal>;
+}
+
 function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProps) {
   const { draft, definition, edit, setComposing, busy, dirty, conflict, failure, canSave, save, blocker, replace, updateBatches } = useSurveyDraft(initial, checkAccess, template);
   const { requestLock, theme, toggleTheme } = useOutletContext<{
@@ -66,7 +99,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [phone, setPhone] = useState(true);
   const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
-  const [confirm, setConfirm] = useState<"delete" | "reload">();
+  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy">();
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -209,11 +242,13 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     {visible && panel?.kind === "actions" && <QuestionPanel title="问卷操作" anchor={panel.anchor} onClose={closePanel}>
       <button className="sq-item" disabled={!canSave} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
       {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
+      {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("copy"); }}><Copy size={17}/>复制问卷</button>}
       {editing && <ExportActions definition={definition} close={closePanel}/>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
     </QuestionPanel>}
     {visible && (blocker.state === "blocked" ? <ConfirmDialog title="离开编辑页？" confirmLabel="放弃并离开" cancelLabel="继续编辑" danger
       busy={busy} onConfirm={blocker.proceed} onClose={blocker.reset}>离开后，当前未保存的内容会丢失。</ConfirmDialog>
+      : confirm === "copy" && draft ? <CopySurvey definition={draft.definition} close={() => setConfirm(undefined)}/>
       : confirm === "reload" && draft ? <ConfirmDialog title="读取最新稿？" confirmLabel="放弃修改并读取" danger
         onConfirm={() => replace(`/tools/survey/${draft.code}`)} onClose={() => setConfirm(undefined)}>本页尚未保存的修改会丢失。</ConfirmDialog>
       : confirm === "delete" && <ConfirmDialog title="删除这份问卷？" danger busy={deleting} confirmLabel="永久删除" onConfirm={remove} onClose={() => setConfirm(undefined)}>
