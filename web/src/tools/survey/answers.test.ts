@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SurveyOption, SurveyQuestion } from "./api";
 import { answerPath, decodeResponse, submission, submittedAnswers, toggleChoice } from "./core/answers";
-import { compactScale } from "./core/fields";
+import { matrixColumns, scaleLayout } from "./core/fields";
 import { restorePage } from "./core/progress";
 
 const submissionId = "0f18a846-5f67-4f3f-a79a-a31361641f77";
@@ -142,16 +142,26 @@ describe("row answers and reading material", () => {
     when: { op: "all", rules: [river, { question: "light.park", op: "eq", value: "unsure" }] } };
   const form = [visits, material, scale, reason];
 
-  it("uses an axis only for two to six short scale levels, independent of special row options", () => {
+  it("shares definitions only across visible rows, never rates a matrix or hides image choices", () => {
     const six = Array.from({ length: 6 }, (_, i) => ({ id: `level${i}`, title: `${i + 1}` }));
     const scaleWith = (title: string): SurveyQuestion => ({ ...scale, options: [six[0], { id: "final", title }] });
-    const full = "𠮷".repeat(28);
-    expect(compactScale(scaleWith(full))).toBe(true);
-    expect(compactScale({ ...scale, options: six, rows: [{ id: "bridge", title: "桥", special: { id: "na", title: full + "字" } }] })).toBe(true);
-    expect(compactScale(visits)).toBe(false);
-    expect(compactScale({ ...scale, options: [six[0]] })).toBe(false);
-    expect(compactScale({ ...scale, options: [...six, { id: "seventh", title: "7" }] })).toBe(false);
-    for (const title of [full + "字", "长\n描述", "多\r行", "分\u2028段"]) expect(compactScale(scaleWith(title))).toBe(false);
+    expect(scaleLayout(scaleWith("完全不同意"), 2)).toBe("inline");
+    expect(scaleLayout({ ...scale, options: six, rows: [{ id: "bridge", title: "桥", special: { id: "na", title: "没有去过，无法判断" } }] }, 1)).toBe("inline");
+    expect(scaleLayout(visits, 2)).toBe("list");
+    expect(scaleLayout({ ...scale, options: [six[0]] }, 2)).toBe("list");
+    expect(scaleLayout({ ...scale, options: [...six, { id: "seventh", title: "7" }] }, 2)).toBe("list");
+    for (const title of ["能指出一条替代路线", "Can explain the route to someone who has never been there", "长\n描述", "多\r行", "分\u2028段"]) {
+      expect(scaleLayout(scaleWith(title), 2)).toBe("shared");
+      expect(scaleLayout(scaleWith(title), 1)).toBe("list");
+    }
+  });
+
+  it("keeps short matrix labels in even groups without treating a special response as a score", () => {
+    expect(matrixColumns(visits)).toBe(3);
+    expect(matrixColumns({ ...visits, options: options.slice(0, 2) })).toBe(2);
+    expect(matrixColumns({ ...visits, rows: [{ id: "row", title: "市集", special: { id: "na", title: "不清楚" } }] })).toBe(1);
+    expect(matrixColumns({ ...visits, options: [...options, { id: "else", title: "我只听朋友描述过这里的样子" }] })).toBe(1);
+    expect(matrixColumns({ ...visits, options: options.map(o => ({ ...o, image: { id: "a".repeat(24), alt: "街道" } })) })).toBe(1);
   });
 
   it("counts active rows, honors both required overrides and accepts a special choice only on its own row", () => {

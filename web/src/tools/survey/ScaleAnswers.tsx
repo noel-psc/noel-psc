@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { AnswerPath } from "./core/answers";
 import type { SurveyImage, SurveyMark } from "./api";
 import { FormattedText } from "./SurveyContent";
@@ -6,18 +6,58 @@ import { FormattedText } from "./SurveyContent";
 type Block = AnswerPath["visible"][number];
 export type Level = { id: string; name: string; description: string; score?: number; marks?: SurveyMark[]; image?: SurveyImage };
 
-export function ScaleProgress({ fields, answers, english }: {
-  fields: Block["fields"]; answers: AnswerPath["answers"]; english: boolean;
+// Pin the key only while its fieldset is visible and the actual scrollport
+// leaves room to read and answer a row, even after zooming or resizing.
+function ScaleKey({ levels, english, aim, children }: {
+  levels: Level[]; english: boolean; aim: number; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const key = ref.current!;
+    const question = key.parentElement!;
+    let pane: HTMLElement | null = question.parentElement;
+    while (pane && !/^(auto|scroll|hidden)$/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+    function resize() {
+      const height = key.offsetHeight;
+      const available = Math.min(pane?.clientHeight ?? innerHeight, innerHeight);
+      const pinned = height > 0 && height <= available * .42;
+      key.toggleAttribute("data-pinned", pinned);
+      question.style.setProperty("--scale-inset", `${pinned ? height : 0}px`);
+    }
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(key);
+    if (pane) observer.observe(pane);
+    window.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+      question.style.removeProperty("--scale-inset");
+    };
+  }, []);
+  return <div className="scale-key" ref={ref}>
+    <ol aria-label={english ? "Scale definitions" : "各档含义"}>
+      {levels.map((level, index) => level.description && <li key={level.id} data-aim={aim === index || undefined}>
+        <span>{level.score}</span><span><FormattedText text={level.description} marks={level.marks}/></span>
+      </li>)}
+    </ol>
+    {children}
+  </div>;
+}
+
+export function ScaleProgress({ fields, answers, english, levels, aim }: {
+  fields: Block["fields"]; answers: AnswerPath["answers"]; english: boolean; levels?: Level[]; aim: number;
 }) {
   const total = fields.length;
   if (total === 1) return null;
   const count = fields.reduce((n, { key }) => answers[key]?.length ? n + 1 : n, 0);
+  const completion = <div className="scale-completion" role="img" aria-label={english
+    ? `Scale: ${count} of ${total} rows answered` : `量表已答 ${count} / ${total} 行`}>
+    {fields.map(field => <i key={field.key} data-filled={!!answers[field.key]?.length} />)}
+  </div>;
   return <>
     <div className="scale-summary" aria-hidden="true">{english ? "Answered" : "已答"} {count} / {total}</div>
-    <div className="scale-completion" role="img" aria-label={english
-      ? `Scale: ${count} of ${total} rows answered` : `量表已答 ${count} / ${total} 行`}>
-      {fields.map(field => <i key={field.key} data-filled={!!answers[field.key]?.length} />)}
-    </div>
+    {levels ? <ScaleKey levels={levels} english={english} aim={aim}>{completion}</ScaleKey> : completion}
   </>;
 }
 
@@ -34,20 +74,26 @@ function term(text: string) {
 
 type Drag = { pointer: number; x: number; y: number; row: number; boxes: DOMRect[] };
 
-export function ScaleTrack({ levels, extra, radio }: {
+export function ScaleTrack({ levels, extra, radio, onPreview }: {
   levels: Level[];
+  onPreview?: (index: number) => void;
   extra?: { id: string; title: string; marks?: SurveyMark[] };
   radio: (id: string, name: string) => ReactNode;
 }) {
   const drag = useRef<Drag | null>(null);
-  const [preview, setPreview] = useState(-1);
+  const [preview, mark] = useState(-1);
   const tracing = preview !== -1;
-  const phrases = levels.some(level => level.description.length > 5) || (extra?.title.length ?? 0) > 8;
-
-  function cancel() {
-    drag.current = null;
-    setPreview(-1);
+  function setPreview(index: number) {
+    mark(index);
+    onPreview?.(index);
   }
+
+  const cancel = useCallback(() => {
+    if (!drag.current) return;
+    drag.current = null;
+    mark(-1);
+    onPreview?.(-1);
+  }, [onPreview]);
 
   useEffect(() => {
     if (!tracing) return;
@@ -62,7 +108,7 @@ export function ScaleTrack({ levels, extra, radio }: {
       window.removeEventListener("resize", cancel);
       window.removeEventListener("keydown", escape);
     };
-  }, [tracing]);
+  }, [tracing, cancel]);
 
   function begin(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0 || drag.current) return;
@@ -97,17 +143,25 @@ export function ScaleTrack({ levels, extra, radio }: {
   }
 
   function choice(id: string, name: string, description: string, index: number, score?: number, marks?: SurveyMark[]) {
-    return <label key={id} data-aim={index === preview || undefined}>
+    return <label key={id} data-aim={index === preview || undefined} data-extra={score === undefined || undefined}>
       {radio(id, name)}
       {score !== undefined && <span className="scale-score">{!description && marks ? <FormattedText text={String(score)} marks={marks}/> : score}</span>}
-      {description && <span className="scale-term">{marks ? <span><FormattedText text={description} marks={marks}/></span> : term(description)}</span>}
+      {description && (!onPreview || score === undefined) && <span className="scale-term">
+        {marks ? <span><FormattedText text={description} marks={marks}/></span> : term(description)}
+      </span>}
     </label>;
   }
 
-  return <div className="scale-track" data-tracing={tracing || undefined}
-    data-phrases={phrases || undefined} onPointerDown={begin} onPointerMove={locate} onPointerUp={locate}
-    onLostPointerCapture={cancel} onPointerCancel={cancel}>
-    {levels.map(({ id, name, description, score, marks }, i) => choice(id, name, description, i, score, marks))}
-    {extra && choice(extra.id, extra.title, extra.title, levels.length, undefined, extra.marks)}
-  </div>;
+  const hint = onPreview && levels[preview];
+  return <>
+    <div className="scale-track" data-tracing={tracing || undefined}
+      onPointerDown={begin} onPointerMove={locate} onPointerUp={locate}
+      onLostPointerCapture={cancel} onPointerCancel={cancel}>
+      {levels.map(({ id, name, description, score, marks }, i) => choice(id, name, description, i, score, marks))}
+      {extra && choice(extra.id, extra.title, extra.title, levels.length, undefined, extra.marks)}
+    </div>
+    {hint?.description && <div className="scale-probe" aria-hidden="true">
+      <FormattedText text={hint.description} marks={hint.marks}/>
+    </div>}
+  </>;
 }

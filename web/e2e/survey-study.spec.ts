@@ -122,9 +122,11 @@ async function researchPath(browser: Browser, link: string, lang: SurveyLanguage
     if (en) {
       const comparison = reader.getByRole("group", { name: "This matches the signs I have seen at ferry terminals", exact: true });
       await expect(comparison.locator(".scale-score")).toHaveText(["1", "2", "3", "4", "5"]);
-      await expect(comparison.locator(".scale-term")).toHaveText([
-        "Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree", "I have not seen one and cannot judge",
+      const key = reader.getByRole("list", { name: "Scale definitions" });
+      await expect(key.getByRole("listitem")).toHaveText([
+        "1Strongly disagree", "2Disagree", "3Neutral", "4Agree", "5Strongly agree",
       ]);
+      await expect(comparison.locator(".scale-term")).toHaveText(["I have not seen one and cannot judge"]);
       await expect(comparison.getByRole("radio", { name: "1 point Strongly disagree" })).toBeVisible();
       await expectPageToFit(reader);
     }

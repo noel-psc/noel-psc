@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { SurveyDefinition, SurveyQuestion } from "./api";
 import { answerPath } from "./core/answers";
 import { textRuns, visibleImages } from "./core/content";
-import { compactScale } from "./core/fields";
+import { scaleLayout } from "./core/fields";
 import { previewEdition } from "./previewAnswers";
 import { imageCount } from "./surveyModel";
 
@@ -42,7 +42,7 @@ it("waits only for visible illustrations and excludes unavailable options and ro
     ] },
   ];
   expect(imageCount(questions)).toBe(4);
-  expect(compactScale(scale)).toBe(false);
+  expect(scaleLayout(scale, 2)).toBe("list");
   expect(visibleImages(answerPath(questions, { experience: "1" }))).toEqual(new Set([image.id, other.id]));
   expect(visibleImages(answerPath(questions, { experience: "5" }))).toEqual(new Set([image.id]));
 });

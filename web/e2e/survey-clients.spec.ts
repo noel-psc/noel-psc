@@ -10,6 +10,103 @@ async function marks(row: Locator) {
   }));
 }
 
+test("a long shared scale stays readable across six rows and records only a released score", async ({ page, browser }) => {
+  const meanings = ["没去过", "跟着别人走过但还记不住路", "知道大致方向", "能独自找到入口", "能向没去过的人清楚说明路线"];
+  const names = ["码头", "水塔", "观景台", "驳岸", "老桥", "南站换乘通道和附近的两个出口"];
+  const scale = { type: "scale", id: "route", title: "你对沿途这些地方有多熟悉？", label: "Q3.", required: true,
+    options: meanings.map((title, i) => ({ id: `l${i + 1}`, title, ...(i === 4 && { marks: [{ start: 0, end: 2, style: "bold" }] }) })),
+    rows: names.map((title, i) => ({ id: `r${i}`, title, ...(i === 5 && { required: false }) })) };
+  const visits = ["从没去过", "1 次", "2–3 次", "4–5 次", "6 次以上", "记不清去过几次"];
+  const draft = { format: "noel-survey/3", title: "步行导览", pages: [{ title: "沿河寻路", questions: [scale,
+    { type: "matrix", id: "visits", title: "去过几次？", required: true,
+      options: visits.map((title, i) => ({ title, id: `v${i}` })), rows: [{ id: "gate", title: "北门" }] },
+    { type: "short", id: "memo", required: false, title: "最难找的是哪里？" },
+  ] }] };
+  await unlock(page);
+  await page.goto("/tools/survey");
+  await button(page, "导入问卷").click();
+  await page.getByLabel("文稿内容").fill(JSON.stringify(draft));
+  await button(page, "预览导入").click();
+  await button(page, "导入为新问卷").click();
+  await button(page, "发放管理").click();
+  await page.getByLabel("批次用途").selectOption("demo");
+  await page.getByLabel("用途与联系方式").fill("步行导览试填，联系领队。");
+  await button(page, "确认发布").click();
+  const link = await page.getByLabel("填写链接", { exact: true }).inputValue();
+  const reader = await browser.newPage({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true });
+  try {
+    await reader.goto(link);
+    await consent(reader).check();
+    await button(reader, "开始填写").click();
+    const key = reader.getByRole("list", { name: "各档含义" });
+    const rows = reader.locator('[data-question="route"] [data-row]');
+    await expect(rows).toHaveCount(names.length);
+    await expect(rows.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(key.getByRole("listitem")).toHaveCount(5);
+    for (const term of meanings) await expect(reader.getByText(term, { exact: true })).toHaveCount(1);
+    await expect(key.locator("strong")).toHaveText("能向");
+    for (const row of await rows.all()) {
+      const targets = await marks(row);
+      expect(targets).toHaveLength(5);
+      for (const [i, target] of targets.entries()) {
+        expect(Math.min(target.height, target.width)).toBeGreaterThanOrEqual(44);
+        expect(Math.abs(target.y - targets[0].y)).toBeLessThan(1);
+        expect(Math.abs(target.width - targets[0].width)).toBeLessThan(1);
+        if (i) expect(target.x).toBeGreaterThan(targets[i - 1].center);
+      }
+    }
+    const first = rows.first();
+    const second = first.getByRole("radio", { name: `2 分 ${meanings[1]}` });
+    await second.tap();
+    await expect(first).toContainText(meanings[1]);
+    await first.evaluate(n => n.scrollIntoView({ block: "center" }));
+    const positions = await marks(first);
+    const y = positions[1].y + positions[1].height / 2;
+    await reader.mouse.move(positions[1].center, y);
+    await reader.mouse.down();
+    await reader.mouse.move(positions[4].center, y);
+    await expect(second).toBeChecked();
+    await reader.keyboard.press("Escape");
+    await reader.mouse.up();
+    await expect(second).toBeChecked();
+    await expect(first).toContainText(meanings[1]);
+    await reader.mouse.move(positions[1].center, y);
+    await reader.mouse.down();
+    await reader.mouse.move(positions[4].center, y);
+    await reader.mouse.up();
+    await expect(first).toContainText(meanings[4]);
+    for (const i of [1, 3, 4, 5]) await rows.nth(i).getByRole("radio").nth(i % 5).check();
+    await expect(key).toBeInViewport({ ratio: .99 });
+    await expect(rows.last()).toContainText(meanings[0]);
+    await rows.last().getByRole("button", { name: /清除/ }).click();
+    await expect(rows.last()).not.toContainText(meanings[0]);
+    await reader.reload();
+    await expect(first.getByRole("radio").last()).toBeChecked();
+    await expect(first).toContainText(meanings[4]);
+    const gate = reader.getByRole("group", { name: "北门", exact: true });
+    const choices = await marks(gate);
+    expect(choices).toHaveLength(6);
+    expect(new Set(choices.map(c => c.y)).size).toBe(2);
+    for (const c of choices) expect(Math.min(c.width, c.height)).toBeGreaterThanOrEqual(44);
+    await gate.getByRole("radio", { name: visits[5] }).tap();
+    const guide = (await key.boundingBox())!;
+    expect(guide.y + guide.height).toBeLessThanOrEqual((await gate.boundingBox())!.y);
+    await button(reader, "提交问卷").click();
+    const missing = rows.nth(2).getByRole("radio").first();
+    await expect(missing).toBeFocused();
+    await expect(rows.nth(2).getByRole("alert")).toBeInViewport();
+    await expect(missing).toBeInViewport({ ratio: .99 });
+    await missing.press("ArrowRight");
+    await expect(rows.nth(2)).toContainText(meanings[1]);
+    await expectPageToFit(reader);
+    const done = reader.waitForRequest(r => r.url().endsWith("/progress") && r.postDataJSON().action === "submit");
+    await button(reader, "提交问卷").click();
+    expect((await done).postDataJSON().answers).toEqual({ "route.r0": "l5", "route.r1": "l2", "route.r2": "l2",
+      "route.r3": "l4", "route.r4": "l5", "visits.gate": "v5" });
+    await expect(reader.getByRole("heading", { name: "提交成功" })).toBeVisible();
+  } finally { await reader.close(); }
+});
+
 test("eight judgments expose their own choices and retain missing reasons and the responding client", async ({ page, browser }) => {
   test.setTimeout(50_000);
   const source = await readFile("e2e/fixtures/night-trip.json", "utf8");

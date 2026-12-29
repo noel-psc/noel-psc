@@ -4,7 +4,7 @@ import { FormattedText, SurveyFigure, SurveyPresentation } from "./SurveyContent
 import { surveyLook } from "./SurveyLook";
 import type { PublicSurvey, SurveyDefinition, SurveyLanguage, SurveyOption, SurveyPage, SurveyProgressRequest, SurveyQuestion, SurveyStyle, SurveySubmission } from "./api";
 import { answerPath, textLimits, toggleChoice, type AnswerPath, type ResponseDraft } from "./core/answers";
-import { compactScale, fieldOptions, isGridType, isMultipleType } from "./core/fields";
+import { fieldOptions, isGridType, isMultipleType, matrixColumns, scaleLayout } from "./core/fields";
 import { focusFrame, navigation } from "./core/focus";
 import "./survey-theme.css";
 import "./respondent.css";
@@ -369,10 +369,11 @@ function points(n: number, english: boolean) {
 
 interface ScalePresentation {
   levels: Level[];
-  compact: boolean;
+  layout: ReturnType<typeof scaleLayout>;
+  preview?: (index: number) => void;
 }
 
-function scalePresentation(question: SurveyQuestion, english: boolean): ScalePresentation {
+function scalePresentation({ question, fields }: Block, english: boolean, preview: (index: number) => void): ScalePresentation {
   const levels = question.options!.map((option, index) => {
     const score = index + 1;
     const label = optionLabel(option, index, english);
@@ -380,7 +381,8 @@ function scalePresentation(question: SurveyQuestion, english: boolean): ScalePre
     return { id: option.id, score, description, marks: option.marks, image: option.image,
       name: description ? `${points(score, english)} ${label}` : label };
   });
-  return { levels, compact: compactScale(question) };
+  const layout = scaleLayout(question, fields.length);
+  return { levels, layout, preview: layout === "shared" ? preview : undefined };
 }
 
 function Question({ english, block, controlId, next, answers, errors, onChange, focused, onEdit }: QuestionProps) {
@@ -389,20 +391,23 @@ function Question({ english, block, controlId, next, answers, errors, onChange, 
   const { id, label, title, type, required, maxSelections } = block.question;
   const control = controlId(id);
   const grid = isGridType(type);
-  const scale = type === "scale" ? scalePresentation(block.question, english) : undefined;
+  const [aim, setAim] = useState(-1);
+  const scale = type === "scale" ? scalePresentation(block, english, setAim) : undefined;
   const compact = grid && !scale && block.question.options!.every(option => !option.image && option.title.length <= 28 && !option.title.includes("\n"))
     && !block.fields.some(field => field.row?.special?.image);
   const multiple = isMultipleType(type);
   const selection = maxSelections ? `最多选 ${maxSelections} 项` : "可多选";
   const englishSelection = maxSelections ? `Choose up to ${maxSelections}` : "Choose all that apply";
-  const uniform = scale && block.fields.every(field => field.required === required);
+  const columns = matrixColumns(block.question);
+  const uniform = (scale || columns > 1) && block.fields.every(field => field.required === required);
   const hint = uniform ? english ? required ? "All rows required" : "Optional" : required ? "各行必答" : "选答"
     : english ? grid ? multiple ? `${englishSelection} per row` : "Choose one per row"
     : multiple ? `${englishSelection}${required ? " (required)" : ""}` : required ? "Required" : ""
     : grid ? multiple ? `每行${selection}` : "每行单选"
     : multiple ? `${selection}${required ? "，必答" : ""}` : required ? "必答" : "";
 
-  return <fieldset className="respondent-question" data-question={id} data-compact={compact || undefined} data-uniform={uniform || undefined} aria-labelledby={`${control}-label`}
+  return <fieldset className="respondent-question" data-question={id} data-scale={scale?.layout}
+    data-columns={columns > 1 ? columns : undefined} data-compact={compact || undefined} data-uniform={uniform || undefined} aria-labelledby={`${control}-label`}
     aria-describedby={hint ? `${control}-hint` : undefined}>
     <legend>
       <span className="respondent-heading">
@@ -420,7 +425,8 @@ function Question({ english, block, controlId, next, answers, errors, onChange, 
       </span>
     </legend>
     {block.question.image && <SurveyFigure image={block.question.image}/>}
-    {scale?.compact && <ScaleProgress fields={block.fields} answers={answers} english={english} />}
+    {scale && scale.layout !== "list" && <ScaleProgress fields={block.fields} answers={answers} english={english}
+      levels={scale.layout === "shared" ? scale.levels : undefined} aim={aim}/>}
     {block.fields.map((field, index) => <AnswerField key={field.key} english={english} question={block.question} field={field} scale={scale}
       rowNumber={index + 1} number={number} control={controlId(field.key)} next={next} value={answers[field.key] ?? ""}
       errors={errors} onChange={value => onChange(field.key, value)} />)}
@@ -448,7 +454,7 @@ type ScaleProps = Pick<FieldProps, "english" | "field" | "control" | "value" | "
 };
 
 function ScaleChoices({ english, field, control, value, onChange, scale, errorId }: ScaleProps) {
-  const { levels, compact } = scale;
+  const { levels, layout } = scale;
   const special = field.row?.special;
   const extra = special && { ...special, title: optionLabel(special, levels.length, english) };
   const optionControl = (id: string) => id === levels[0].id ? control : `${control}-option-${id}`;
@@ -459,7 +465,7 @@ function ScaleChoices({ english, field, control, value, onChange, scale, errorId
       checked={value === id} onChange={() => onChange(id)} />;
   }
 
-  if (compact) return <ScaleTrack levels={levels} extra={extra} radio={radio} />;
+  if (layout !== "list") return <ScaleTrack levels={levels} extra={extra} radio={radio} onPreview={scale.preview}/>;
   function levelChoice(level: Level) {
     const label = <label key={level.id}>
       {radio(level.id, level.name)}
@@ -489,12 +495,13 @@ function AnswerField({ english, question, field, scale, number, rowNumber, contr
   const clear = english ? type === "rating" ? "rating" : "selection" : type === "rating" ? "评分" : "选择";
   const rowTitle = row && (row.title.trim() ? row.title : english ? `Row ${rowNumber}` : `第 ${rowNumber} 行`);
   const placeholder = english ? `Up to ${limit} characters` : `最多 ${limit} 字`;
+  const track = scale && scale.layout !== "list";
   const clearButton = !required && !multiple && !limit && value && (
     <button type="button" className="respondent-clear" aria-label={english
       ? `Clear ${clear} for question ${question.label ?? number}${rowTitle ? `, ${rowTitle}` : ""}`
       : `清除${question.label ?? `第 ${number} 题`}${rowTitle ?? ""}${clear}`}
       onClick={() => { onChange(""); document.getElementById(control)?.focus(); }}>
-      {scale?.compact ? (english ? "Clear" : "清除") : (english ? `Clear ${clear}` : `清除${clear}`)}
+      {track ? (english ? "Clear" : "清除") : (english ? `Clear ${clear}` : `清除${clear}`)}
     </button>
   );
   const message = invalid && <p id={errorId} role="alert">{error}</p>;
@@ -532,19 +539,26 @@ function AnswerField({ english, question, field, scale, number, rowNumber, contr
       {!row && clearButton}
     </div>;
     if (!row) return <>{choices}{message}</>;
-    if (scale?.compact) return <div role="group" className="respondent-row scale-line" data-row={row.id}
-      aria-labelledby={labelId} aria-describedby={`${control}-hint`}>
-      <div className="scale-prompt">
-        <span className="scale-index" aria-hidden="true">{String(rowNumber).padStart(2, "0")}</span>
-        <div><span id={labelId}><FormattedText text={rowTitle!} marks={row.marks}/></span>
-          <span className="respondent-required" id={`${control}-hint`}>{english ? required ? "Required" : "Optional" : required ? "必答" : "选答"}</span>
-          {message}
+    if (track) {
+      const shared = scale.layout === "shared";
+      const picked = shared && value ? scale.levels.find(level => level.id === value) : undefined;
+      return <div role="group" className="respondent-row scale-line" data-row={row.id}
+        aria-labelledby={labelId} aria-describedby={`${control}-hint`}>
+        <div className="scale-prompt">
+          {!shared && <span className="scale-index" aria-hidden="true">{String(rowNumber).padStart(2, "0")}</span>}
+          <div><span id={labelId}><FormattedText text={rowTitle!} marks={row.marks}/></span>
+            <span className="respondent-required" id={`${control}-hint`}>{english ? required ? "Required" : "Optional" : required ? "必答" : "选答"}</span>
+          </div>
+          {picked?.description && <span className="scale-picked" aria-hidden="true">
+            <FormattedText text={picked.description} marks={picked.marks}/>
+          </span>}
+          {!required && <span className="scale-clear">{clearButton}</span>}
         </div>
-        {!required && <span className="scale-clear">{clearButton}</span>}
-      </div>
-      {row.image && <SurveyFigure image={row.image}/>}
-      {choices}
-    </div>;
+        {message}
+        {row.image && <SurveyFigure image={row.image}/>}
+        {choices}
+      </div>;
+    }
     return <fieldset className="respondent-row" data-row={row.id} aria-labelledby={labelId} aria-describedby={`${control}-hint`}>
       <legend>
         <span id={labelId}><FormattedText text={rowTitle!} marks={row.marks}/></span>
