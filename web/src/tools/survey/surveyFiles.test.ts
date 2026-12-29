@@ -471,6 +471,113 @@ describe("version 3 source labels and conditional single choices", () => {
   });
 });
 
+describe("version 3 randomized question and option order", () => {
+  const group = "> shuffleGroup sights";
+  const choices = "> shuffleOptions east,west";
+  const marks = '> marks [{"start":0,"end":2,"style":"bold"}]';
+  const source = [
+    "# 展览回访", "> survey:3", "## 展区印象", "### [rating score] 满意吗？",
+    "### [single hall] 想再去哪里？", "> label Q2.", "> when score <= 4", group, choices, marks,
+    "- east: 东厅", "  > when score <= 2", "- unsure 96: 不确定", "- west: 西厅",
+    "### [multiple guide] 哪里有导览？", "> max 2", "> shuffleGroup routes", choices,
+    "- east: 东厅", "- none exclusive: 都没有", "- west: 西厅",
+    "### [long memory] 哪件展品印象最深？", "> quote", group,
+    "### [single exit required] 出口在哪边？", "> correct west", "> shuffleGroup routes", choices,
+    "- east: 东边", "- west: 西边",
+    "> english", "# Visit", "## Halls", "### [short name] Which hall?", group,
+    "### [rating score] Your rating?", group,
+  ].join("\n");
+
+  it("retains independent groups, fixed positions, scoring and conditions across formats", () => {
+    const draft = parseSurveyFile(source);
+    expect(draft.pages[0].questions.map(q => q.shuffleGroup)).toEqual([undefined, "sights", "routes", "sights", "routes"]);
+    expect(draft.pages[0].questions[1]).toMatchObject({
+      shuffleOptions: ["east", "west"], options: [
+        { id: "east", when: { question: "score", op: "lte", value: 2 } }, { id: "unsure", code: 96 }, { id: "west" },
+      ],
+    });
+    expect(publishIssue(draft)).toBeUndefined();
+    const json = parseSurveyFile(serializeSurvey(draft, "json"));
+    expect(json).toStrictEqual(draft);
+    const markdown = serializeSurvey(json, "md");
+    expect(markdown.replaceAll("\n\n", "\n").trimEnd()).toBe(source);
+    expect(parseSurveyFile(markdown)).toStrictEqual(draft);
+  });
+
+  it("locates malformed, misplaced, repeated and unknown directives on their own lines", () => {
+    for (const [part, replacement, line] of [
+      [group, "> shuffleGroup", 8], [group, "> shuffleGroup  sights", 8], [group, "> shuffleGroup A", 8],
+      [group, `  ${group}`, 8], [group, `${group}\n${group}`, 9], [choices, `${choices}\n${choices}`, 10],
+      [choices, "> shuffleOption east,west", 9], [choices, "> shuffleOptions east, west", 9],
+      [choices, "> shuffleOptions east,west,", 9], [choices, "> shuffleOptions east,missing", 9],
+      [choices, "> shuffleOptions east,east", 9], [choices, "> shuffleOptions east,unsure", 9],
+      [`${choices}\n${marks}`, `${marks}\n${choices}`, 10], ["- west: 西厅", `- west: 西厅\n${choices}`, 15],
+      ["- east: 东厅", `- east: 东厅\n  ${choices}`, 12],
+    ] as const) expect(issue(source.replace(part, replacement)).line, replacement).toBe(line);
+  });
+
+  it("pinpoints malformed JSON settings, including individual identifiers and duplicate fields", () => {
+    const json = JSON.stringify(parseSurveyFile(source));
+    const at = "pages[0].questions[1]";
+    const list = '"shuffleOptions":["east","west"]';
+    const pool = '"shuffleGroup":"sights"';
+    for (const invalid of [null, true, ["sights"], "", "bad-id", "a".repeat(65)]) {
+      expect(issue(json.replace(pool, `"shuffleGroup":${JSON.stringify(invalid)}`)).path).toBe(`${at}.shuffleGroup`);
+    }
+    for (const invalid of [null, "east,west", {}, [], ["east"], Array(31).fill("east")]) {
+      expect(issue(json.replace(list, `"shuffleOptions":${JSON.stringify(invalid)}`)).path).toBe(`${at}.shuffleOptions`);
+    }
+    for (const [part, replacement, field] of [
+      [pool, `${pool},${pool}`, "shuffleGroup"], [list, `${list},${list}`, "shuffleOptions"],
+      [list, '"shuffleOption":["east","west"]', "shuffleOption"],
+      [list, '"shuffleOptions":["east",null]', "shuffleOptions[1]"],
+      [list, '"shuffleOptions":["East","west"]', "shuffleOptions[0]"],
+    ]) expect(issue(json.replace(part, replacement)).path).toBe(`${at}.${field}`);
+  });
+
+  it("rejects unsafe arrangements at the same field on import, export and publication", () => {
+    const draft = parseSurveyFile(source);
+    const [score, hall, guide, memory, exit] = draft.pages[0].questions;
+    const material: SurveyQuestion = { id: "map", type: "material", title: "指南", required: false, body: "从东门进。" };
+    const invalid: [SurveyQuestion[][], string][] = [
+      [[[{ ...score, shuffleGroup: "sights" }]], "[0].questions[0].shuffleGroup"],
+      [[[score, hall], [memory]], "[1].questions[0].shuffleGroup"],
+      [[[score, hall, material, memory]], "[0].questions[3].shuffleGroup"],
+      [[[score, { ...material, shuffleGroup: "sights" }, memory]], "[0].questions[1].shuffleGroup"],
+      [[[memory, score, { ...hall, when: undefined }]], "[0].questions[2].shuffleGroup"],
+      [[[score, { ...hall, shuffleOptions: ["east", "unsure"] }, memory]], "[0].questions[1].shuffleOptions"],
+      [[[{ ...guide, shuffleOptions: ["none", "west"] }, exit]], "[0].questions[0].shuffleOptions"],
+      [[[{ ...score, shuffleOptions: ["east", "west"] }]], "[0].questions[0].shuffleOptions"],
+    ];
+    for (const [pages, path] of invalid) {
+      draft.english!.pages = pages.map(questions => ({ title: "Test", questions }));
+      const error = issue(JSON.stringify(draft));
+      expect(error.path).toBe(`english.pages${path}`);
+      expect(error.message).toContain("英文版");
+      expect(publishIssue(draft)).toBe(error.message);
+      for (const format of ["md", "json"] as const) expect(() => serializeSurvey(draft, format)).toThrow(error.message);
+    }
+    expect(issue(source.replace("### [rating score] Your rating?", "## Rating\n### [rating score] Your rating?")))
+      .toMatchObject({ line: 38, message: expect.stringContaining("英文版第 2 页") });
+  });
+
+  it("requires version 3 for either setting independently", () => {
+    for (const format of ["noel-survey/1", "noel-survey/2"] as const) {
+      for (const directive of [group, choices]) {
+        const text = ["# 回访", "> survey:3", "## 展区", "### [single hall] 去哪里？", directive,
+          "- east: 东厅", "- west: 西厅", "### [short note] 为什么？", directive === group ? group : ""].join("\n");
+        const draft = parseSurveyFile(text);
+        draft.format = format;
+        const field = directive === group ? "shuffleGroup" : "shuffleOptions";
+        expect(issue(text.replace("survey:3", `survey:${format.at(-1)}`))).toMatchObject({ line: 5, message: expect.stringContaining("第 3 版") });
+        expect(issue(JSON.stringify(draft)).path).toBe(`pages[0].questions[0].${field}`);
+        expect(publishIssue(draft)).toContain("第 3 版");
+        expect(() => serializeSurvey(draft, "md")).toThrow(SurveyFileError);
+      }
+    }
+  });
+});
+
 describe("version 3 text styles and private images", () => {
   const image = { id: "abcdefghijkmnpqrstuvwxyz", alt: "从东门进入", caption: "路线 A" };
   const other = { id: "234567892345678923456789", alt: "从西门进入" };

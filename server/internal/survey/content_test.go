@@ -182,7 +182,7 @@ func TestSurveyContentStepsAndTickets(t *testing.T) {
 		{"B", "4", "乙", "italic", []string{"南岸地图", "全景", "共用列", "老城"}},
 		{"A", "2", "甲𠮷", "underline", []string{"北岸地图", "全景", "共用列", "渡口", "特殊项", "郊野", "老城"}},
 	} {
-		step := d.step(store.SurveyAttempt{PageIndex: 1, Variant: tc.variant}, map[string]string{"distance": tc.distance})
+		step := d.step(store.SurveyAttempt{PageIndex: 1, Variant: tc.variant}, map[string]string{"distance": tc.distance}, surveyOrder[int]{})
 		material := step.Page.Questions[0]
 		if !step.ConfirmDisplay || material.Body.value != tc.body || len(material.BodyMarks) != 1 || material.BodyMarks[0].Style != tc.style || material.Marks[0].Style != "bold" {
 			t.Fatalf("wrong passage or formatting for %s: %+v", tc.variant, material)
@@ -206,7 +206,7 @@ func TestSurveyContentStepsAndTickets(t *testing.T) {
 		t.Fatalf("issuing tickets mutated the source: %s, %v", after, err)
 	}
 	plainB := pathDefinition(t, strings.Replace(illustratedSurvey, secondArt, "", 1))
-	q := plainB.step(store.SurveyAttempt{PageIndex: 1, Variant: "B"}, nil).Page.Questions[0]
+	q := plainB.step(store.SurveyAttempt{PageIndex: 1, Variant: "B"}, nil, surveyOrder[int]{}).Page.Questions[0]
 	if q.Image.set || q.BodyMarks != nil || q.Body.value != "乙" {
 		t.Fatalf("plain second passage inherited artwork: %+v", q)
 	}

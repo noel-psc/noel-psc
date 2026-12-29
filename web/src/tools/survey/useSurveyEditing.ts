@@ -6,6 +6,7 @@ import { replaceEdition } from "./choiceEditing";
 import { groupQuestions, type PageTransfer } from "./questionOrder";
 import { SurveyFileError } from "./fileSource";
 import { checkSaveSize } from "./surveyFiles";
+import { shuffleIssue } from "./shuffle";
 import { allQuestions, answerFieldCount, editionFor, materialLimit, maxFields } from "./surveyModel";
 import { useToast } from "../../components/ToastContext";
 
@@ -32,6 +33,12 @@ export function restoreEdit({ past, future }: History, current: Snapshot, redo: 
 
 export function revisedPreview(current: PreviewState, next: SurveyDefinition, switchTo?: SurveyLanguage): PreviewState {
   if (switchTo || (current.language === "en" && !next.english)) return { ...emptyPreview, language: switchTo ?? "zh" };
+  // A shuffled trial holds a projection of the previous text and positions.
+  // Any edit, including undo, must show the current draft rather than that copy.
+  if (current.shuffle) {
+    current = { ...current };
+    delete current.shuffle;
+  }
   const edition = editionFor(next, current.language ?? "zh");
   const pageIndex = Math.min(current.pageIndex ?? 0, edition.pages.length - 1);
   const answered = Object.keys(current.answers).length > 0;
@@ -81,6 +88,14 @@ export function useSurveyEditing(definition: SurveyDefinition, edit: (value: Sur
   }
 
   function change(next: SurveyDefinition, { typing, target, report }: EditOptions = {}, version = language) {
+    if (!typing) {
+      const issue = shuffleIssue(editionFor(next, version).pages);
+      if (issue) {
+        if (report) report(issue.message);
+        else notify(issue.message, "error");
+        return false;
+      }
+    }
     const startsGroup = !typing || group.current !== typing;
     if (startsGroup || room.current < typingRoom) {
       try {

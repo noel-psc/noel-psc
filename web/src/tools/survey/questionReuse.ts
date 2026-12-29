@@ -1,5 +1,6 @@
 import type { SurveyCondition, SurveyPredicate, SurveyQuestion } from "./api";
 import { makeQuestion, questionLimit } from "./choiceEditing";
+import { makeShuffleGroup } from "./shuffle";
 import { answerFieldCount, imageCount, maxFields, maxImages, predicates } from "./surveyModel";
 
 function dependencies(source: SurveyQuestion[], selected: ReadonlySet<string>) {
@@ -21,6 +22,7 @@ function dependencies(source: SurveyQuestion[], selected: ReadonlySet<string>) {
 
 function copyGroup(items: SurveyQuestion[]) {
   const ids = new Map<string, string>();
+  const firstInGroup = new Map<string, SurveyQuestion>();
   function rewrite(rule: SurveyPredicate): SurveyPredicate {
     const [id, row] = rule.question.split(".");
     const copy = ids.get(id)!;
@@ -34,6 +36,14 @@ function copyGroup(items: SurveyQuestion[]) {
   return items.map(item => {
     const copy = rebind(makeQuestion(item));
     ids.set(item.id, copy.id);
+    if (item.shuffleGroup) {
+      const first = firstInGroup.get(item.shuffleGroup);
+      if (first) {
+        // Only create an independent pool once there are two selected members.
+        first.shuffleGroup ??= makeShuffleGroup();
+        copy.shuffleGroup = first.shuffleGroup;
+      } else firstInGroup.set(item.shuffleGroup, copy);
+    }
     if (item.rows?.some(row => row.when)) copy.rows = item.rows.map(rebind);
     if (item.options?.some(option => option.when)) copy.options = item.options.map(rebind);
     return copy;

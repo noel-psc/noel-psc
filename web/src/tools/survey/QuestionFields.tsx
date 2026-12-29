@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Circle, EllipsisVertical, GitBranch, Minus, Plus, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, Circle, EllipsisVertical, GitBranch, Minus, Plus, Shuffle, Square } from "lucide-react";
 import { ConditionForm, DisplayRule, hasConditionSource, QuestionPanel } from "./QuestionPanel";
 import type { SurveyOption, SurveyRow } from "./api";
 import { makeOption, optionIssue, pasteOptions } from "./choiceEditing";
@@ -77,16 +77,17 @@ export interface ChoiceProps {
   report: (message: string) => void;
 }
 
-export function AnalysisCode({ option, correct, special, change }: {
+export function AnalysisCode({ option, correct, shuffled, special, change }: {
   option: SurveyOption;
   correct?: boolean;
+  shuffled?: boolean;
   special?: boolean;
   change: (option: SurveyOption) => void;
 }) {
   const label = special ? "特殊选项分析码" : "分析码";
   return <>
     <label className="sq-setting">{label}
-      <select aria-label={label} disabled={correct} value={option.code ?? ""} onChange={event => {
+      <select aria-label={label} disabled={correct || shuffled} value={option.code ?? ""} onChange={event => {
         const next = { ...option };
         const code = event.currentTarget.value;
         if (code) next.code = code === "96" ? 96 : 97;
@@ -156,6 +157,7 @@ export function OptionFields({ index, block, edit, visible, showContent, remove,
   }
   function settings({ at, anchor, condition }: ChoiceMenu) {
     const option = options[at];
+    const shuffled = question.shuffleOptions?.includes(option.id);
     if (condition) return <QuestionPanel title={`${block}${name(at)}的显示条件`} anchor={anchor} onClose={close}>
       <ConditionForm questions={edit.questions} index={index} when={option.when} confirm={when => {
         const next = { ...option };
@@ -167,13 +169,14 @@ export function OptionFields({ index, block, edit, visible, showContent, remove,
     </QuestionPanel>;
     return <QuestionPanel anchor={anchor} title={`${block} · ${name(at)}`} onClose={close}>
       {multiple && <>
-        <button type="button" className="sq-item" onClick={() => toggleExclusive(at)}>
+        <button type="button" className="sq-item" disabled={shuffled} onClick={() => toggleExclusive(at)}>
           <Square size={16}/>{option.exclusive ? "取消互斥" : "设为互斥选项"}
         </button>
-        <p className="sq-setting-note">互斥选项只能单独选择。</p>
+        {!shuffled && <p className="sq-setting-note">互斥选项只能单独选择。</p>}
       </>}
-      {!multiple && !scale && <AnalysisCode option={option} correct={question.correct === option.id}
+      {!multiple && !scale && <AnalysisCode option={option} correct={question.correct === option.id} shuffled={shuffled}
         change={next => update(options.with(at, next))}/>}
+      {shuffled && <p className="sq-setting-note">要设置{multiple ? "互斥" : "分析码"}，请先在题目菜单的「随机选项」中取消勾选这一项。</p>}
       {question.type === "single" && hasConditionSource(edit.questions, index) && <>
         <button type="button" className="sq-item" disabled={!!question.correct}
           onClick={() => setMenu({ at, anchor, condition: true })}><GitBranch size={17}/>显示条件</button>
@@ -203,6 +206,9 @@ export function OptionFields({ index, block, edit, visible, showContent, remove,
           {option.exclusive && <small>互斥</small>}
           {option.code && <small title="分析码">{option.code}</small>}
           {question.correct === option.id && <small>正确</small>}
+          {question.shuffleOptions?.includes(option.id) && <small className="sq-shuffle-mark" title="参与随机选项">
+            <Shuffle size={15} role="img" aria-label="参与随机选项"/>
+          </small>}
           <div className="sq-option-actions">{actions(i,false)}</div>
           <button type="button" className={scale ? "sq-tool sq-option-menu" : "sq-tool"} aria-label={`${label}操作`}
             title={multiple ? "设置互斥或调整选项" : scale ? "调整列" : `设置分析码或调整${noun}`} aria-haspopup="dialog"

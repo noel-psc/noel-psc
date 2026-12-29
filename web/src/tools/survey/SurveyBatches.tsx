@@ -30,12 +30,19 @@ function EditionSummary({ edition, label }: { edition: SurveyEdition; label: str
   const assigned = edition.pages.findIndex(page => page.questions.some(q => q.alternative !== undefined));
   const keys = questions.filter(q => q.correct).length;
   const quotes = questions.filter(q => q.quote).length;
+  const groups = new Set<string>();
+  let choices = 0;
+  for (const q of questions) {
+    if (q.shuffleGroup) groups.add(q.shuffleGroup);
+    if (q.shuffleOptions) choices++;
+  }
   return <div className="survey-edition-summary">
     <p><strong>{label}</strong>　<bdi>{edition.title}</bdi></p>
     <p className="survey-batch-note">{edition.pages.length} 页，{surveySize(questions)}。
       {locks.length > 0 && `第 ${locks.join("、")} 页后锁答。`}
       {assigned !== -1 && `进入第 ${assigned + 1} 页时按 1∶1 分配材料。`}
       {keys > 0 && `客观题共 ${keys} 分。`}{quotes > 0 && `${quotes} 道文字题征求摘引许可。`}
+      {groups.size > 0 && `${groups.size} 组题目随机换位。`}{choices > 0 && `${choices} 道题随机排列选项。`}
     </p>
   </div>;
 }

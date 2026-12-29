@@ -1,5 +1,6 @@
 import type { SurveyCondition, SurveyPage, SurveyQuestion } from "./api";
 import { answerKey } from "./core/fields";
+import { shuffleIssue } from "./shuffle";
 import { blockLabel, maxPages, predicates } from "./surveyModel";
 
 // A lock belongs to the break after the last block. Splitting a page keeps
@@ -7,9 +8,10 @@ import { blockLabel, maxPages, predicates } from "./surveyModel";
 export function splitPage(pages: SurveyPage[], at: number, offset: number) {
   if (pages.length >= maxPages) return `每个语言版本最多 ${maxPages} 页。`;
   const page = pages[at];
-  return pages.toSpliced(at, 1,
+  const next = pages.toSpliced(at, 1,
     { title: page.title, questions: page.questions.slice(0, offset) },
     { ...page, title: "", questions: page.questions.slice(offset) });
+  return shuffleIssue(next)?.message ?? next;
 }
 
 export function mergeWithPrevious(pages: SurveyPage[], at: number) {
@@ -132,6 +134,10 @@ export function removeQuestion(questions: SurveyQuestion[], index: number, optio
     const options = source.options!.toSpliced(at, 1);
     const updated = { ...source, options };
     if (updated.correct === optionId) delete updated.correct;
+    if (updated.shuffleOptions?.includes(optionId)) {
+      if (updated.shuffleOptions.length === 2) delete updated.shuffleOptions;
+      else updated.shuffleOptions = updated.shuffleOptions.filter(id => id !== optionId);
+    }
     if (updated.maxSelections && updated.maxSelections > options.length) updated.maxSelections = options.length;
     next[index] = updated;
   }
@@ -140,6 +146,15 @@ export function removeQuestion(questions: SurveyQuestion[], index: number, optio
     next[i] = detach(questions[i], key, optionId);
     if (next[i] !== questions[i]) affected.push(i + 1);
   }
-  if (!rowId && !optionId) next.splice(index, 1);
+  if (!rowId && !optionId) {
+    next.splice(index, 1);
+    if (source.shuffleGroup) {
+      const remaining = next.findIndex(q => q.shuffleGroup === source.shuffleGroup);
+      if (remaining >= 0 && remaining === next.findLastIndex(q => q.shuffleGroup === source.shuffleGroup)) {
+        next[remaining] = { ...next[remaining] };
+        delete next[remaining].shuffleGroup;
+      }
+    }
+  }
   return { questions: next, affected };
 }

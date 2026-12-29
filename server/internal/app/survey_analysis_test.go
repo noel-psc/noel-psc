@@ -69,6 +69,7 @@ type reportPage struct {
 		Quote      string         `json:"quote"`
 		Scores     map[string]int `json:"scores"`
 		Score      int            `json:"score"`
+		Order      *reportOrder   `json:"order"`
 		Fields     map[string]struct {
 			Status string         `json:"status"`
 			Code   int            `json:"code"`

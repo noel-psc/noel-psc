@@ -104,7 +104,7 @@ func TestSurveyOptionRuleStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := store.SurveyAttempt{PageIndex: 1, Revision: 2}
-	step := d.step(last, map[string]string{"seen.hall": "no", "seen.yard": "yes"})
+	step := d.step(last, map[string]string{"seen.hall": "no", "seen.yard": "yes"}, surveyOrder[int]{})
 	qs := step.Page.Questions
 	if len(qs) != 3 || qs[1].Label.value != "展 2(b)." || len(qs[1].Options) != 1 || qs[1].Options[0].ID != "outdoor" || qs[1].Options[0].When.Op != "" {
 		t.Fatalf("wrong choices after resolving earlier rows: %+v", qs)
@@ -123,7 +123,7 @@ func TestSurveyOptionRuleStep(t *testing.T) {
 	}
 	// A different visitor can see both choices. Local rules must remain editable
 	// and the first visit must not have pruned the shared in-list or code.
-	qs = d.step(last, map[string]string{"seen.hall": "yes", "seen.yard": "no"}).Page.Questions
+	qs = d.step(last, map[string]string{"seen.hall": "yes", "seen.yard": "no"}, surveyOrder[int]{}).Page.Questions
 	if len(qs) != 4 || len(qs[1].Options) != 2 || len(qs[3].When.Value.([]any)) != 2 || d.Pages[1].Questions[1].Options[1].Code.value != 96 {
 		t.Fatalf("changed the frozen definition or hid local choices: %+v", qs)
 	}

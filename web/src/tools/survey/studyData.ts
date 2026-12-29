@@ -10,11 +10,15 @@ const codes = { 96: "记不清或不确定", 97: "无法判断", 98: "未触发"
 function variables(definition: SurveyDefinition) {
   const fields = new Set<string>();
   const scores = new Set<string>();
+  const orderedOptions = new Set<string>();
+  let orderedPages = 0;
   function add({ pages }: SurveyEdition) {
     const prose = new Set<string>();
     for (const page of pages) {
       for (const q of page.questions) {
         if (q.type === "material") continue;
+        if (q.shuffleGroup || q.shuffleOptions) orderedPages = Math.max(orderedPages, pages.length);
+        if (q.shuffleOptions) orderedOptions.add(q.id);
         if (q.rows) for (const row of q.rows) fields.add(answerKey(q, row));
         else fields.add(q.id);
         if (q.correct) scores.add(q.id);
@@ -24,16 +28,18 @@ function variables(definition: SurveyDefinition) {
     return prose;
   }
   const prose = { zh: add(definition), en: definition.english && add(definition.english) };
-  return { fields, scores, prose };
+  return { fields, scores, prose, orderedPages, orderedOptions };
 }
 
 // The CSV contains only restricted identifiers, numeric values and enums.
 // Neither respondent prose nor author-supplied labels enter spreadsheet cells.
 function table(batch: StudyBatch, definition: SurveyDefinition) {
-  const { fields, scores, prose } = variables(definition);
+  const { fields, scores, prose, orderedPages, orderedOptions } = variables(definition);
   const header = ["record", "purpose", "revision", "language", "client", "variant", "duration_ms", "assigned_ms", "shown_ms", "quote", "score"];
   for (const key of scores) header.push(`score.${key}`);
   for (const key of fields) header.push(`value.${key}`, `status.${key}`, `code.${key}`);
+  for (let i = 1; i <= orderedPages; i++) header.push(`order.page.${i}`);
+  for (const key of orderedOptions) header.push(`order.options.${key}`);
   const lines = [`\ufeff${header.join(",")}\r\n`];
   return {
     append(records: SurveyRecord[]) {
@@ -46,6 +52,12 @@ function table(batch: StudyBatch, definition: SurveyDefinition) {
           const value = prose[record.language]?.has(key) ? undefined : item?.value;
           row.push(Array.isArray(value) ? value.join("|") : value, item?.status, item?.code);
         }
+        for (let i = 0; i < orderedPages; i++) {
+          const page = record.order?.pages[i];
+          row.push(page?.length === 0 ? "[]" : page?.join("|"));
+        }
+        const options = record.order?.options;
+        for (const key of orderedOptions) row.push(options && Object.hasOwn(options, key) ? options[key].join("|") : undefined);
         lines.push(row.join(",") + "\r\n");
       }
     },

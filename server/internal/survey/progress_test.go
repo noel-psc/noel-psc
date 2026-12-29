@@ -64,7 +64,7 @@ func TestSurveyProgressLocalConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := store.SurveyAttempt{PageIndex: 2, Revision: 3}
-	step := d.step(last, map[string]string{"start": "2", "stops.near": "tree,sea", "recall": "2", "view.sky": "yes"})
+	step := d.step(last, map[string]string{"start": "2", "stops.near": "tree,sea", "recall": "2", "view.sky": "yes"}, surveyOrder[int]{})
 	qs := step.Page.Questions
 	if len(qs) != 3 || qs[1].When.Question != "recall" || qs[1].When.Op != "lte" || len(qs[1].Rows) != 1 || qs[1].Rows[0].When.Op != "" || qs[2].When.Question != "recall" {
 		t.Fatalf("mixed page predicates were not reduced: %+v", qs)
@@ -81,7 +81,7 @@ func TestSurveyProgressLocalConditions(t *testing.T) {
 			t.Fatalf("leaked %s in %s", private, raw)
 		}
 	}
-	inactive := d.step(last, map[string]string{"start": "5"}).Page.Questions
+	inactive := d.step(last, map[string]string{"start": "5"}, surveyOrder[int]{}).Page.Questions
 	if len(inactive) != 2 || inactive[1].ID != "reason" || inactive[1].When.Question != "recall" {
 		t.Fatalf("a suppressed block was still available as a local condition: %+v", inactive)
 	}

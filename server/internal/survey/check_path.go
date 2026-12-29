@@ -25,6 +25,8 @@ type checkItem struct {
 	Type        string `json:"type,omitempty"`
 	Required    bool   `json:"required,omitempty"`
 	OptionsHash string `json:"optionsHash,omitempty"`
+	GroupHash   string `json:"groupHash,omitempty"`
+	SlotsHash   string `json:"slotsHash,omitempty"`
 	Special     string `json:"special,omitempty"`
 	Code        int    `json:"code,omitempty"`
 	Scale       int    `json:"scale,omitempty"`
@@ -95,6 +97,24 @@ func (q *question) checkQuestion(answers map[string]string) (optionsHash, conten
 		contentHash = checkContent(contentHash, opt.ID, *opt.Title, opt.Marks, opt.Image)
 	}
 	return httpx.HashToken(ids.String()), contentHash
+}
+
+// Compare eligible slots in the frozen edition, never a trial's draw. The
+// order in which the author selected options is immaterial to the rule.
+func (q *question) checkShuffle(page, slot int) (groupHash, slotsHash string) {
+	if q.ShuffleGroup.set {
+		groupHash = httpx.HashToken(fmt.Sprintf("%d:%d:%s", page, slot, q.ShuffleGroup.value))
+	}
+	if q.ShuffleOptions.set {
+		var slots strings.Builder
+		for i := range q.Options {
+			if id := q.Options[i].ID; slices.Contains(q.ShuffleOptions.value, id) {
+				fmt.Fprintf(&slots, "%d:%s,", i, id)
+			}
+		}
+		slotsHash = httpx.HashToken(slots.String())
+	}
+	return groupHash, slotsHash
 }
 
 func (q *question) checkMaterial(visible bool, variant string) checkItem {
@@ -177,6 +197,7 @@ func tracePath(d definition, variant string, input map[string]any) (checkExpecta
 			if visible {
 				optionsHash, contentHash = q.checkQuestion(answers)
 			}
+			start := len(items)
 			for j := range q.fieldCount() {
 				f := q.field(j)
 				if !visible || f.row != nil && !f.row.When.matches(answers) {
@@ -192,6 +213,12 @@ func tracePath(d definition, variant string, input map[string]any) (checkExpecta
 					issue = err
 				}
 				items = append(items, item)
+			}
+			if q.ShuffleGroup.set || q.ShuffleOptions.set {
+				group, slots := q.checkShuffle(pageIndex, i)
+				for j := start; j < len(items); j++ {
+					items[j].GroupHash, items[j].SlotsHash = group, slots
+				}
 			}
 		}
 		// Crossing a lock also seals earlier pages back to the previous lock.
@@ -262,6 +289,12 @@ func comparePath(d definition, variant string, input map[string]any, expected ch
 			continue
 		}
 		delete(prior, item.Key)
+		if old.GroupHash != item.GroupHash {
+			add("随机题序设置已改变")
+		}
+		if old.SlotsHash != item.SlotsHash {
+			add("随机选项设置已改变")
+		}
 		if old.State != item.State || old.Required != item.Required {
 			add(old.description() + " → " + item.description())
 		}

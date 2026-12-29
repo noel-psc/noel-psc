@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   AlignLeft, ArrowDown, ArrowUp, Check, CircleDot, Copy, Ellipsis, FileText, GitBranch,
-  GripVertical, Image, ListChecks, ListOrdered, Plus, SquareCheck, Star, Table2, TextCursorInput, Trash2, X,
+  GripVertical, Image, ListChecks, ListOrdered, Plus, Shuffle, SquareCheck, Star, Table2, TextCursorInput, Trash2, X,
 } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { SurveyDefinition, SurveyDraft, SurveyOption, SurveyQuestion, SurveyRow } from "./api";
 import { ReuseQuestions } from "./ReuseQuestions";
+import { ShuffleSettings } from "./ShuffleSettings";
 import { insertionIssue, makeQuestion, questionLimit } from "./choiceEditing";
 import { editBody, removeAlternative, retitle, type ContentKind } from "./contentEditing";
 import { AttachedImage, SurveyContentEditor } from "./SurveyContentEditor";
@@ -82,11 +83,13 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
   const scroll = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Panel>();
   const [reuse, setReuse] = useState<{ page: number; offset: number }>();
+  const [shuffle, setShuffle] = useState<{ page: number; offset?: number }>();
   const [content, setContent] = useState<{ index: number; kind: ContentKind; at: number }>();
   const [issue, report] = useState("");
   const [remove, setRemove] = useState<Removal>();
   const { concealed, error } = useWorkspace();
   const visible = !concealed && !error;
+  if (shuffle && !visible) setShuffle(undefined);
   const count = questions.length;
   const full = count >= questionLimit;
   const remaining = maxFields - answerFieldCount(questions);
@@ -136,11 +139,12 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
       report(next);
       return;
     }
-    close();
-    report("");
-    edit.changeQuestions(next, { removeFrom, insertInto, target: { field: questions[from].id, grip: true } });
+    if (edit.changeQuestions(next, { removeFrom, insertInto, target: { field: questions[from].id, grip: true }, report })) {
+      close();
+      report("");
+    }
   }
-  const { grip, landing, floating } = useQuestionDrag(questions, reorder);
+  const { grip, landing, floating } = useQuestionDrag(questions, reorder, pages, pageOf);
   function marker(at: number, page: number) {
     if (!landing || landing.gap !== at || landing.to === landing.from || pageOf(landing.to) !== page) return;
     return landing.error ? "blocked" : "valid";
@@ -189,6 +193,10 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
       }}>
       <p><bdi>{(option ?? row ?? q).title.trim() || `未填写的${label}`}</bdi></p>
       {losesKey && <p>{option && "这是本题的正确选项。"}删除后将取消本题计分。</p>}
+      {!option && !row && q.shuffleGroup && !next.questions.some(item => item.shuffleGroup === q.shuffleGroup) &&
+        <p>这组只有两题。删除后会解除这组的随机题序设置。</p>}
+      {option && q.shuffleOptions && !next.questions[index].shuffleOptions &&
+        <p>本题只有两个选项参与随机。删除后会解除本题的随机选项设置。</p>}
       {q.alternative !== undefined && <p>两份正文都会从本版草稿中删除。</p>}
       {q.quote && <p>本题也会从匿名摘引范围中移除。</p>}
       {!option && !row && pages.length > 1 && pages[pageOf(index)].questions.length === 1 &&
@@ -240,6 +248,11 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
         close();
         setContent({ index, kind: "title", at: 0 });
       }}><Image size={17} aria-hidden/>图文设置</button>
+      {(q.type === "single" || q.type === "multiple") && <button type="button" className="sq-item"
+        aria-label="随机选项" aria-haspopup="dialog" onClick={() => {
+          close();
+          setShuffle({ page, offset: index - starts[page] });
+        }}><Shuffle size={17} aria-hidden/>随机选项{q.shuffleOptions && <small>已选 {q.shuffleOptions.length} 项</small>}</button>}
       {q.type !== "material" && <QuestionLabel edit={edit} index={index}/>}
       <StudySettings edit={edit} index={index} close={close} removeAlternative={() => {
         close();
@@ -348,7 +361,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
       <EditionTitle edit={edit} visible={visible} report={report}/>
       <p className="sr-only" id="sq-drag-help">拖动换序，或聚焦后按上下方向键移动。按 Escape 取消拖动。</p>
       {pages.map((page, p) => <div className="sq-page" key={p}>
-        <PageHeading edit={edit} at={p} report={report} visible={visible}/>
+        <PageHeading edit={edit} at={p} report={report} visible={visible} shuffle={() => setShuffle({ page: p })}/>
         <ol className="sq-questions">
           {page.questions.map((question, i) => renderQuestion(question, starts[p] + i, p))}
         </ol>
@@ -372,6 +385,7 @@ export function SurveyEditor({ edit, compact, definition, draft, onUnauthorized 
       <button type="button" className="sq-tool" onClick={() => report("")} aria-label="关闭提示"><X size={17}/></button>
     </div>}
     {visible && panel && menu(panel)}
+    {visible && shuffle && <ShuffleSettings {...shuffle} edit={edit} close={() => setShuffle(undefined)}/>}
     {content && <SurveyContentEditor key={`${edit.language}:${questions[content.index].id}`}
       question={questions[content.index]} block={blockLabel(questions, content.index)} kind={content.kind} at={content.at}
       otherImages={imageCount(questions) - imageCount([questions[content.index]])} visible={visible}

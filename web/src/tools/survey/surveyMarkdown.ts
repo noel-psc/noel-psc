@@ -48,6 +48,7 @@ function unexpected(text: string, line: number): never {
   else if (text.startsWith("> lock")) hint = "锁答标记只写一行 > lock，紧跟在非末页页名的下一行。";
   else if (text.startsWith("> english") || text.startsWith("#")) hint = "英文版只能写一次，用 > english 开始，下一行紧接 # 英文卷名。";
   else if (text.startsWith("> correct") || text.startsWith("> quote")) hint = "计分或摘引设置只能写一次，请在题干和条件后、选项前写 > correct 选项标识 或 > quote。";
+  else if (text.trimStart().startsWith("> shuffle")) hint = "随机设置请顶格写在题号、条件、限选、计分或摘引之后，图文设置、选项和正文之前。可写「> shuffleGroup sights」和「> shuffleOptions east,west」，各限一行。";
   else if (contentKeys.some(key => text.trimStart().startsWith(`> ${key}`))) hint = "图文设置请写在题号、条件和其他设置后，选项或正文前。选项和行的设置缩进两个空格，行内特殊选项缩进四个空格。";
   else if (text.startsWith("> alternative")) hint = "两份材料正文之间单独写一行 > alternative，正文每行都以竖线和空格开头。";
   else if (text.trimStart().startsWith("> label")) hint = "原卷题号只能写一次，请在题干下一行顶格写「> label P2(b).」，放在显示条件和其他设置前。";
@@ -148,6 +149,17 @@ export function readSurveyMarkdown(text: string): FileSource {
     } else if (line === "> quote") {
       lines.set(`${path}.quote`, row);
       q.quote = true;
+      line = nextLine();
+    }
+    while (line?.startsWith("> shuffle")) {
+      const setting = /^> (shuffleGroup|shuffleOptions) (\S+)$/.exec(line);
+      if (!setting) unexpected(line, row);
+      const [, key, value] = setting;
+      const at = `${path}.${key}`;
+      if (Object.hasOwn(q, key)) throw new SurveyFileError(`随机设置 ${key} 重复，请只保留一行。`, at, row);
+      lines.set(at, row);
+      if (key === "shuffleGroup") q.shuffleGroup = value;
+      else q.shuffleOptions = value.split(",", optionLimit + 1);
       line = nextLine();
     }
     readContent(q, path);
@@ -286,6 +298,8 @@ function writePage(lines: string[], page: SurveyPage) {
     if (q.maxSelections !== undefined) lines.push(`> max ${q.maxSelections}`);
     if (q.correct) lines.push(`> correct ${q.correct}`);
     if (q.quote) lines.push("> quote");
+    if (q.shuffleGroup) lines.push(`> shuffleGroup ${q.shuffleGroup}`);
+    if (q.shuffleOptions) lines.push(`> shuffleOptions ${q.shuffleOptions.join(",")}`);
     writeContent(lines, q);
     if (q.options) {
       for (const option of q.options) {

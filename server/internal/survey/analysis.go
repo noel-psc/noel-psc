@@ -25,6 +25,7 @@ type analysisRecord struct {
 	Quote      string                   `json:"quote"`
 	Scores     map[string]int           `json:"scores"`
 	Score      int                      `json:"score"`
+	Order      *surveyOrder[string]     `json:"order,omitempty"`
 	Fields     map[string]analysisField `json:"fields"`
 }
 
@@ -85,6 +86,11 @@ func analysisRecords(d definition, rows []store.SurveyStudyRecordsRow, answers [
 		}
 		if row.ShownAt != 0 {
 			r.ShownMs = new(row.ShownAt - row.StartedAt)
+		}
+		if row.DisplayOrder != "" {
+			if err := json.Unmarshal([]byte(row.DisplayOrder), &r.Order); err != nil {
+				return nil, err
+			}
 		}
 		if err := json.Unmarshal([]byte(row.Scores), &r.Scores); err != nil {
 			return nil, err

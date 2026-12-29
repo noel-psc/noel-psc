@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from "react";
-import type { SurveyQuestion } from "./api";
-import { moveConflict } from "./questionOrder";
+import type { SurveyPage, SurveyQuestion } from "./api";
+import { groupQuestions, moveConflict, moveQuestion } from "./questionOrder";
+import { shuffleIssue } from "./shuffle";
 
 type Landing = { from: number; gap: number; to: number; error?: string };
 
@@ -14,7 +15,8 @@ function captureSwipe(button: HTMLButtonElement | null) {
   return () => button.removeEventListener("touchmove", dragOnly);
 }
 
-export function useQuestionDrag(questions: SurveyQuestion[], reorder: (from: number, to: number) => void) {
+export function useQuestionDrag(questions: SurveyQuestion[], reorder: (from: number, to: number) => void,
+  pages: SurveyPage[], pageOf: (index: number) => number) {
   const [landing, setLanding] = useState<Landing>();
   const stop = useRef<() => void>(undefined);
   const floating = useRef<HTMLDivElement>(null);
@@ -47,6 +49,14 @@ export function useQuestionDrag(questions: SurveyQuestion[], reorder: (from: num
       });
     }
 
+    const grouped = questions.some(q => q.shuffleGroup);
+    function conflict(to: number) {
+      if (!grouped) return moveConflict(questions, from, to);
+      const next = moveQuestion(questions, from, to);
+      if (typeof next === "string") return next;
+      return shuffleIssue(groupQuestions(pages, next, { removeFrom: pageOf(from), insertInto: pageOf(to) }))?.message;
+    }
+
     function locate() {
       const inside = x >= bounds.left && x < bounds.right && y >= bounds.top && y <= bounds.bottom;
       const localY = y - bounds.top + scroller.scrollTop;
@@ -55,7 +65,7 @@ export function useQuestionDrag(questions: SurveyQuestion[], reorder: (from: num
       if (!inside) gap = -1;
       if (gap === current?.gap) return;
       const to = gap > from ? gap - 1 : gap;
-      current = { from, to, gap, error: inside ? moveConflict(questions, from, to) : "移出编辑区，松开取消" };
+      current = { from, to, gap, error: inside ? conflict(to) : "移出编辑区，松开取消" };
       setLanding(current);
     }
 

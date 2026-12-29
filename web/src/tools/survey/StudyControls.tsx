@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { FileText, Plus, Trash2 } from "lucide-react";
+import { Check, FileText, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { TextField } from "./QuestionFields";
 import { mergeWithPrevious } from "./questionOrder";
-import { blockLabel, questionLabelLimit } from "./surveyModel";
+import { blockLabel, questionCount, questionLabelLimit } from "./surveyModel";
 import type { SurveyEditing } from "./useSurveyEditing";
 
 interface HeadingProps {
@@ -33,9 +33,10 @@ export function EditionTitle({ edit, visible, report }: HeadingProps) {
   </div>;
 }
 
-export function PageHeading({ edit, at, report, visible }: HeadingProps & { at: number }) {
+export function PageHeading({ edit, at, report, visible, shuffle }: HeadingProps & { at: number; shuffle: () => void }) {
   const { pages, title } = edit.edition;
   const page = pages[at];
+  const shuffled = page.questions.some(q => q.shuffleGroup);
   const field = `page:${at}`;
   const [merging, setMerging] = useState(false);
   function merge() {
@@ -49,10 +50,15 @@ export function PageHeading({ edit, at, report, visible }: HeadingProps & { at: 
     <TextField field={field} label={at ? `第 ${at + 1} 页标题` : "页标题"} hint="页标题" value={page.title} limit={100}
       change={value => edit.changeEdition({ title, pages: pages.with(at, { ...page, title: value }) }, { typing: field })}
       report={report}/>
-    {!at && !edit.hasEnglish && <button className="sq-action" title="复制中文版作为起稿，需自行翻译"
-      onClick={() => edit.switchLanguage("en")}><Plus size={15}/>建立英文版</button>}
-    {at > 0 && <button className="sq-action" aria-label={`第 ${at + 1} 页与上页合并`} disabled={pages[at - 1].lockAfter}
-      onClick={() => setMerging(true)}>与上页合并</button>}
+    <div className="sq-page-actions">
+      {questionCount(page.questions) >= 2 && <button type="button" className="sq-action sq-shuffle-open"
+        aria-label={`第 ${at + 1} 页随机题序`} aria-haspopup="dialog" title={shuffled ? "已设置随机题序" : undefined}
+        onClick={shuffle}>{shuffled && <Check size={15} aria-hidden/>}随机题序</button>}
+      {!at && !edit.hasEnglish && <button className="sq-action" title="复制中文版作为起稿，需自行翻译"
+        onClick={() => edit.switchLanguage("en")}><Plus size={15}/>建立英文版</button>}
+      {at > 0 && <button className="sq-action" aria-label={`第 ${at + 1} 页与上页合并`} disabled={pages[at - 1].lockAfter}
+        onClick={() => setMerging(true)}>与上页合并</button>}
+    </div>
     {visible && merging && <ConfirmDialog title={`第 ${at + 1} 页与上页合并？`} confirmLabel="合并两页" danger
       onClose={() => setMerging(false)} onConfirm={merge}>
       <p>第 {at + 1} 页的内容会接在第 {at} 页末尾，移除这条分页线和页标题「{page.title.trim() || "未命名"}」。</p>

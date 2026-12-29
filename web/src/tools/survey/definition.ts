@@ -2,6 +2,7 @@ import type { SurveyDefinition, SurveyRow } from "./api";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError } from "./fileSource";
 import { typeNames } from "./questionLabels";
+import { shuffleIssue } from "./shuffle";
 import { isGridType, isMultipleType } from "./core/fields";
 import {
   materialLimit, maxFields, maxImages, maxPages, maxRows, maxScale,
@@ -238,7 +239,7 @@ function checkRows(value: unknown, path: string, label: string, type: string, op
 function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Context) {
   const q = fields(raw, path, [
     "id", "type", "title", "label", "required", "options", "when", "rows", "body", "maxSelections", "alternative", "correct", "quote",
-    "marks", "image", "bodyMarks", "alternativeMarks", "alternativeImage",
+    "shuffleGroup", "shuffleOptions", "marks", "image", "bodyMarks", "alternativeMarks", "alternativeImage",
   ]);
   const type = q.type;
   let label = type === "material" ? `材料 ${++ctx.materials}` : `第 ${ctx.ids.size + 1 - ctx.materials} 题`;
@@ -281,6 +282,18 @@ function checkQuestion(raw: unknown, path: string, pageIndex: number, ctx: Conte
   }
   if (q.quote !== undefined && (ctx.version !== 3 || (type !== "short" && type !== "long") || q.quote !== true)) {
     throw new SurveyFileError(`${label}的摘引设置无效。第 3 版短答或长答题的 quote 可填 true 或省略。`, `${path}.quote`);
+  }
+  if (q.shuffleGroup !== undefined) {
+    if (ctx.version !== 3) throw new SurveyFileError(`${label}的随机题序需要第 3 版问卷。`, `${path}.shuffleGroup`);
+    checkId(q.shuffleGroup, `${path}.shuffleGroup`, `${label}的随机组`);
+  }
+  if (q.shuffleOptions !== undefined) {
+    const at = `${path}.shuffleOptions`;
+    if (ctx.version !== 3) throw new SurveyFileError(`${label}的随机选项需要第 3 版问卷。`, at);
+    if (!Array.isArray(q.shuffleOptions) || q.shuffleOptions.length > optionLimit) {
+      throw new SurveyFileError(`${label}的随机选项请用数组列出，最多 ${optionLimit} 项。`, at);
+    }
+    for (const [i, id] of q.shuffleOptions.entries()) checkId(id, `${at}[${i}]`, `${label}第 ${i + 1} 个随机选项`);
   }
   if (q.alternative !== undefined && (ctx.version !== 3 || type !== "material" || q.when !== undefined || !pageIndex || ctx.hasAlternative)) {
     throw new SurveyFileError(`${label}不能设置第二份正文。第 3 版每个语言版本限一份随机材料，须放在第二页或之后，且不能有显示条件。`, `${path}.alternative`);
@@ -340,6 +353,8 @@ function checkEdition(edition: Record<string, unknown>, prefix: string, version:
     }
   }
   if (!ctx.previous.size) throw new SurveyFileError("问卷只有阅读材料，请至少添加一道可作答的题目。", `${prefix}pages[0].questions`);
+  const issue = shuffleIssue(pages);
+  if (issue) throw new SurveyFileError(issue.message, prefix + issue.path);
 }
 
 // File exchange and publication require a complete definition. Interactive editing

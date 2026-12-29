@@ -5,6 +5,7 @@ import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyBatch, type SurveyDefinition, type SurveyStudyStats } from "./api";
 import { purposeNames, studyFile, type StudyFileFormat } from "./studyData";
 import { saveSurveyFile } from "./saveSurveyFile";
+import { hasShuffle } from "./shuffle";
 
 interface ExportProps {
   code: string;
@@ -65,6 +66,8 @@ function StudyDownload({ code, batch, definition, onUnauthorized, close }: Expor
         <span>{files[key][0]}<small>{files[key][1]}</small></span>
       </label>)}
     </fieldset>
+    {format !== "quotes" && (hasShuffle(definition) || definition.english && hasShuffle(definition.english)) &&
+      <p className="survey-batch-note">启用随机顺序的版本会列出每份答卷的最终题序和选项顺序，不含改答前的分支。</p>}
     <p className="survey-batch-note">文件保存到本机后不再受工作台口令保护。摘引许可不代表可以转发答卷。</p>
     {error && <p role="alert" className="workspace-error">{error}</p>}
     <div className="survey-batch-row mt-4">

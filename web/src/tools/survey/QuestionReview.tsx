@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { SurveyQuestion } from "./api";
 import { conditionText, typeNames } from "./questionLabels";
 import { FormattedText, SurveyFigure } from "./SurveyContent";
+import { blockPosition } from "./surveyModel";
 
 function MaterialReview({ question: q }: { question: SurveyQuestion }) {
   const [second, setSecond] = useState(false);
@@ -16,6 +17,16 @@ function MaterialReview({ question: q }: { question: SurveyQuestion }) {
   </div>;
 }
 
+function shufflePeers(question: SurveyQuestion, questions: SurveyQuestion[]) {
+  const peers: string[] = [];
+  for (const [index, other] of questions.entries()) {
+    if (other.id === question.id || other.shuffleGroup !== question.shuffleGroup) continue;
+    const { label, number } = blockPosition(questions, index);
+    peers.push(other.label ? `${label}（第 ${number} 题）` : label);
+  }
+  return peers.join("、");
+}
+
 export function QuestionReview({ question: q, questions }: { question: SurveyQuestion; questions: SurveyQuestion[] }) {
   return <>
     {q.type === "material" ? <small>{q.alternative !== undefined ? "阅读材料，每人随机看到一份正文" : "阅读材料，不计入题数"}</small> : <small>
@@ -24,11 +35,13 @@ export function QuestionReview({ question: q, questions }: { question: SurveyQue
       {q.quote && "，提交时征求匿名摘引许可"}
     </small>}
     {q.when && <p className="survey-file-rule"><bdi>{conditionText(q.when, questions)}</bdi></p>}
+    {q.shuffleGroup && <p className="survey-file-rule">与<bdi>{shufflePeers(q, questions)}</bdi>随机交换位置</p>}
     {q.type === "material" ? <MaterialReview question={q}/> : q.image && <SurveyFigure image={q.image}/>}
     {q.options && <ul>{q.options.map((o, column) => <li key={o.id}>
       {q.type === "scale" && o.title.trim() !== String(column + 1) && `${column + 1} 分　`}
       <bdi><FormattedText text={o.title} marks={o.marks}/></bdi>{o.exclusive && "（互斥，只能单独选）"}
       {o.code && `（分析码 ${o.code}）`}{q.correct === o.id && "（正确答案，1 分）"}
+      {q.shuffleOptions?.includes(o.id) && "（随机换位）"}
       {o.image && <SurveyFigure image={o.image}/>}
       {o.when && <p className="survey-file-rule"><bdi>{conditionText(o.when, questions)}</bdi></p>}
     </li>)}</ul>}

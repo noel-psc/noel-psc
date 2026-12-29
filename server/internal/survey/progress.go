@@ -119,12 +119,21 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 		if in.Client.set {
 			client = in.Client.value
 		}
+		order, err := d.drawOrder(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := order.encode()
+		if err != nil {
+			return nil, err
+		}
 		if err := q.CreateSurveyAttempt(ctx, store.CreateSurveyAttemptParams{
 			SessionHash: move.SessionHash, BatchID: b.ID, Language: inv.language, RecordID: "r_" + id, StartedAt: now, Client: client,
+			DisplayOrder: raw,
 		}); err != nil {
 			return nil, err
 		}
-		return d.step(store.SurveyAttempt{Revision: 1}, nil), nil
+		return d.step(store.SurveyAttempt{Revision: 1}, nil, order), nil
 	}
 	if err != nil {
 		return nil, err
@@ -160,12 +169,18 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 		}
 		return receipt{Receipt: prior.Receipt, SubmittedAt: timestamp(prior.SubmittedAt)}, nil
 	}
+	var order surveyOrder[int]
+	if a.DisplayOrder != "" {
+		if err := json.Unmarshal([]byte(a.DisplayOrder), &order); err != nil {
+			return nil, err
+		}
+	}
 	var answers map[string]string
 	if err := json.Unmarshal([]byte(a.Answers), &answers); err != nil {
 		return nil, err
 	}
 	if replay || in.Action == "start" || in.Action == "resume" {
-		return d.step(a, answers), nil
+		return d.step(a, answers, order), nil
 	}
 	if in.Action == "shown" {
 		if !d.Pages[a.PageIndex].hasAssignment() {
@@ -178,7 +193,7 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 			}
 			a.ShownAt = now
 		}
-		return d.step(a, answers), nil
+		return d.step(a, answers, order), nil
 	}
 	if err := d.applyMove(&a, answers, in); err != nil {
 		return nil, err
@@ -187,6 +202,10 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 		return nil, err
 	}
 	if in.Action == "submit" {
+		a.DisplayOrder, err = d.finalOrder(order, answers).encode()
+		if err != nil {
+			return nil, err
+		}
 		return d.complete(ctx, q, a, answers, in.Quote.value, move.PayloadHash, now)
 	}
 	if in.Action == "next" && a.Variant == "" && d.Pages[a.PageIndex].hasAssignment() {
@@ -208,7 +227,7 @@ func (inv invitation) advance(ctx context.Context, q *store.Queries, in progress
 		return nil, err
 	}
 	a.Revision++
-	return d.step(a, answers), nil
+	return d.step(a, answers, order), nil
 }
 
 func (d definition) applyMove(a *store.SurveyAttempt, answers map[string]string, in progressRequest) error {
@@ -231,7 +250,7 @@ func (d definition) applyMove(a *store.SurveyAttempt, answers map[string]string,
 		if index != len(d.Pages)-1 {
 			return invalid("请在最后一页交卷")
 		}
-		if in.Quote.set && len(d.quoteTitles()) == 0 {
+		if in.Quote.set && !d.hasQuote() {
 			return invalid("这份问卷没有可摘引的题目")
 		}
 	}
@@ -309,7 +328,7 @@ func (d definition) complete(ctx context.Context, q *store.Queries, a store.Surv
 	}
 	n, err := q.CompleteSurveyAttempt(ctx, store.CompleteSurveyAttemptParams{
 		SessionHash: a.SessionHash, Revision: a.Revision, ResponseID: sql.NullInt64{Int64: id, Valid: true},
-		QuoteChoice: quote, Scores: string(raw),
+		QuoteChoice: quote, Scores: string(raw), DisplayOrder: a.DisplayOrder,
 	})
 	return result, checkProgressWrite(n, err)
 }

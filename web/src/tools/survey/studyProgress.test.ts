@@ -216,7 +216,7 @@ it("previews final eligibility, special codes and objective scores without inven
     map_use: "ask", expectation: "Do not export", ferry: "uncertain", sign: "Old sign", stop: "pine", fare: "fee", shelter: "unsure",
     "clarity.time": "yes", "clarity.familiar": "unknown", compare: "1", suggestion: "  ",
   }, "en");
-  expect(previewRecord(questions, path, "en", "B", "allow")).toEqual({
+  expect(previewRecord(studyExample.english!, path, "en", "B", "allow")).toEqual({
     language: "en", variant: "B", quote: "allow", score: 1, scores: { stop: 1, fare: 0, shelter: 0 },
     fields: {
       map_use: { status: "answered", value: "ask" }, expectation: { status: "answered" },
@@ -237,7 +237,8 @@ it("preserves order for multi-select rows and does not mistake inherited names o
       rows: [{ id: "first", title: "第一天" }, { id: "last", title: "最后一天", when: { question: "constructor", op: "lte", value: 2 } }] },
   ];
   const path = answerPath(questions, { "topics.first": ["river", "city"], "topics.last": ["city"] });
-  expect(previewRecord(questions, path, "zh", "A")).toEqual({ language: "zh", quote: "unset", score: 0, scores: {}, fields: {
+  const edition = { title: "反馈", pages: [{ title: "主题", questions }] };
+  expect(previewRecord(edition, path, "zh", "A")).toEqual({ language: "zh", quote: "unset", score: 0, scores: {}, fields: {
     constructor: { status: "blank", code: 99 }, "topics.first": { status: "answered", value: ["city", "river"] },
     "topics.last": { status: "skipped", code: 98 },
   } });

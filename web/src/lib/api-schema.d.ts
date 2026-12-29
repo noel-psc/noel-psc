@@ -1576,6 +1576,10 @@ export interface components {
              * @enum {boolean}
              */
             quote?: true;
+            /** @description Private v3 group identifier within one edition. Two or more non-material questions swap only their own slots on one page without crossing a material. Every dependency must precede its consumer under all permutations. */
+            shuffleGroup?: string;
+            /** @description Private v3 set of interchangeable option IDs on single or multiple questions. Exclusive and coded options stay fixed. Shuffle before applying visibility conditions. */
+            shuffleOptions?: string[];
             when?: components["schemas"]["SurveyCondition"];
         };
         SurveyPage: {
@@ -1618,6 +1622,10 @@ export interface components {
              * @enum {boolean}
              */
             quote?: true;
+            /** @description Private v3 group identifier within one edition. Two or more non-material questions swap only their own slots on one page without crossing a material. Every dependency must precede its consumer under all permutations. */
+            shuffleGroup?: string;
+            /** @description Private v3 set of interchangeable option IDs on single or multiple questions. Exclusive and coded options stay fixed. Shuffle before applying visibility conditions. */
+            shuffleOptions?: string[];
             when?: components["schemas"]["SurveyCondition"];
         };
         SurveyEdition: {
@@ -1765,7 +1773,7 @@ export interface components {
             revision: number;
             /** @description Zero-based current page. */
             pageIndex: number;
-            /** @description Current edition and page only. No alternative, private codes, scoring key or quote flags. Earlier conditions are resolved by the server. */
+            /** @description Current edition and page in this attempt's assigned order. No alternative, shuffle settings, private codes, scoring key or quote flags. Earlier conditions are resolved by the server. */
             page: {
                 title: string;
                 /**
@@ -1830,6 +1838,15 @@ export interface components {
             items: components["schemas"]["SurveyRecord"][];
             nextBefore?: number;
         };
+        /** @description Final eligible path of a randomized edition, not an interaction log. Never includes credentials, question text or earlier branches. */
+        SurveyOrder: {
+            /** @description Visible question and material IDs by page in display order. Empty pages keep their position. */
+            pages: string[][];
+            /** @description For each visible question with shuffleOptions, all eligible option IDs in display order, including fixed choices. */
+            options: {
+                [key: string]: string[];
+            };
+        };
         SurveyRecord: {
             /** @description Stable opaque analysis ID unrelated to the receipt or session. */
             id: string;
@@ -1852,6 +1869,7 @@ export interface components {
                 [key: string]: 0 | 1;
             };
             score: number;
+            order?: components["schemas"]["SurveyOrder"];
             fields: {
                 [key: string]: {
                     /** @enum {string} */

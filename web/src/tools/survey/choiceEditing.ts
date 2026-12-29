@@ -7,7 +7,7 @@ export const optionLimit = 30;
 export const questionLimit = 40;
 
 function needsVersionThree(q: SurveyQuestion) {
-  return q.label !== undefined || q.alternative !== undefined || q.correct || q.quote || q.marks || q.image || q.bodyMarks ||
+  return q.shuffleGroup || q.shuffleOptions || q.label !== undefined || q.alternative !== undefined || q.correct || q.quote || q.marks || q.image || q.bodyMarks ||
     q.options?.some(option => option.code || option.when || option.marks || option.image) ||
     q.rows?.some(row => row.marks || row.image || row.special?.code || row.special?.marks || row.special?.image);
 }
@@ -52,7 +52,11 @@ export function makeQuestion(model: Model, language: SurveyLanguage = "zh"): Sur
   const id = `q_${crypto.randomUUID().replaceAll("-", "")}`;
   // Row and option identities are scoped to their question. A new parent ID
   // isolates the copy while its own conditions still point to earlier blocks.
-  if (typeof model !== "string") return { ...model, id };
+  if (typeof model !== "string") {
+    const copy = { ...model, id };
+    delete copy.shuffleGroup;
+    return copy;
+  }
   const grid = isGridType(model);
   const choice = model === "single" || model === "multiple" || grid;
   const options = model === "scale" ? (language === "en"

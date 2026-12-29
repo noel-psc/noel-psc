@@ -62,6 +62,8 @@ type question struct {
 	AlternativeImage optional[illustration] `json:"alternativeImage,omitzero"`
 	Correct          optional[string]       `json:"correct,omitzero"`
 	Quote            optional[bool]         `json:"quote,omitzero"`
+	ShuffleGroup     optional[string]       `json:"shuffleGroup,omitzero"`
+	ShuffleOptions   optional[[]string]     `json:"shuffleOptions,omitzero"`
 }
 
 type options []option
@@ -288,6 +290,23 @@ func (o option) validCode(enabled bool) bool {
 }
 
 func (q *question) validateStudy(study, publish bool, previous map[string]answerField) error {
+	if q.ShuffleGroup.set && (!study || q.Type == "material" || !idPattern.MatchString(q.ShuffleGroup.value)) {
+		return invalid("随机组仅用于第 3 版的作答题，请核对组标识")
+	}
+	if q.ShuffleOptions.set {
+		ids := q.ShuffleOptions.value
+		if !study || q.Type != "single" && q.Type != "multiple" || len(ids) < 2 || len(ids) > len(q.Options) {
+			return invalid("随机选项仅用于第 3 版单选或多选题，至少选择两个普通选项")
+		}
+		var seen [maxOptions]bool
+		for _, id := range ids {
+			i := q.Options.index(id)
+			if i < 0 || seen[i] || q.Options[i].Exclusive.value || q.Options[i].Code.set {
+				return invalid("随机选项必须属于本题且不能重复，互斥项和带分析码的选项须保留原位")
+			}
+			seen[i] = true
+		}
+	}
 	if q.BodyMarks != nil && !q.Body.set || !q.Alternative.set && (q.AlternativeMarks != nil || q.AlternativeImage.set) {
 		return invalid("请先填写对应的材料正文，再设置正文样式或第二份插图")
 	}
@@ -376,7 +395,9 @@ func (d definition) validateEdition(publish bool) error {
 	previous := make(map[string]answerField)
 	allocated := false
 	images := 0
+	groups := make(map[string]groupBounds)
 	for index, p := range d.Pages {
+		segment := len(ids) + 1
 		if !validTitle(p.Title, 100, publish) || p.Questions == nil || publish && len(p.Questions) == 0 {
 			return invalid(fmt.Sprintf("请核对第 %d 页，页名最多 100 字，发布时不能留空页", index+1))
 		}
@@ -398,6 +419,19 @@ func (d definition) validateEdition(publish bool) error {
 			}
 			if err := item.validateStudy(study, publish, previous); err != nil {
 				return invalid(fmt.Sprintf("第 %d 项：%s", number, err))
+			}
+			if item.Type == "material" {
+				segment = number + 1
+			}
+			if group := item.ShuffleGroup.value; group != "" {
+				bounds, found := groups[group]
+				if !found {
+					bounds.first = number
+				} else if bounds.first < segment {
+					return invalid(fmt.Sprintf("第 %d 项与第 %d 项的随机组不能跨页或跨过阅读材料", bounds.first, number))
+				}
+				bounds.last = number
+				groups[group] = bounds
 			}
 			if item.Alternative.set {
 				if allocated || publish && index == 0 {
@@ -426,6 +460,9 @@ func (d definition) validateEdition(publish bool) error {
 	}
 	if len(previous) > maxFields || publish && len(previous) == 0 {
 		return invalid("每版最多有 200 个作答项，发布时至少有一个作答项")
+	}
+	if len(groups) != 0 {
+		return d.validateGroupDependencies(groups)
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { SurveyRecord } from "./api";
+import type { SurveyDefinition, SurveyRecord } from "./api";
 import { studyExample } from "./studyExample";
 import { studyFile } from "./studyData";
 
@@ -39,6 +39,35 @@ it("keeps equivalent variables together, different ones separate, and zero score
   expect(at(first, "code.clarity.familiar")).toBe("97");
   expect(at(first, "code.sign")).toBe("98");
   expect(at(first, "code.suggestion")).toBe("99");
+});
+
+it("preserves each edition's final question and option order without confusing an empty page with a missing one", () => {
+  const definition: SurveyDefinition = { format: "noel-survey/3", title: "路线", pages: [
+    { title: "出发", questions: [{ id: "ferry", type: "single", title: "如何到达", required: true, shuffleOptions: ["bus", "walk"], options: [
+      { id: "bus", title: "巴士" }, { id: "walk", title: "步行" }, { id: "unsure", title: "不确定", code: 96 },
+    ] }] },
+    { title: "步行", questions: [{ id: "constructor", type: "single", title: "鞋子", required: false,
+      when: { question: "ferry", op: "eq", value: "walk" }, shuffleOptions: ["boots", "trainers"],
+      options: [{ id: "boots", title: "靴子" }, { id: "trainers", title: "运动鞋" }] }] },
+  ], english: { title: "Trip", pages: [{ title: "Start", questions: [
+    { id: "arrival", title: "When?", type: "short", required: false },
+  ] }] } };
+  const first: SurveyRecord = { ...zh, fields: { ferry: { status: "answered", value: "bus" }, constructor: { status: "skipped", code: 98 } as const },
+    order: { pages: [["ferry"], []], options: { ferry: ["walk", "bus", "unsure"] } }, scores: {}, score: 0 };
+  const second: SurveyRecord = { ...en, fields: { arrival: { status: "blank", code: 99 } }, scores: {}, score: 0 };
+  const file = studyFile(batch, definition, "csv");
+  file.append([first]);
+  file.append([second]);
+  const [headers, ordered, fixed] = file.finish().join("").trim().split("\r\n").map(line => line.split(","));
+  expect(headers.slice(-4)).toEqual(["order.page.1", "order.page.2", "order.options.ferry", "order.options.constructor"]);
+  expect(ordered.slice(-4)).toEqual(["ferry", "[]", "walk|bus|unsure", ""]);
+  expect(fixed.slice(-4)).toEqual(["", "", "", ""]);
+  const json = studyFile(batch, definition, "json");
+  json.append([first, second]);
+  expect(JSON.parse(json.finish().join("")).records).toEqual([first, second]);
+  const quotes = studyFile(batch, definition, "quotes");
+  quotes.append([first, second]);
+  expect(quotes.finish().join("")).not.toContain("order");
 });
 
 it("keeps quoted prose out of spreadsheet cells even when a joined record contains it", () => {

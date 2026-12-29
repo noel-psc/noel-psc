@@ -1,0 +1,40 @@
+.sq-page-heading:has(.sq-shuffle-open) { flex-wrap: wrap; row-gap: 0; }
+.sq-page-heading:has(.sq-shuffle-open) .sq-line { flex: 1 1 5rem; }
+.sq-page-actions { display: flex; flex-wrap: wrap; justify-content: end; margin-left: auto; }
+.sq-page-actions:empty { display: none; }
+.sq-page-heading .sq-page-actions .sq-action { margin-left: 0; }
+.sq-action.sq-shuffle-open:has(svg) { color: var(--primary); }
+.sq-option-tools .sq-shuffle-mark { color: var(--primary); margin-inline-start: 6px; }
+
+.sq-shuffle { display: flex; flex-direction: column; gap: .75rem; }
+.sq-shuffle > p:not(.workspace-error), .sq-shuffle-tools { font-size: .875rem; color: var(--ink-muted); }
+.sq-shuffle-tools, .sq-shuffle footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; }
+.sq-shuffle-tools .site-input { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: .375rem; }
+.sq-shuffle-tools .sq-action { padding-inline: .375rem; }
+.sq-shuffle-tools .sq-action:enabled { color: var(--primary); }
+.sq-shuffle-tools .sq-action:last-child { margin-left: auto; }
+.sq-shuffle-slots {
+  list-style: none; padding: 0; max-height: clamp(8.25rem, 100dvh - 24rem, 30rem);
+  overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: .5rem;
+  border-block: 1px solid var(--border-subtle);
+}
+.sq-shuffle-slots label {
+  display: grid; grid-template-columns: 1.125rem minmax(0, 1fr) auto; align-items: baseline;
+  column-gap: .625rem; min-height: 44px; padding: .625rem .375rem; cursor: pointer;
+}
+.sq-shuffle-slots input { width: 1.125rem; height: 1.125rem; align-self: start; margin-top: .1875rem; }
+.sq-shuffle-slots bdi { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sq-shuffle-slots bdi:first-child, .sq-shuffle-slots small { font-size: .875rem; color: var(--ink-muted); }
+.sq-shuffle-slots bdi:first-child { margin-inline-end: .375rem; }
+.sq-shuffle-slots label:has(:disabled) { cursor: not-allowed; color: var(--ink-muted); }
+.sq-shuffle-slots label:has(:checked) { background: var(--primary-soft); }
+.sq-shuffle-slots label:has(:checked) bdi:first-child { color: var(--primary); font-weight: 600; }
+.sq-shuffle footer { justify-content: end; gap: .75rem; }
+@media (hover: hover) {
+  .sq-shuffle-slots label:has(:enabled:not(:checked)):hover { background: var(--surface-hover); }
+}
+@media (max-width: 380px) {
+  .sq-shuffle { gap: .5rem; }
+  .sq-shuffle-tools { column-gap: .25rem; }
+  .sq-shuffle-tools .sq-action { padding-inline: .25rem; }
+}

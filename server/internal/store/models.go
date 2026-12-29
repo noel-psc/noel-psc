@@ -200,21 +200,22 @@ type SurveyAnswer struct {
 }
 
 type SurveyAttempt struct {
-	SessionHash string
-	BatchID     string
-	Language    string
-	RecordID    string
-	StartedAt   int64
-	Revision    int64
-	PageIndex   int64
-	Answers     string
-	Variant     string
-	AssignedAt  int64
-	ShownAt     int64
-	ResponseID  sql.NullInt64
-	QuoteChoice string
-	Scores      string
-	Client      string
+	SessionHash  string
+	BatchID      string
+	Language     string
+	RecordID     string
+	StartedAt    int64
+	Revision     int64
+	PageIndex    int64
+	Answers      string
+	Variant      string
+	AssignedAt   int64
+	ShownAt      int64
+	ResponseID   sql.NullInt64
+	QuoteChoice  string
+	Scores       string
+	Client       string
+	DisplayOrder string
 }
 
 type SurveyBatch struct {

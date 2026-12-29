@@ -87,7 +87,8 @@ function Selection({ source, definition, edit, page, offset, close }: Destinatio
       <button type="button" className="sq-action" onClick={() => toggle(missing, true)}>补选前置题</button>
     </div>}
     {(failure || issue) && <p className="workspace-error" role="alert">{failure || issue}</p>}
-    <p className="survey-file-note">按原顺序插入{edit.hasEnglish && (edit.language === "en" ? "英文版" : "中文版")}第 {page + 1} 页，不带来源的分页和锁答。</p>
+    <p className="survey-file-note">按原顺序插入{edit.hasEnglish && (edit.language === "en" ? "英文版" : "中文版")}第 {page + 1} 页，不带来源的分页和锁答。
+      {questions.some(q => q.shuffleGroup && selected.has(q.id)) && "同一随机组选入两题以上时另成一组，只选一题则位置固定。"}</p>
     <footer>
       <span role="status">已选 {selected.size} 项</span>
       <button type="button" className="site-btn-secondary" onClick={close}>取消</button>

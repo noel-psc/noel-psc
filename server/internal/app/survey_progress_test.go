@@ -40,8 +40,9 @@ type progressTestPage struct {
 			Body     string           `json:"body"`
 			Rows     []jsontext.Value `json:"rows"`
 			Options  []struct {
-				ID    string `json:"id"`
-				Title string `json:"title"`
+				ID        string `json:"id"`
+				Title     string `json:"title"`
+				Exclusive bool   `json:"exclusive"`
 			} `json:"options"`
 		} `json:"questions"`
 	} `json:"page"`

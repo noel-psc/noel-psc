@@ -31,6 +31,9 @@ function conversionGuide() {
 > when rating_id <= 2 表示评分题不超过 2 分，阈值为 1–5 的整数。> when visits.river = once 表示单选题、单选矩阵行或量表行选中指定选项。> when visits.river in once,often 表示选中列出的任一项，也可用于多选。用 1–31 个不重复的选项标识，半角逗号分隔，不用题号、列序或文字。
 组合条件用 > when any: visits.river in once,often | visits.pier in once,often 表示满足任一，换成 all: 表示全部满足。写 2–8 条判断，用两侧各带一个空格的竖线分隔，不能嵌套。
 
+第 3 版只在原文明示随机顺序时添加设置，保留题目和选项原序。题号、条件、限选、计分或摘引之后，图文设置、选项或正文之前，每种设置顶格写一行。同组每题都写 > shuffleGroup sights，每组至少两道题，在同一语言版本内各组用不同标识。只交换组内位置，不跨页或跨阅读材料，材料不入组。无论怎样换序，每条判断的来源题都须排在引用它的题、行或选项之前。
+普通单选题和多选题可写 > shuffleOptions east,west，用半角逗号分隔至少两个不重复的本题选项标识，逗号两侧不留空格。只交换列出的选项，互斥项和带分析码的选项固定。计分题也可换序。先换序，再按前答筛选。
+
 第 3 版的样式与图片用独立的单行 JSON 标记，放在已有的题号、条件和设置之后。> marks [{"start":0,"end":2,"style":"bold"}] 表示标题或选项开头两个 Unicode 码点加粗；其他样式是 italic、underline。区间左闭右开、按顺序、不重叠。材料正文分别使用 > bodyMarks 和 > alternativeMarks。> image 后跟含本站私图 id、替代文字 alt 和可选图注 caption 的 JSON 对象；第二份正文用 > alternativeImage。选项和行的标记缩进两格，行内特殊选项缩进四格。没有本站图片标识时请列出待插图位置，不伪造标识，不写图床地址。原文中的 HTML、网址和 Markdown 标点按字面保留。
 
 以下示例仅供对照格式，请勿将示例内容混入问卷。
@@ -64,6 +67,7 @@ function Templates() {
       <button type="button" onClick={() => downloadSurvey(studyExample, "json")}><Download size={15}/>研究卷 JSON</button>
     </div>
     <p>第 3 版可在题干下一行写 <code>&gt; label P2(b).</code> 保留原卷题号。不计分的普通单选题可在选项下一行缩进两个空格写 <code>&gt; when visits.east = yes</code>，按前答显示该项。</p>
+    <p>第 3 版可在同页至少两题各写一行 <code>&gt; shuffleGroup sights</code> 随机交换题序，不能跨阅读材料。单选、多选题用 <code>&gt; shuffleOptions east,west</code> 指定换位选项。两种设置都顶格写在其他规则之后、图文和选项之前。</p>
     <p>请外部工具整理时，只附上脱敏且允许外发的文稿。私有计分键可在导入后补填。答卷分析包不能导入。</p>
     <button type="button" onClick={copy}><Copy size={15}/>{copied ? "已复制转换说明" : "复制转换说明"}</button>
     {manual && <label>浏览器未允许复制，请选中下方说明手动复制。
