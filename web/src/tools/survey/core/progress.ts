@@ -29,11 +29,12 @@ function header({ title, language, expiresAt, pageCount, style }: StudyHeader): 
   const value: StudyHeader = { title, language, expiresAt, pageCount };
   if (style) {
     const safe: SurveyStyle = {};
+    if (style.design === "album" || style.design === "walk" || style.design === "letter") safe.design = style.design;
     if (style.palette === "cyanotype" || style.palette === "letter") safe.palette = style.palette;
     if (style.font === "serif") safe.font = style.font;
     if (style.progress === "bar" || style.progress === "hidden") safe.progress = style.progress;
     if (style.layout === "focus") safe.layout = style.layout;
-    if (safe.palette || safe.font || safe.progress || safe.layout) value.style = safe;
+    if (safe.design || safe.palette || safe.font || safe.progress || safe.layout) value.style = safe;
   }
   return value;
 }

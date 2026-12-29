@@ -117,6 +117,19 @@ function QuotePermission({ english, pages, id }: { english: boolean; pages: Pagi
   </fieldset>;
 }
 
+// Position within this page, not an answer count. A conditional block can
+// appear or disappear without changing the server's page or lock boundary.
+function WalkPosition({ path, index, english }: { path: AnswerPath; index: number; english: boolean }) {
+  const count = path.visible.length;
+  if (count < 2) return null;
+  return <div className="survey-route">
+    <div aria-hidden="true" data-dense={count > 14 || undefined}>
+      {path.visible.map((block, i) => <i key={block.question.id} data-position={i < index ? "past" : i === index ? "here" : undefined}/>)}
+    </div>
+    <span>{english ? `Step ${index + 1} of ${count}` : `本页第 ${index + 1} / ${count} 步`}</span>
+  </div>;
+}
+
 interface FormProps {
   title: string;
   page: SurveyPage;
@@ -249,6 +262,7 @@ export function ResponseForm({ title, page, questions, language = "zh", look, pr
           <p>{english ? `Page ${pages.pageIndex + 1} of ${pages.pageCount}` : `第 ${pages.pageIndex + 1} / ${pages.pageCount} 页`}</p>
           {page.title.trim() && <PageTitle>{page.title}</PageTitle>}
         </div> : page.title.trim() && <PageTitle className="respondent-subtitle">{page.title}</PageTitle>}
+        {frame && look?.design === "walk" && look.progress !== "hidden" && <WalkPosition path={path} index={frame.index} english={english}/>}
         {visible.map((block, index) => {
           if (frame && index !== frame.index) return null;
           const { question } = block;

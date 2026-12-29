@@ -1540,6 +1540,11 @@ export interface components {
         };
         /** @description Frozen styling shared by both languages. Omission selects plain paper, default heading face and numeric progress. No arbitrary CSS or external resources. */
         SurveyStyle: {
+            /**
+             * @description Paper composition only. Omit for standard. Palette, heading, progress and interaction are stored independently, not inferred from the design.
+             * @enum {string}
+             */
+            design?: "album" | "walk" | "letter";
             /** @enum {string} */
             palette?: "cyanotype" | "letter";
             /**
@@ -1560,6 +1565,11 @@ export interface components {
         };
         /** @description Private version 3 release settings. Covers are extra placements visible before consent and may not reference any in-form illustration in either edition. An absent English cover never inherits the other one. */
         SurveyAppearance: {
+            /**
+             * @description Paper composition only. Omit for standard. Palette, heading, progress and interaction are stored independently, not inferred from the design.
+             * @enum {string}
+             */
+            design?: "album" | "walk" | "letter";
             /** @enum {string} */
             palette?: "cyanotype" | "letter";
             /**

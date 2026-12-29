@@ -175,9 +175,9 @@ it("reports A/B content, markings and replaced pictures without leaking private 
   const after = paper(rating);
   after.pages.push({ title: "看片", questions: [{ ...material, body: "序幕", alternative: "尾声", image: other,
     alternativeMarks: [{ style: "underline", start: 0, end: 1 }], alternativeImage: { ...image, caption: "另一场" } }] });
-  after.appearance = { cover: other, font: "serif", layout: "focus", palette: "letter", progress: "hidden" };
+  after.appearance = { cover: other, design: "album", font: "serif", layout: "focus", palette: "letter", progress: "hidden" };
   const diff = compareRevision(before, after);
-  expect(diff.sections[0].changes.map(c => c.after)).toEqual(expect.arrayContaining(["信笺", "宋体", "逐题", "隐藏"]));
+  expect(diff.sections[0].changes.map(c => c.after)).toEqual(expect.arrayContaining(["选片", "信笺", "宋体", "逐题", "隐藏"]));
   expect(diff.sections[1].changes).toMatchObject([{ after: "更换图片" }]);
   expect(items(diff)[0].changes.map(c => c.after)).toEqual(expect.arrayContaining(["序幕", "尾声", "更换图片", "另一场", expect.stringContaining("下划线")]));
   expect(JSON.stringify(diff)).not.toContain("private");

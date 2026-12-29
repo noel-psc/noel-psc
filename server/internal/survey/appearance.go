@@ -2,6 +2,7 @@ package survey
 
 // Only these settings are shared by both editions and safe to send unchanged.
 type surveyStyle struct {
+	Design   optional[string] `json:"design,omitzero"`
 	Palette  optional[string] `json:"palette,omitzero"`
 	Font     optional[string] `json:"font,omitzero"`
 	Progress optional[string] `json:"progress,omitzero"`
@@ -32,6 +33,9 @@ func (a *appearance) visitCovers(visit func(string, *illustration) error) error 
 func (a *appearance) validate(english bool) error {
 	if !a.Cover.set && !a.EnglishCover.set && a.surveyStyle == (surveyStyle{}) {
 		return invalid("未设置填写外观时请省略该字段")
+	}
+	if a.Design.set && a.Design.value != "album" && a.Design.value != "walk" && a.Design.value != "letter" {
+		return invalid("请选择选片、漫步或回信版式，标准版式请省略 design")
 	}
 	if a.Palette.set && a.Palette.value != "cyanotype" && a.Palette.value != "letter" {
 		return invalid("请选择蓝晒或信笺色板")

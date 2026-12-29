@@ -1,5 +1,5 @@
 import type { SurveyDefinition, SurveyEdition, SurveyRow } from "./api";
-import { coverConflict } from "./appearance";
+import { coverConflict, designNames } from "./appearance";
 import { optionLimit, questionLimit } from "./choiceEditing";
 import { SurveyFileError } from "./fileSource";
 import { typeNames } from "./questionLabels";
@@ -117,9 +117,14 @@ function checkImageFields(value: unknown, path: string, label: string) {
 
 function checkAppearance(value: unknown, version: Version) {
   if (version !== 3) throw new SurveyFileError("填写外观需要第 3 版问卷。", "appearance");
-  const { palette, font, progress, layout, cover, englishCover } = fields(value, "appearance", ["palette", "font", "progress", "layout", "cover", "englishCover"]);
-  if (palette === undefined && font === undefined && progress === undefined && layout === undefined && cover === undefined && englishCover === undefined) {
+  const settings = fields(value, "appearance", ["design", "palette", "font", "progress", "layout", "cover", "englishCover"]);
+  const { design, palette, font, progress, layout, cover, englishCover } = settings;
+  if (design === undefined && palette === undefined && font === undefined && progress === undefined &&
+    layout === undefined && cover === undefined && englishCover === undefined) {
     throw new SurveyFileError("填写外观至少需要一项设置。使用默认外观时请省略 appearance。", "appearance");
+  }
+  if (design !== undefined && (typeof design !== "string" || !Object.hasOwn(designNames, design))) {
+    throw new SurveyFileError("版式只能填 album（选片）、walk（漫步）或 letter（回信）。标准版式请省略 design。", "appearance.design");
   }
   if (palette !== undefined && palette !== "cyanotype" && palette !== "letter") {
     throw new SurveyFileError("色板只能填 cyanotype（蓝晒）或 letter（信笺）。素纸请省略 palette。", "appearance.palette");

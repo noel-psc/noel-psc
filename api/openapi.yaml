@@ -2198,6 +2198,7 @@ components:
       additionalProperties: false
       description: Frozen styling shared by both languages. Omission selects plain paper, default heading face and numeric progress. No arbitrary CSS or external resources.
       properties: &surveyStyleFields
+        design: { type: string, enum: [album, walk, letter], description: 'Paper composition only. Omit for standard. Palette, heading, progress and interaction are stored independently, not inferred from the design.' }
         palette: { type: string, enum: [cyanotype, letter] }
         font: { type: string, enum: [serif], description: Use the local serif face for headings, not controls. }
         progress: { type: string, enum: [bar, hidden], description: Add an answered-fields bar or hide this count. Page number and lock warnings remain. }

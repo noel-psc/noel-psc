@@ -3,7 +3,7 @@ import { SurveyFigure } from "./SurveyContent";
 import "./survey-look.css";
 
 export function surveyLook(style?: SurveyStyle) {
-  return { "data-paper": style?.palette, "data-heading": style?.font };
+  return { "data-design": style?.design, "data-paper": style?.palette, "data-heading": style?.font };
 }
 
 interface OpeningProps {

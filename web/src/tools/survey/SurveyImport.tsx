@@ -4,6 +4,7 @@ import { useWorkspace } from "../../access/WorkspaceSession";
 import { Modal } from "../../components/Modal";
 import type { SurveyDefinition, SurveyEdition, SurveyImage, SurveySource } from "./api";
 import { useSurveyCreation } from "./useSurveyCreation";
+import { designNames } from "./appearance";
 import { SurveyFileError } from "./fileSource";
 import { DimensionReview, QuestionReview } from "./QuestionReview";
 import { FormattedText, SurveyFigure } from "./SurveyContent";
@@ -71,7 +72,8 @@ function Review({ definition, revision = false }: { definition: SurveyDefinition
     </select>}
     <div className="survey-file-review" ref={region} role="region" aria-label="整卷预览" tabIndex={0}>
       {appearance && <p className="survey-file-note">
-        填写外观{english && "（两版共用）"}　{appearance.palette === "cyanotype" ? "蓝晒" : appearance.palette === "letter" ? "信笺" : "素纸"}，
+        填写外观{english && "（两版共用）"}　{appearance.design && `${designNames[appearance.design]}版式，`}
+        {appearance.palette === "cyanotype" ? "蓝晒" : appearance.palette === "letter" ? "信笺" : "素纸"}，
         {appearance.font === "serif" ? "宋体标题" : "默认标题字体"}，
         {appearance.progress === "bar" ? "本页已答数和进度条" : appearance.progress === "hidden" ? "隐藏本页已答数" : "数字进度"}
         {appearance.layout === "focus" && "，逐题填写"}

@@ -1,5 +1,22 @@
-import type { SurveyDefinition, SurveyEdition } from "./api";
+import type { SurveyAppearance, SurveyDefinition, SurveyEdition, SurveyStyle } from "./api";
 import { imageCount } from "./surveyModel";
+
+export const designNames = { album: "选片", walk: "漫步", letter: "回信" } satisfies Record<NonNullable<SurveyStyle["design"]>, string>;
+
+// Recommendations are resolved when the author chooses a design, not at display time.
+export const paperDesigns: readonly SurveyStyle[] = [
+  {},
+  { design: "album", palette: "cyanotype", progress: "bar" },
+  { design: "walk", layout: "focus" },
+  { design: "letter", palette: "letter", font: "serif", progress: "hidden" },
+];
+
+export function applyPaperDesign(current: SurveyAppearance | undefined, style: SurveyStyle) {
+  const next: SurveyAppearance = { ...style };
+  if (current?.cover) next.cover = current.cover;
+  if (current?.englishCover) next.englishCover = current.englishCover;
+  return Object.keys(next).length ? next : undefined;
+}
 
 // A cover is visible before consent. Check both editions even when a draft
 // edit only inserts a group of questions into the currently active one.

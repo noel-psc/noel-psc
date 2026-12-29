@@ -85,6 +85,60 @@ test("a mobile author previews the actual draft, cancels without saving and appl
   expect(await exportDraft(page)).not.toHaveProperty("appearance");
 });
 
+test("a paper design can be fine-tuned without losing picture selections or making preview edits permanent", async ({ page }) => {
+  await unlock(page);
+  await page.goto("/tools/survey");
+  const png = await button(page, "导入问卷").screenshot();
+  const uploaded = await page.request.post("/api/v1/workspace/survey-images", { data: png, headers: { "Content-Type": "image/png" } });
+  const { id } = await uploaded.json();
+  const draft: SurveyDefinition = { format: "noel-survey/3", title: "选一张照片", pages: [{ title: "城市", questions: [
+    { type: "single", id: "subject", title: "哪张适合做封面？", required: true, options: [
+      { id: "bridge", title: "桥", image: { id, alt: "桥上行人" } },
+      { id: "river", title: "河", image: { id, alt: "河边漫步" } },
+    ] },
+    { type: "long", id: "why", title: "为什么选这张桥景？", required: false, when: { question: "subject", op: "eq", value: "bridge" } },
+  ] }] };
+  await click(page, "导入问卷");
+  await field(page, "文稿内容").fill(JSON.stringify(draft));
+  await click(page, "预览导入");
+  await click(page, "导入为新问卷");
+  await click(page, "编辑问卷");
+  await page.setViewportSize({ width: 320, height: 730 });
+  await configure(page);
+  await click(page, "选片");
+  await choose(page, "信笺");
+  await choose(page, "宋体");
+  await click(page, "题页");
+  const active = appearance(page);
+  const shot = active.getByAltText("桥上行人");
+  await shot.click();
+  await expect(active.getByRole("radio", { name: "桥", exact: true })).toBeChecked();
+  await active.getByRole("textbox").fill("逆光下的行人");
+  await click(page, "设置");
+  await click(page, "回信");
+  await click(page, "题页");
+  await expect(active.getByRole("textbox")).toHaveValue("逆光下的行人");
+  await expectPageToFit(page);
+  await click(page, "取消");
+  expect(await exportDraft(page)).toEqual(draft);
+  await configure(page);
+  await click(page, "选片");
+  await choose(page, "信笺");
+  await choose(page, "宋体");
+  await choose(page, "数字");
+  await click(page, "应用");
+  await saveDraft(page);
+  await page.reload();
+  expect(await exportDraft(page)).toEqual({ ...draft, appearance: { design: "album", palette: "letter", font: "serif" } });
+  await click(page, "预览与试填");
+  const trial = page.locator(".sq-trial");
+  await expect(trial.getByRole("radio", { name: "桥", exact: true })).not.toBeChecked();
+  await trial.getByAltText("河边漫步").click();
+  await expect(trial.getByRole("radio", { name: "河", exact: true })).toBeChecked();
+  await expect(trial.getByRole("textbox")).toHaveCount(0);
+  await expectPageToFit(page);
+});
+
 test("bilingual covers are invitation-only; a changed draft cannot alter the published paper or a resumed response", async ({ page, browser }) => {
   await unlock(page);
   await page.goto("/tools/survey");
@@ -96,7 +150,7 @@ test("bilingual covers are invitation-only; a changed draft cannot alter the pub
   };
   const cover = await upload("导入问卷", "苏州河上的桥");
   const englishCover = await upload("导入问卷", "The east bank");
-  const definition = { ...simple, appearance: { palette: "letter", progress: "hidden", font: "serif", cover, englishCover } };
+  const definition = { ...simple, appearance: { design: "letter", palette: "letter", progress: "hidden", font: "serif", cover, englishCover } };
   await click(page, "导入问卷");
   await field(page, "文稿内容").fill(JSON.stringify(definition));
   await click(page, "预览导入");
@@ -113,7 +167,11 @@ test("bilingual covers are invitation-only; a changed draft cannot alter the pub
   const en = await field(page, "英文填写链接").inputValue();
   await click(page, "设计问卷");
   await configure(page);
+  await click(page, "漫步");
+  await expect(appearance(page).getByRole("radio", { name: "逐题" })).toBeChecked();
   await choose(page, "蓝晒");
+  await choose(page, "宋体");
+  await choose(page, "连续");
   await choose(page, "进度线");
   await click(page, "应用");
   await saveDraft(page);
@@ -122,7 +180,7 @@ test("bilingual covers are invitation-only; a changed draft cannot alter the pub
   await field(page, "新问卷标题").fill("第二次沿河漫步");
   await click(page, "创建副本");
   await expect(field(page, "问卷标题")).toHaveValue("第二次沿河漫步");
-  expect((await exportDraft(page)).appearance).toEqual({ ...definition.appearance, palette: "cyanotype", progress: "bar" });
+  expect((await exportDraft(page)).appearance).toEqual({ ...definition.appearance, design: "walk", palette: "cyanotype", progress: "bar" });
   for (const english of [false, true]) {
     const reader = await browser.newPage({ viewport: { width: english ? 320 : 1280, height: 816 } });
     const image = english ? englishCover : cover;
@@ -133,7 +191,7 @@ test("bilingual covers are invitation-only; a changed draft cannot alter the pub
       if (english) await reader.route("**/forms/covers/*", route => route.abort(), { times: 1 });
       const link = english ? en : zh;
       await reader.goto(link);
-      const frame = reader.locator('.respondent-page[data-paper="letter"][data-heading="serif"]');
+      const frame = reader.locator('.respondent-page[data-design="letter"][data-paper="letter"][data-heading="serif"]');
       await expect(frame).toBeVisible();
       if (english) {
         await expect(frame).toContainText(image.alt);
@@ -159,6 +217,7 @@ test("bilingual covers are invitation-only; a changed draft cannot alter the pub
       expect(await reader.evaluate(([id, alt]) => Object.values(localStorage).some(raw => raw.includes(id) || raw.includes(alt)), [ticket, image.alt])).toBe(false);
       await reader.reload();
       await expect(rating).toBeChecked();
+      await expect(frame.locator("form")).toHaveAttribute("data-design", "letter");
       await expect(frame.getByRole("img")).toHaveCount(0);
       await expect(frame.locator(".respondent-page-heading")).toBeVisible();
       await expect(frame.locator(".respondent-progress p")).toHaveCount(0);

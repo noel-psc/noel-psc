@@ -121,7 +121,7 @@ const reportFields: Record<string, true> = {
   question: true, op: true, value: true, rules: true, correct: true, quote: true, reverse: true, shuffleGroup: true,
   shuffleOptions: true, body: true, alternative: true, marks: true, bodyMarks: true, alternativeMarks: true, start: true,
   end: true, style: true, image: true, alternativeImage: true, alt: true, caption: true, appearance: true, cover: true,
-  englishCover: true, palette: true, font: true, progress: true, layout: true, dimensions: true, method: true, minimum: true,
+  englishCover: true, design: true, palette: true, font: true, progress: true, layout: true, dimensions: true, method: true, minimum: true,
   items: true, field: true, weight: true,
 };
 

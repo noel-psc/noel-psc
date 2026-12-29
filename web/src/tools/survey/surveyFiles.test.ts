@@ -869,6 +869,7 @@ describe("version 3 survey appearance", () => {
     const study = parseSurveyFile(libraryStudy);
     for (const appearance of [
       { palette: "cyanotype", font: "serif", progress: "bar", layout: "focus", cover, englishCover }, { layout: "focus" },
+      { design: "album", palette: "letter", font: "serif", cover, englishCover }, { design: "walk" }, { design: "letter", layout: "focus" },
       { palette: "letter", progress: "hidden" }, { cover }, { englishCover },
       { cover, englishCover: { ...cover, alt: "Archway" } },
     ] as const) {
@@ -910,6 +911,7 @@ describe("version 3 survey appearance", () => {
       [{ palette: null }, ".palette"], [{ font: "url(https://example.org/font)" }, ".font"], [{ font: [] }, ".font"],
       [{ progress: "numeric" }, ".progress"], [{ progress: false }, ".progress"], [{ cover: [cover] }, ".cover"],
       [{ layout: "flow" }, ".layout"], [{ layout: null }, ".layout"],
+      [{ design: "standard" }, ".design"], [{ design: "constructor" }, ".design"], [{ design: null }, ".design"],
       [{ cover: { ...cover, id: "https://example.org/picture" } }, ".cover.id"], [{ cover: { id: cover.id } }, ".cover.alt"],
       [{ cover: { ...cover, alt: "东\n门" } }, ".cover.alt"], [{ englishCover: null }, ".englishCover"],
       [{ englishCover: { ...englishCover, url: "data:image/png;base64," } }, ".englishCover.url"],

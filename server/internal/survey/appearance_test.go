@@ -14,6 +14,7 @@ func TestSurveyAppearanceDefinition(t *testing.T) {
 	const shared = `{"palette":"cyanotype","font":"serif","progress":"bar","cover":` + photoA + `,"englishCover":` + photoA + `}`
 	for _, settings := range []string{
 		shared, `{"palette":"letter","progress":"hidden"}`, `{"font":"serif"}`,
+		`{"design":"album","palette":"letter"}`, `{"design":"walk"}`, `{"design":"letter","layout":"focus"}`,
 		`{"layout":"focus"}`, `{"progress":"bar","layout":"focus"}`,
 		`{"cover":` + photoB + `}`, `{"englishCover":` + photoA + `}`,
 	} {
@@ -36,6 +37,7 @@ func TestSurveyAppearanceDefinition(t *testing.T) {
 	for _, bad := range []string{
 		`null`, `{}`, `[]`, `{"palette":null}`, `{"font":null}`, `{"progress":null}`,
 		`{"layout":null}`, `{"layout":""}`, `{"layout":"flow"}`,
+		`{"design":null}`, `{"design":""}`, `{"design":"standard"}`, `{"design":"album","design":"walk"}`,
 		`{"palette":"plain"}`, `{"font":""}`, `{"progress":"number"}`, `{"palette":"letter","font":"sans"}`,
 		`{"palette":"letter","palette":"cyanotype"}`, `{"css":"red"}`, `{"font":"serif","extra":false}`,
 		`{"cover":null}`, `{"englishCover":null}`, `{"cover":{}}`, `{"englishCover":{"id":"` + photoID + `","alt":" x"}}`,

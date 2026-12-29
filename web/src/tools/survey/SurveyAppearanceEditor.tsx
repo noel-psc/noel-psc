@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Modal } from "../../components/Modal";
-import type { SurveyAppearance, SurveyDefinition, SurveyImage, SurveyLanguage } from "./api";
+import type { SurveyAppearance, SurveyDefinition, SurveyImage, SurveyLanguage, SurveyStyle } from "./api";
+import { applyPaperDesign, designNames, paperDesigns } from "./appearance";
 import { imageIssue } from "./contentEditing";
 import { emptyPreview, SurveyPreview, type PreviewState } from "./Respondent";
 import { SurveyFigure } from "./SurveyContent";
@@ -16,6 +17,28 @@ const choices = [
   ["layout", "页内填写", [[undefined, "连续"], ["focus", "逐题"]]],
   ["progress", "本页进度", [[undefined, "数字"], ["bar", "进度线"], ["hidden", "隐藏"]]],
 ] as const;
+
+function PaperSample({ design }: Pick<SurveyStyle, "design">) {
+  return <svg aria-hidden="true" viewBox="0 0 80 52" fill="currentColor">
+    {design === "album" ? <>
+      <path d="M5 6h33v6H5zm0 9h23v6H5zM5 30h21v16H5zm24 0h21v16H29zm24 0h22v16H53z"/>
+      <path d="M42 5h33v20H42z" opacity=".26"/>
+      <path d="m42 25 12-12 8 8 5-5 8 9z"/>
+    </> : design === "walk" ? <>
+      <path d="M7 10h66" stroke="currentColor" strokeWidth="2"/>
+      <circle cx="8" cy="10" r="3"/><circle cx="29" cy="10" r="5"/>
+      <circle cx="51" cy="10" r="3"/><circle cx="72" cy="10" r="3"/>
+      <path d="M5 23h47v5H5zm0 10h32v3H5zm0 8h32v3H5zm48-3h22v8H53z"/>
+    </> : design === "letter" ? <>
+      <path d="M5 7h70" stroke="currentColor" strokeDasharray="6 3" strokeWidth="3"/>
+      <path d="M23 15h34v4H23zM12 26h56v1H12zm0 8h56v1H12zm0 8h56v1H12z"/>
+      <path d="m34 36 6 5 6-5" stroke="currentColor" strokeWidth="1.5" fill="none"/>
+    </> : <>
+      <path d="M6 7h44v5H6zm0 11h68v1H6zm12 7h36v3H18zm0 8h30v3H18zm0 8h36v3H18z"/>
+      <circle cx="9" cy="26.5" r="2.5"/><circle cx="9" cy="34.5" r="2.5"/><circle cx="9" cy="42.5" r="2.5"/>
+    </>}
+  </svg>;
+}
 
 interface AppearanceProps {
   definition: SurveyDefinition;
@@ -80,7 +103,8 @@ export function SurveyAppearanceEditor({ definition, language, visible, close, o
     const original = definition.appearance;
     const cover = cleanCover(candidate?.cover, original?.cover);
     const englishCover = cleanCover(candidate?.englishCover, original?.englishCover);
-    if (candidate?.palette === original?.palette && candidate?.font === original?.font && candidate?.progress === original?.progress &&
+    if (candidate?.design === original?.design && candidate?.palette === original?.palette &&
+      candidate?.font === original?.font && candidate?.progress === original?.progress &&
       candidate?.layout === original?.layout && cover === original?.cover && englishCover === original?.englishCover) return close();
     const next = candidate && { ...candidate, ...(cover && { cover }), ...(englishCover && { englishCover }) };
     if (apply(withAppearance(definition, next), report)) close();
@@ -110,6 +134,18 @@ export function SurveyAppearanceEditor({ definition, language, visible, close, o
         </div>
         <div className="sq-appearance-body">
           <fieldset className="sq-appearance-options" aria-label="外观设置" hidden={!settings} disabled={uploading}>
+            <fieldset aria-describedby={`${prefix}-design-note`}>
+              <legend>整套方案</legend>
+              <div className="sq-paper-designs">
+                {paperDesigns.map(style => <button type="button" key={style.design ?? "standard"}
+                  data-design={style.design} aria-pressed={candidate?.design === style.design}
+                  onClick={() => { report(""); setCandidate(applyPaperDesign(candidate, style)); }}>
+                  <PaperSample design={style.design}/>
+                  {style.design ? designNames[style.design] : "标准"}
+                </button>)}
+              </div>
+              <p id={`${prefix}-design-note`}>切换方案会重设下方四项，保留封面。</p>
+            </fieldset>
             {choices.map(([field, label, options]) => <fieldset key={field}>
               <legend>{label}</legend>
               <div className="sq-appearance-choices" data-choice={field}>

@@ -85,7 +85,7 @@ test("focus reader confirms just the assigned screen, persists its local positio
   const png = await button(page, "导入问卷").screenshot();
   const image = await page.request.post("/api/v1/workspace/survey-images", { headers: { "Content-Type": "image/png" }, data: png });
   const picture = { id: (await image.json()).id, alt: "渡口指引" };
-  const draft: SurveyDefinition = { format: "noel-survey/3", title: "沿岸体验", appearance: { layout: "focus", palette: "cyanotype", progress: "bar" }, pages: [
+  const draft: SurveyDefinition = { format: "noel-survey/3", title: "沿岸体验", appearance: { design: "walk", layout: "focus", palette: "cyanotype", progress: "bar" }, pages: [
     { title: "出发", questions: [
       { id: "way", type: "rating", title: "路线清楚吗？", required: true },
       { id: "detail", type: "short", title: "哪个路口？", required: false, when: { question: "way", op: "lte", value: 2 } },
@@ -119,6 +119,7 @@ test("focus reader confirms just the assigned screen, persists its local positio
     await consent(reader).check();
     await click(reader, "开始填写");
     await radio(reader, "2 分").check();
+    await expect(reader.getByText("本页第 1 / 2 步")).toBeVisible();
     await reader.context().setOffline(true);
     await expect(reader.getByRole("alert")).toContainText("网络");
     await next();
@@ -141,11 +142,13 @@ test("focus reader confirms just the assigned screen, persists its local positio
     await expect(reader.getByRole("textbox")).toHaveValue("旧路口");
     await click(reader, "上一题");
     await radio(reader, "5 分").check();
+    await expect(reader.getByText(/本页第 .* 步/)).toHaveCount(0);
     await click(reader, "下一页");
     await next();
     await reader.getByRole("textbox").fill("傍晚");
     await reader.reload();
     await at(reader, "before");
+    await expect(reader.getByText("本页第 2 / 5 步")).toBeVisible();
     await expect(reader.getByRole("textbox")).toHaveValue("傍晚");
     expect(actions).toEqual(["start", "next", "back", "next", "resume"]);
     expect(images).toBe(0);

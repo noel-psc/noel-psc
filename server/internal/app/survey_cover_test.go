@@ -15,7 +15,7 @@ const coverPath = "/api/v1/forms/covers/"
 
 func coverStudy(zh, en, private string) jsontext.Value {
 	return jsontext.Value(fmt.Sprintf(`{"format":"noel-survey/3","title":"沿岸","appearance":{
-		"palette":"cyanotype","font":"serif","progress":"bar",
+		"design":"letter","palette":"cyanotype","font":"serif","progress":"bar",
 		"cover":{"id":"%s","alt":"中文封面","caption":"日落"},"englishCover":{"id":"%s","alt":"East bank"}},
 		"pages":[{"title":"出游","questions":[{"id":"ride","type":"rating","title":"船票","required":true,
 		"image":{"id":"%s","alt":"私有票根"}}]}],"english":{"title":"Walk","pages":[{"title":"Trip","questions":[
@@ -56,10 +56,11 @@ func TestSurveyCoverAccess(t *testing.T) {
 		t.Helper()
 		_, raw := w.request("GET", "/api/v1/forms/"+code, nil, reader, 200)
 		var v struct {
-			Style struct{ Palette, Font, Progress string }
+			Style struct{ Design, Palette, Font, Progress string }
 			Cover struct{ ID, Alt, Caption string }
 		}
-		if err := json.Unmarshal(raw, &v); err != nil || v.Style.Palette != "cyanotype" || v.Style.Font != "serif" || v.Style.Progress != "bar" ||
+		if err := json.Unmarshal(raw, &v); err != nil || v.Style.Design != "letter" || v.Style.Palette != "cyanotype" ||
+			v.Style.Font != "serif" || v.Style.Progress != "bar" ||
 			v.Cover.Alt != alt || v.Cover.Caption != caption || !regexp.MustCompile(`^[a-z2-9]{24}$`).MatchString(v.Cover.ID) {
 			t.Fatal("invitation has the wrong cover or style")
 		}

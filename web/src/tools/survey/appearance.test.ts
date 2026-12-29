@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { SurveyDefinition, SurveyImage, SurveyQuestion } from "./api";
-import { coverConflict, removeEnglishEdition } from "./appearance";
+import { applyPaperDesign, coverConflict, removeEnglishEdition } from "./appearance";
 import { replaceEdition } from "./choiceEditing";
 import { planReuse } from "./questionReuse";
 
@@ -12,6 +12,14 @@ const source: SurveyQuestion = { id: "view", type: "scale", title: "How clear?",
 const both: SurveyDefinition = { format: "noel-survey/3", title: "漫步", appearance: { palette: "letter", cover, englishCover: en },
   pages: [{ title: "沿岸", questions: [{ id: "pick", type: "short", title: "从哪儿来？", required: true }] }],
   english: { title: "Walk", pages: [{ title: "East", questions: [] }] } };
+
+it("returning to standard paper retains both covers and never serializes an empty appearance", () => {
+  const current = { design: "walk", layout: "focus", progress: "bar", font: "serif", palette: "letter" } as const;
+  const standard = applyPaperDesign({ ...current, cover, englishCover: en }, {});
+  expect(standard).toEqual({ cover, englishCover: en });
+  expect(applyPaperDesign(current, {})).toBeUndefined();
+  expect(applyPaperDesign(undefined, { design: "letter" })).toEqual({ design: "letter" });
+});
 
 it("checks a reused special choice against the other language's pre-consent image", () => {
   const copied = planReuse([source], new Set([source.id]), [], 0).copy!().questions;

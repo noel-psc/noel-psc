@@ -83,14 +83,14 @@
 }
 [data-paper="letter"] .survey-masthead .respondent-title { font-size: clamp(1.625rem, 7cqi, 2.5rem); }
 @container respondent (min-width: 42rem) {
-  [data-paper="cyanotype"] .survey-masthead:has(.survey-figure) {
+  [data-paper="cyanotype"]:not([data-design]) .survey-masthead:has(.survey-figure) {
     display: grid;
     grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
     gap: 1.25rem;
     align-items: start;
   }
-  [data-paper="cyanotype"] .survey-masthead:lang(zh) .respondent-title { text-wrap: pretty; }
-  [data-paper="cyanotype"] .survey-masthead .survey-figure { margin: 0; }
+  [data-paper="cyanotype"]:not([data-design]) .survey-masthead:lang(zh) .respondent-title { text-wrap: pretty; }
+  [data-paper="cyanotype"]:not([data-design]) .survey-masthead .survey-figure { margin: 0; }
 }
 .respondent[data-paper] .respondent-body > .respondent-title {
   color: var(--primary);
@@ -139,6 +139,159 @@
 .respondent-meter::-moz-progress-bar { background: var(--primary); }
 .respondent-meter::-webkit-progress-bar { background: var(--border-subtle); }
 .respondent-meter::-webkit-progress-value { background: var(--primary); }
+
+/* Composition is independent of paper colour. An old palette by itself keeps
+   the original layout, including the position of its cover. */
+.respondent[data-design] .respondent-body > .respondent-title {
+  color: var(--primary);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+.respondent[data-design] .survey-masthead .respondent-title { color: var(--primary); }
+.respondent[data-design="album"] .survey-masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  border-block: 4px solid var(--primary);
+  border-bottom-width: 1px;
+  padding-block: 1rem;
+}
+.respondent[data-design="album"] .survey-masthead .respondent-title {
+  flex: 1 1 8.5rem;
+  min-width: 0;
+  font-size: clamp(1.875rem, 8.5cqi, 3.875rem);
+  line-height: 1.12;
+  font-weight: 800;
+  text-wrap: pretty;
+}
+.respondent[data-design="album"] .survey-masthead .survey-figure { flex: 1.25 1 10rem; margin: 0; }
+.respondent[data-design="album"] .survey-masthead img { margin-inline-end: 0; }
+.respondent[data-design="album"] .respondent-number {
+  color: var(--primary);
+  font: italic 700 1.125rem/1.4 Georgia, serif;
+}
+.respondent[data-design="album"] .respondent-submit { border-radius: 0; }
+/* Only form a contact sheet when every ordinary choice is pictured.
+   Mixed lists, matrices and scales must not privilege particular options. */
+[data-design="album"] .respondent-question > .respondent-choices:has(> .survey-figure-choice):not(:has(> label)) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(6.5rem, 26cqi, 10rem)), 1fr));
+  gap: .75rem;
+  margin-top: 0;
+}
+[data-design="album"] .respondent-question > .respondent-choices:not(:has(> label)) > .survey-figure-choice {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+}
+[data-design="album"] .respondent-question > .respondent-choices:not(:has(> label)) .survey-figure-choice > label {
+  font-size: .9375rem;
+  gap: .375rem;
+  padding-inline: 0;
+  line-height: 1.45;
+}
+[data-design="album"] .respondent-question > .respondent-choices:not(:has(> label)) .survey-figure {
+  order: -1;
+  margin: 0;
+}
+[data-design="album"] .respondent-question > .respondent-choices:not(:has(> label)) .survey-figure img {
+  width: 100%;
+  height: clamp(6.5rem, 27cqi, 13rem);
+  background: var(--surface-hover);
+}
+[data-design="album"] .respondent-question > .respondent-choices .survey-figure-choice:has(:checked) img {
+  outline: 3px solid var(--primary);
+  outline-offset: 1px;
+}
+[data-design="album"] .respondent-question > .respondent-choices .survey-figure-choice:has(:focus-visible) img {
+  outline: 2px dashed var(--survey-focus);
+  outline-offset: 3px;
+}
+
+.respondent[data-design="walk"] .survey-masthead {
+  padding: 0 0 0 1.125rem;
+  border: 0;
+  border-inline-start: 3px solid var(--primary);
+}
+.respondent[data-design="walk"] .survey-masthead .respondent-title { font-size: clamp(1.75rem, 7cqi, 2.5rem); }
+.respondent[data-design="walk"] .respondent-page-heading { border: 0; padding: 0; }
+.survey-route {
+  display: flex;
+  margin-block: 1.25rem 0;
+  gap: 1rem;
+  align-items: center;
+  color: var(--primary);
+  font-size: .875rem;
+}
+.survey-route > div { flex: 1; display: flex; padding: 0 5px; }
+.survey-route i { display: flex; align-items: center; }
+.survey-route i + i { flex: 1; }
+.survey-route i + i::before { content: ""; flex: 1; height: 2px; background: var(--survey-edge); }
+.survey-route i[data-position]::before { background: currentColor; }
+.survey-route i::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--survey-edge);
+  border-radius: 50%;
+}
+.survey-route [data-dense] i::after { width: 0; height: 0; border: 0; }
+.survey-route i[data-position]::after { background: currentColor; border-color: currentColor; }
+.survey-route i[data-position="here"]::after {
+  width: 10px;
+  height: 10px;
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--survey-canvas);
+}
+.respondent[data-design="walk"]:not([data-layout]) .respondent-body > :is(.respondent-question, .respondent-material) {
+  border-inline-start: 1px solid var(--survey-edge);
+  padding-inline-start: 1rem;
+}
+.respondent[data-design="walk"]:not([data-layout]) .respondent-question > legend { position: relative; }
+.respondent[data-design="walk"]:not([data-layout]) .respondent-question > legend::before {
+  content: "";
+  position: absolute;
+  top: .5em;
+  left: calc(-1rem - 5px);
+  width: 10px;
+  height: 10px;
+  background: var(--primary);
+  border-radius: 50%;
+}
+
+.respondent[data-design="letter"] .survey-masthead,
+.respondent[data-design="letter"] .respondent-body > .respondent-title {
+  border: 0;
+  padding: 0;
+  text-align: center;
+}
+.respondent[data-design="letter"] .survey-masthead::before,
+.respondent[data-design="letter"] .respondent-body > .respondent-title::before {
+  content: "";
+  display: block;
+  height: 5px;
+  margin-bottom: 1.5rem;
+  background: repeating-linear-gradient(120deg, var(--primary) 0 12px, transparent 12px 19px, var(--ink-muted) 19px 31px, transparent 31px 38px);
+}
+.respondent[data-design="letter"] .survey-masthead .respondent-title { font-size: clamp(1.625rem, 7cqi, 2.625rem); }
+.respondent[data-design="letter"] .survey-masthead .survey-caption { text-align: center; }
+.respondent[data-design="letter"] .respondent-page-heading { border-bottom: 3px double var(--survey-edge); }
+.respondent[data-design="letter"] .respondent-question :is(textarea, input[type="text"]) {
+  border-radius: 0;
+  border-width: 0 0 1px;
+  padding: .5rem .375rem;
+  line-height: 2;
+  background-color: transparent;
+}
+.respondent[data-design="letter"] .respondent-question textarea {
+  background-image: linear-gradient(transparent calc(100% - 1px), var(--border-subtle) 0);
+  background-size: 100% 2em;
+  background-position-y: .5rem;
+  background-attachment: local;
+}
+
 @media (prefers-contrast: more) {
   :is(.respondent-page, .respondent)[data-paper] { --ink-muted: var(--ink); --border-subtle: var(--survey-edge); }
 }

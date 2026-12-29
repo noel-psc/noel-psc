@@ -2,6 +2,7 @@ import type {
   SurveyAppearance, SurveyCondition, SurveyDefinition, SurveyDimension, SurveyEdition, SurveyImage,
   SurveyMark, SurveyOption, SurveyPage, SurveyQuestion,
 } from "./api";
+import { designNames } from "./appearance";
 import { textRuns } from "./core/content";
 import { fieldOptions } from "./core/fields";
 import { conditionText, typeNames } from "./questionLabels";
@@ -275,6 +276,7 @@ function appearance(a: SurveyAppearance = {}, b: SurveyAppearance = {}) {
   const out: RevisionChange[] = [];
   const palettes = { cyanotype: "蓝晒", letter: "信笺" };
   const progress = { bar: "进度线", hidden: "隐藏" };
+  add(out, "版式", a.design ? designNames[a.design] : "标准", b.design ? designNames[b.design] : "标准");
   add(out, "色板", a.palette ? palettes[a.palette] : "素纸", b.palette ? palettes[b.palette] : "素纸");
   add(out, "标题字体", a.font ? "宋体" : "默认", b.font ? "宋体" : "默认");
   add(out, "页内填写", a.layout ? "逐题" : "连续", b.layout ? "逐题" : "连续");
