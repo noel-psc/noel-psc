@@ -16,7 +16,7 @@ export function previewEdition(definition: SurveyDefinition, language: SurveyLan
   return { title: edition.title, pages };
 }
 
-type TrialRecord = Pick<SurveyRecord, "language" | "variant" | "quote" | "fields" | "scores" | "score">;
+export type TrialRecord = Pick<SurveyRecord, "language" | "variant" | "quote" | "fields" | "scores" | "score">;
 
 // Project the final path, never the editable inputs or an earlier page's answers.
 // A trial has no receipt, client, timings or real assignment. Even quoted text

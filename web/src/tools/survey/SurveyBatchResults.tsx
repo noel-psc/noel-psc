@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Modal } from "../../components/Modal";
-import { ApiError } from "../../lib/api";
+import { useSurveyReport } from "./useSurveyReport";
 import { useWorkspace } from "../../access/WorkspaceSession";
 import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion, type SurveyResults, type SurveyRow } from "./api";
 import { StudyResults } from "./StudyResults";
@@ -16,31 +16,6 @@ interface BatchProps {
 
 const PERCENT = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 
-function useBatchRead<T>(load: () => Promise<T>, onUnauthorized: () => void) {
-  const [value, setValue] = useState<T>();
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    load().then((data) => {
-      if (active) setValue(data);
-    }, (cause) => {
-      if (!active) return;
-      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) onUnauthorized();
-      else if (cause instanceof ApiError && cause.status === 404) setError("这批问卷已过期或被删除，请重新打开问卷。");
-      else setError("读取失败，请检查网络后重试。");
-    });
-    return () => { active = false; };
-  }, [attempt, load, onUnauthorized]);
-
-  function reload() {
-    setValue(undefined);
-    setError("");
-    setAttempt((previous) => previous + 1);
-  }
-  return { value, error, reload };
-}
-
 interface FeedbackProps extends BatchProps {
   language: SurveyLanguage;
   questionId: string;
@@ -51,7 +26,7 @@ interface FeedbackProps extends BatchProps {
 function FeedbackPage({ code, batch, language, questionId, cursors, onPage, onUnauthorized }: FeedbackProps) {
   const before = cursors.at(-1);
   const load = useCallback(() => surveyApi.comments(code, batch.id, questionId, before, language), [code, batch.id, questionId, before, language]);
-  const { value, error, reload } = useBatchRead(load, onUnauthorized);
+  const { value, error, reload } = useSurveyReport(load, onUnauthorized);
   if (error) return <div className="survey-batch-row">
     <p role="alert" className="workspace-error">{error}</p>
     <button type="button" className="site-btn-secondary" onClick={reload}>重试</button>
@@ -177,7 +152,7 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
   const { code, batch, onUnauthorized } = props;
   const { concealed, error: sessionError } = useWorkspace();
   const load = useCallback(() => surveyApi.results(code, batch.id, language), [code, batch.id, language]);
-  const { value, error, reload } = useBatchRead(load, onUnauthorized);
+  const { value, error, reload } = useSurveyReport(load, onUnauthorized);
   const [feedback, setFeedback] = useState<{ question: SurveyQuestion; label: string }>();
   if (error) return <div className="survey-batch-row">
     <p className="workspace-error" role="alert">{error}</p>

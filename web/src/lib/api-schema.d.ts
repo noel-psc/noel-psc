@@ -62,6 +62,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace/surveys/{code}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        /** Compare private trial expectations against one consistent snapshot of the current draft */
+        get: operations["runSurveyChecks"];
+        put?: never;
+        /** Capture one completed fictional path at the reviewed draft revision, without allocating a participant or a batch */
+        post: operations["saveSurveyCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/surveys/{code}/checks/{check}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                check: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a private check from this survey only, leaving revisions and responses untouched */
+        delete: operations["deleteSurveyCheck"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace/surveys/{code}/batches": {
         parameters: {
             query?: never;
@@ -1524,6 +1564,44 @@ export interface components {
             revision: number;
             definition: components["schemas"]["SurveyDefinition"];
         };
+        /** @description Immutable private trial, at most 32 per survey. Only the selected edition must be ready to publish. Retry with the same ID and unchanged body. */
+        SaveSurveyCheck: {
+            id: components["schemas"]["SurveyKey"];
+            /** @description Single line without surrounding whitespace */
+            name: string;
+            revision: number;
+            language: components["schemas"]["SurveyLanguage"];
+            /**
+             * @description Required exactly when this edition includes an alternative passage
+             * @enum {string}
+             */
+            variant?: "A" | "B";
+            /** @description Effective nonblank answers only. For a filled short or long text field send true, never its text. Keys are question or question.row IDs. */
+            answers: {
+                [key: string]: true | string | string[];
+            };
+        };
+        SurveyCheckReport: {
+            revision: number;
+            items: {
+                id: components["schemas"]["SurveyKey"];
+                name: string;
+                /** @description Draft revision at capture */
+                revision: number;
+                language: components["schemas"]["SurveyLanguage"];
+                /** @enum {string} */
+                variant?: "A" | "B";
+                /** @description Selected edition missing or incomplete. Never report a pass when present. */
+                issue?: string;
+                /** @description Differences in this path, not general validation of the entire form */
+                changes: {
+                    /** @description Original or current question or question.row key if applicable */
+                    field?: string;
+                    /** @description Human-readable change without respondent prose */
+                    message: string;
+                }[];
+            }[];
+        };
         /** @description Purpose is required for version 3 only. An English notice is required exactly when the revision contains an English edition. */
         PublishSurvey: {
             revision: number;
@@ -2247,6 +2325,88 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    runSurveyChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current revision and all saved checks, newest first. No answers or source text. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyCheckReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    saveSurveyCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSurveyCheck"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteSurveyCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["SurveyKey"];
+                check: components["schemas"]["SurveyKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed or already absent in this survey */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };

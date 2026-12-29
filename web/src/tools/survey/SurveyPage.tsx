@@ -8,6 +8,8 @@ import { Modal } from "../../components/Modal";
 import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyDraft } from "./api";
 import { SurveyPreview } from "./Respondent";
+import type { TrialRecord } from "./previewAnswers";
+import { SaveCheckDialog, SurveyChecks } from "./SurveyChecks";
 import { SurveyBatches } from "./SurveyBatches";
 import { SurveyEditor, SurveyOutline } from "./SurveyEditor";
 import { QuestionPanel } from "./QuestionPanel";
@@ -99,7 +101,8 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [phone, setPhone] = useState(true);
   const [panel, setPanel] = useState<{kind: "outline" | "actions"; anchor: HTMLElement}>();
-  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy">();
+  const [confirm, setConfirm] = useState<"delete" | "reload" | "copy" | "checks">();
+  const [trialToSave, setTrialToSave] = useState<TrialRecord>();
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -161,7 +164,10 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
     <ThemeIcon size={18} aria-hidden/>
   </button>;
   const trial = visible && canTry && <SurveyPreview definition={definition} state={author.preview} onChange={author.setPreview}
-    settingsHost={settingsHost}/>;
+    settingsHost={settingsHost} onCheck={ready ? setTrialToSave : undefined}/>;
+  const checks = draft && ready && visible && !preview && (view === "publish" || confirm === "checks") &&
+    <SurveyChecks key={`${draft.code}:${draft.revision}`} draft={draft} open={confirm === "checks"} onUnauthorized={onUnauthorized}
+      show={() => setConfirm("checks")} close={() => setConfirm(undefined)}/>;
   const closePanel = () => setPanel(undefined);
   return <div className="sq-app" data-split={split}>
     <title>{preview ? "试填 · 问卷" : `${tabs.find(([id]) => id === view)![1]} · Noel`}</title>
@@ -221,6 +227,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
         </aside>}
       </div>
       {draft && <div className="sq-reports" hidden={editing}>
+        {!editing && checks}
         {!editing && <SurveyBatches draft={draft} view={view} onChange={updateBatches} onUnauthorized={onUnauthorized}/>}
       </div>}
     </div>
@@ -243,10 +250,14 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
         <div className="sq-reader" data-desktop={!phone || author.preview.done}>{trial}</div>
       </div>
     </section>}
+    {editing && checks}
+    {draft && ready && trialToSave && <SaveCheckDialog record={trialToSave} draft={draft}
+      onUnauthorized={onUnauthorized} close={() => setTrialToSave(undefined)}/>}
     {visible && panel?.kind === "outline" && <SurveyOutline anchor={panel.anchor} edit={author} close={closePanel}/>}
     {visible && panel?.kind === "actions" && <QuestionPanel title="问卷操作" anchor={panel.anchor} onClose={closePanel}>
       <button className="sq-item" disabled={!canSave} onClick={() => {closePanel();void save();}}>保存草稿<small>{saveState}</small></button>
       {editing && <button className="sq-item sq-redo-menu" disabled={!author.canRedo} onClick={() => {closePanel();author.restore(true);}}><Redo2 size={16}/>重做修改</button>}
+      {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("checks"); }}><List size={17}/>路径检查</button>}
       {draft && <button className="sq-item" type="button" disabled={!ready} onClick={() => { closePanel(); setConfirm("copy"); }}><Copy size={17}/>复制问卷</button>}
       {editing && <ExportActions definition={definition} close={closePanel}/>}
       {draft && <button className="sq-item sq-danger" disabled={!ready} onClick={() => {closePanel();setRemoveError("");setConfirm("delete");}}><Trash2 size={17}/>删除问卷</button>}
@@ -257,7 +268,7 @@ function Manager({ initial, template, checkAccess, onUnauthorized }: ManagerProp
       : confirm === "reload" && draft ? <ConfirmDialog title="读取最新稿？" confirmLabel="放弃修改并读取" danger
         onConfirm={() => replace(`/tools/survey/${draft.code}`)} onClose={() => setConfirm(undefined)}>本页尚未保存的修改会丢失。</ConfirmDialog>
       : confirm === "delete" && <ConfirmDialog title="删除这份问卷？" danger busy={deleting} confirmLabel="永久删除" onConfirm={remove} onClose={() => setConfirm(undefined)}>
-        <p>《{title}》的所有填写链接会失效，所有批次和答卷都会删除。此操作无法撤销。</p>
+        <p>《{title}》的所有填写链接会失效，路径检查、批次和答卷都会删除。此操作无法撤销。</p>
         {removeError && <p role="alert" className="workspace-error">{removeError}</p>}
       </ConfirmDialog>)}
   </div>;

@@ -110,6 +110,65 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /api/v1/workspace/surveys/{code}/checks:
+    parameters: *surveyPath
+    get:
+      operationId: runSurveyChecks
+      tags: [surveys]
+      summary: Compare private trial expectations against one consistent snapshot of the current draft
+      security: [{ Workspace: [] }]
+      responses:
+        '200':
+          description: Current revision and all saved checks, newest first. No answers or source text.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyCheckReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    post:
+      operationId: saveSurveyCheck
+      tags: [surveys]
+      summary: Capture one completed fictional path at the reviewed draft revision, without allocating a participant or a batch
+      security: [{ Workspace: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveSurveyCheck' }
+      responses:
+        '204': { description: Saved, or an identical retry of a saved check }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/v1/workspace/surveys/{code}/checks/{check}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/SurveyKey' }
+      - name: check
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/SurveyKey' }
+    delete:
+      operationId: deleteSurveyCheck
+      tags: [surveys]
+      summary: Remove a private check from this survey only, leaving revisions and responses untouched
+      security: [{ Workspace: [] }]
+      responses:
+        '204': { description: Removed or already absent in this survey }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /api/v1/workspace/surveys/{code}/batches:
     parameters: *surveyPath
     post:
@@ -2149,6 +2208,57 @@ components:
       properties:
         revision: { type: integer, minimum: 0 }
         definition: { $ref: '#/components/schemas/SurveyDefinition' }
+    SaveSurveyCheck:
+      type: object
+      additionalProperties: false
+      required: [id, name, revision, language, answers]
+      description: Immutable private trial, at most 32 per survey. Only the selected edition must be ready to publish. Retry with the same ID and unchanged body.
+      properties:
+        id: { $ref: '#/components/schemas/SurveyKey' }
+        name: { type: string, minLength: 1, maxLength: 60, description: Single line without surrounding whitespace }
+        revision: { type: integer, minimum: 1 }
+        language: { $ref: '#/components/schemas/SurveyLanguage' }
+        variant: { type: string, enum: [A, B], description: Required exactly when this edition includes an alternative passage }
+        answers:
+          type: object
+          maxProperties: 200
+          description: Effective nonblank answers only. For a filled short or long text field send true, never its text. Keys are question or question.row IDs.
+          additionalProperties:
+            oneOf:
+              - { type: boolean, enum: [true] }
+              - { type: string, pattern: '^([1-5]|[a-z][a-z0-9_]{0,63})$' }
+              - type: array
+                minItems: 1
+                maxItems: 30
+                uniqueItems: true
+                items: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+    SurveyCheckReport:
+      type: object
+      required: [revision, items]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        items:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [id, name, revision, language, changes]
+            properties:
+              id: { $ref: '#/components/schemas/SurveyKey' }
+              name: { type: string }
+              revision: { type: integer, description: Draft revision at capture }
+              language: { $ref: '#/components/schemas/SurveyLanguage' }
+              variant: { type: string, enum: [A, B] }
+              issue: { type: string, description: Selected edition missing or incomplete. Never report a pass when present. }
+              changes:
+                type: array
+                description: Differences in this path, not general validation of the entire form
+                items:
+                  type: object
+                  required: [message]
+                  properties:
+                    field: { type: string, description: Original or current question or question.row key if applicable }
+                    message: { type: string, description: Human-readable change without respondent prose }
     PublishSurvey:
       type: object
       additionalProperties: false

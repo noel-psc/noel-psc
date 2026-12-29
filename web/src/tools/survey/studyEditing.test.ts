@@ -112,6 +112,14 @@ it("upgrades for the first study setting even before any page break or second bo
   }
 });
 
+it("returns to a previously cleared page when editing invalidates a required trial answer", () => {
+  const trial = { answers: { way: "north", route: "旧输入" }, errors: false, done: false, pageIndex: 1, quote: "allow" as const };
+  const changed = { ...choice, options: choice.options!.slice(0, 2) };
+  const revised = { ...study, pages: [{ ...study.pages[0], questions: [changed] }, study.pages[1]] };
+  expect(revisedPreview(trial, revised)).toMatchObject({ pageIndex: 0, answers: {}, quote: undefined });
+  expect(revisedPreview({ ...trial, answers: {} }, revised).pageIndex).toBe(0);
+  expect(revisedPreview({ ...trial, answers: { way: "east" } }, revised).pageIndex).toBe(1);
+});
 it("prunes invalid cross-page trial answers and consent, and never reuses answers for another language", () => {
   const trial = { answers: { way: "west", route: "水池" }, errors: false, done: false, pageIndex: 1, quote: "allow" as const };
   const both = replaceEdition(study, "en", { title: "Visit", pages: [{ title: "Entry", questions: [choice] }] });

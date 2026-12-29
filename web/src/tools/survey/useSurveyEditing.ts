@@ -28,12 +28,16 @@ export function revisedPreview(current: PreviewState, next: SurveyDefinition, sw
   const edition = editionFor(next, current.language ?? "zh");
   const pageIndex = Math.min(current.pageIndex ?? 0, edition.pages.length - 1);
   const answered = Object.keys(current.answers).length > 0;
-  if (!answered && !current.done && !current.quote && current.variant !== "B" && pageIndex === (current.pageIndex ?? 0)) return current;
+  if (!current.pageIndex && !answered && !current.done && !current.quote && current.variant !== "B") return current;
   const questions = allQuestions(edition);
   const variant = current.variant === "B" && questions.some(q => q.alternative !== undefined) ? "B" : "A";
   if (current.done) return { ...emptyPreview, language: current.language, variant };
-  const answers = answered ? answerPath(questions, current.answers).answers : current.answers;
-  return { ...current, variant, answers, pageIndex, quote: undefined };
+  const path = answerPath(questions, current.answers);
+  // An edit can remove a choice or introduce a requirement on a page the
+  // trial already passed. Never certify a path the new draft cannot complete.
+  const missing = pageIndex && path.visible.find(block => block.error);
+  const restart = missing ? edition.pages.findIndex(page => page.questions.some(q => q.id === missing.question.id)) : pageIndex;
+  return { ...current, variant, answers: path.answers, pageIndex: Math.min(pageIndex, restart), quote: undefined };
 }
 
 // An edit and any conditions it invalidates form one undo step. The remote

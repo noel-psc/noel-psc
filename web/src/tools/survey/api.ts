@@ -23,6 +23,8 @@ export type SurveyCondition = Schemas["SurveyCondition"];
 export type SurveySummary = Schemas["SurveySummary"];
 export type SurveyBatch = Schemas["SurveyBatch"];
 export type SurveyDraft = Schemas["SurveyDraft"];
+export type SaveSurveyCheck = Schemas["SaveSurveyCheck"];
+export type SurveyCheckReport = Schemas["SurveyCheckReport"];
 export type PublishSurvey = Schemas["PublishSurvey"];
 export type PublicSurvey = Schemas["PublicSurvey"];
 export type SurveySubmission = Schemas["SurveySubmission"];
@@ -53,6 +55,11 @@ export const surveyApi = {
     requestJSON<SurveyDraft>(survey(code), { method: "PUT", body }),
   delete: (code: string, revision: number) =>
     requestJSON<void>(survey(code), { method: "DELETE", body: { revision } }),
+  checks: (code: string) => requestJSON<SurveyCheckReport>(`${survey(code)}/checks`),
+  saveCheck: (code: string, body: SaveSurveyCheck) =>
+    requestJSON<void>(`${survey(code)}/checks`, { method: "POST", body }),
+  deleteCheck: (code: string, id: string) =>
+    requestJSON<void>(`${survey(code)}/checks/${encodeURIComponent(id)}`, { method: "DELETE" }),
   publish: (code: string, body: PublishSurvey) =>
     requestJSON<SurveyBatch>(`${survey(code)}/batches`, { method: "POST", body }),
   close: (code: string, id: string) => requestJSON<void>(`${batch(code, id)}/close`, { method: "POST" }),

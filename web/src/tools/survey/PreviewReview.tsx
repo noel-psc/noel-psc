@@ -1,7 +1,7 @@
 import type { SurveyCondition, SurveyEdition, SurveyLanguage, SurveyProgressRequest, SurveyQuestion, SurveyRecord, SurveyRow } from "./api";
 import type { AnswerPath } from "./core/answers";
 import { answerKey, fieldOptions } from "./core/fields";
-import { previewRecord } from "./previewAnswers";
+import { previewRecord, type TrialRecord } from "./previewAnswers";
 import { conditionText, triggerLabel } from "./questionLabels";
 import { answerFieldCount, blockLabel, predicates } from "./surveyModel";
 
@@ -13,6 +13,7 @@ interface ReviewProps {
   variant: "A" | "B";
   quote: SurveyProgressRequest["quote"];
   study: boolean;
+  onCheck?: (record: TrialRecord) => void;
 }
 
 function answerText(q: SurveyQuestion, field: SurveyRecord["fields"][string], row?: SurveyRow) {
@@ -32,7 +33,7 @@ function answerText(q: SurveyQuestion, field: SurveyRecord["fields"][string], ro
   return Array.isArray(value) ? value.map(label).join("、") : label(value);
 }
 
-export function PreviewReview({ edition, questions, path, language, variant, quote, study }: ReviewProps) {
+export function PreviewReview({ edition, questions, path, language, variant, quote, study, onCheck }: ReviewProps) {
   const record = previewRecord(questions, path, language, variant, quote);
   const visible = new Map(path.visible.map(({ question }) => [question.id, question]));
   const labels = new Map<string, string>();
@@ -67,6 +68,7 @@ export function PreviewReview({ edition, questions, path, language, variant, quo
       {max > 0 && <p>客观题 {record.score} / {max} 分</p>}
       <p className="trial-note">本次试填未提交答卷。</p>
     </header>
+    {onCheck && <button type="button" className="site-btn-secondary" aria-haspopup="dialog" onClick={() => onCheck(record)}>保存为检查</button>}
     {study && <details>
       <summary>预演分析记录</summary>
       <p className="trial-note">分析包不含开放题原话。编号、载体和时长以实际回收为准。</p>

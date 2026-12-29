@@ -232,6 +232,14 @@ type SurveyBatch struct {
 	Purpose       string
 }
 
+type SurveyCheck struct {
+	SurveyCode string
+	ID         string
+	Request    string
+	Expected   string
+	CreatedAt  int64
+}
+
 type SurveyMove struct {
 	SessionHash string
 	RequestID   string

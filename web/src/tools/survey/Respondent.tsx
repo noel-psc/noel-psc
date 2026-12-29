@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SurveyAnswers, SurveyDefinition, SurveyLanguage, SurveyProgressRequest } from "./api";
 import { answerPath } from "./core/answers";
-import { previewEdition } from "./previewAnswers";
+import { previewEdition, type TrialRecord } from "./previewAnswers";
 import { ResponseForm } from "./ResponseForm";
 import { allQuestions } from "./surveyModel";
 import { PreviewReview } from "./PreviewReview";
@@ -24,9 +24,10 @@ interface PreviewProps {
   state: PreviewState;
   onChange: (next: PreviewState) => void;
   settingsHost?: HTMLDivElement | null;
+  onCheck?: (record: TrialRecord) => void;
 }
 
-export function SurveyPreview({ definition, state, onChange, settingsHost }: PreviewProps) {
+export function SurveyPreview({ definition, state, onChange, settingsHost, onCheck }: PreviewProps) {
   const study = definition.format === "noel-survey/3";
   const language = definition.english && state.language === "en" ? "en" : "zh";
   const english = language === "en";
@@ -59,7 +60,7 @@ export function SurveyPreview({ definition, state, onChange, settingsHost }: Pre
 
   if (state.done) return <>{settings}<div className="preview-finish" ref={complete} tabIndex={-1}>
     <PreviewReview edition={edition} questions={questions} path={path} language={language}
-      study={study} variant={variant} quote={state.quote}/>
+      study={study} variant={variant} quote={state.quote} onCheck={onCheck}/>
   </div></>;
 
   const last = pageIndex === pageCount - 1;

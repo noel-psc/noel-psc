@@ -270,16 +270,23 @@ func assignVariant(ctx context.Context, q *store.Queries, batchID, language stri
 	return "A", nil
 }
 
+func (q *question) objectiveScore(answers map[string]string) (int, bool) {
+	if !q.Correct.set {
+		return 0, false
+	}
+	if answers[q.ID] == q.Correct.value {
+		return 1, true
+	}
+	return 0, true
+}
+
 func (d definition) complete(ctx context.Context, q *store.Queries, a store.SurveyAttempt, answers map[string]string, quote, digest string, now int64) (receipt, error) {
 	scores := make(map[string]int)
 	for _, p := range d.Pages {
 		for i := range p.Questions {
 			item := &p.Questions[i]
-			if item.Correct.set {
-				scores[item.ID] = 0
-				if answers[item.ID] == item.Correct.value {
-					scores[item.ID] = 1
-				}
+			if score, ok := item.objectiveScore(answers); ok {
+				scores[item.ID] = score
 			}
 		}
 	}
