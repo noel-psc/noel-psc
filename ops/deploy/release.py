@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 
-from common import DeployError, digest, next_env, read_settings, require, verify_seal
+from common import RECEIPT_FILES, DeployError, digest, next_env, read_settings, require, verify_seal
 from database import DB, compare, validate
 
 
@@ -60,8 +60,8 @@ class Release:
             self.backup.mkdir(mode=0o700)
             complete = False
             try:
-                self.prepare()
-                self.switch()
+                structure = self.prepare()
+                self.switch(structure)
                 complete = True
             finally:
                 if not complete and self.safe_to_retry:
@@ -76,7 +76,7 @@ class Release:
         write_private(b / 'compose.yaml', self.compose)
         write_private(b / 'previous.id', (self.old_id + '\n').encode())
         self.site.snapshot(self.before)
-        validate(self.before, self.schema)
+        structure = validate(self.before, self.schema)
         self.site.save_image(self.old, b / 'previous.image.tar.gz')
         seal(b, 'baseline', ['.env', 'compose.yaml', 'previous.id', 'previous.image.tar.gz', self.before.name])
         self.new_id = self.site.build(self.new)
@@ -95,19 +95,21 @@ class Release:
         require(self.site.image_id(self.new) == self.new_id and self.next.read_bytes() == self.desired,
                 '演练后候选镜像或配置发生变化')
         self.guard(self.original)
+        return structure
 
     def guard(self, env):
         require(read_settings(self.root) == (env, self.compose), '发布期间线上配置发生变化')
 
-    def switch(self):
+    def switch(self, structure):
         b = self.backup
         self.safe_to_retry = False
         replaced = success = False
         try:
             self.site.stop()
             self.site.snapshot(self.stopped, stopped=True)
+            # The live volume accepted edits during rehearsal. Only now do we have the cutover baseline.
+            require(validate(self.stopped, self.schema) == structure, '演练期间数据库结构或迁移记录变化')
             seal(b, 'stopped', ['.env', 'compose.yaml', self.stopped.name])
-            compare(self.before, self.stopped, self.schema)
             self.guard(self.original)
             os.replace(self.next, self.root / '.env')
             replaced = True
@@ -120,7 +122,7 @@ class Release:
             self.site.record(b)
             # A subsequent invocation treats after.sha256 as the release receipt.
             # Never expose one for an interrupted or unverified cutover.
-            seal(b, 'verified', ['current.env', 'compose.yaml', 'current.id', 'caddy.sha256', self.after.name])
+            seal(b, 'verified', RECEIPT_FILES)
             os.replace(b / 'verified.sha256', b / 'after.sha256')
             success = True
         finally:

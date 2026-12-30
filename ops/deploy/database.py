@@ -134,15 +134,13 @@ def _validated(path: Path, version: int):
         raise DeployError('SQLite 副本读取失败') from None
 
 
-def validate(path: Path, version: int) -> None:
-    with _validated(path, version):
-        pass
+_SCHEMA = 'SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name'
 
 
-def verify_handoff(directory: Path, version: int) -> None:
-    # The old service kept accepting edits during rehearsal. Only final was taken after stop.
-    validate(directory / 'initial.sqlite3', version)
-    compare(directory / 'final.sqlite3', directory / 'live.sqlite3', version)
+def validate(path: Path, version: int) -> tuple:
+    """Validate the snapshot and capture only the structure that must survive live edits."""
+    with _validated(path, version) as db:
+        return tuple(db.execute(_SCHEMA)), tuple(db.execute('SELECT * FROM goose_db_version ORDER BY rowid'))
 
 
 def _quote(name):
@@ -162,9 +160,8 @@ def _rows(db, name):
 
 
 def compare(left: Path, right: Path, version: int) -> None:
-    schema = 'SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name'
     with _validated(left, version) as a, _validated(right, version) as b:
-        for first, second in zip_longest(a.execute(schema), b.execute(schema)):
+        for first, second in zip_longest(a.execute(_SCHEMA), b.execute(_SCHEMA)):
             require(first == second, 'SQLite 结构不一致')
             if first[0] == 'table':
                 for x, y in zip_longest(_rows(a, first[1]), _rows(b, first[1])):

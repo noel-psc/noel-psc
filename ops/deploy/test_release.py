@@ -66,8 +66,14 @@ class LocalSite:
             edit_db(folder / DB)
         if self.fault == 'rollback' and image == self.image_id(OLD):
             raise DeployError('restore rehearsal failed')
-        if self.fault == 'before' and folder.name == 'recovery':
-            edit_db(self.source)
+        if folder.name == 'recovery':
+            if self.fault in ('before', 'before-unhealthy'):
+                edit_db(self.source)
+            elif self.fault in ('ddl', 'history'):
+                with closing(sqlite3.connect(self.source)) as writer:
+                    writer.execute('ALTER TABLE notes ADD COLUMN editor TEXT' if self.fault == 'ddl'
+                                   else 'DELETE FROM goose_db_version WHERE version_id=0')
+                    writer.commit()
 
     def stop(self, *, recovering=False):
         if recovering and self.running is None:
@@ -92,7 +98,7 @@ class LocalSite:
     def verify_live(self, assets):
         if self.fault == 'after':
             edit_db(self.source)
-        if self.fault in ('unhealthy', 'race'):
+        if self.fault in ('unhealthy', 'before-unhealthy', 'race'):
             raise DeployError('no health')
 
     def record(self, backup):
@@ -175,8 +181,29 @@ class ReleaseTests(unittest.TestCase):
         with closing(sqlite3.connect(self.site.source)) as db:
             self.assertEqual(db.execute('SELECT body FROM notes WHERE id=2').fetchone(), ('late edit',))
 
-    def test_edit_during_rehearsal_restarts_old_image(self):
-        self.expect_preserved_edit('before', OLD)
+    def test_rehearsal_writes_are_in_the_cutover_baseline_and_the_published_database(self):
+        self.site.fault = 'before'
+        release = self.release()
+        release.run()
+        self.assertEqual(self.site.running, NEW)
+        for path, expected in ((release.before, None), (release.stopped, ('late edit',)),
+                               (release.after, ('late edit',)), (self.site.source, ('late edit',))):
+            with self.subTest(database=path.name), closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute('SELECT body FROM notes WHERE id=2').fetchone(), expected)
+        verify_seal(release.backup, 'after')
+
+    def test_failed_candidate_rolls_back_the_image_without_losing_rehearsal_writes(self):
+        self.expect_preserved_edit('before-unhealthy', OLD)
+        self.assertEqual((self.root / '.env').read_bytes(), ORIGINAL)
+
+    def test_schema_drift_with_the_same_version_stops_before_replacing_the_image(self):
+        for fault in ('ddl', 'history'):
+            with self.subTest(change=fault):
+                self.site.fault = fault
+                with self.assertRaisesRegex(DeployError, '结构或迁移记录变化'):
+                    self.release().run()
+                self.assertEqual(self.site.running, OLD)
+                self.assertEqual((self.root / '.env').read_bytes(), ORIGINAL)
 
     def test_edit_after_cutover_never_restores_stale_database(self):
         self.expect_preserved_edit('after', NEW)
