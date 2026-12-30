@@ -5,7 +5,7 @@
       "paths": ["web/src/pages/WorksPage.tsx", "web/src/data/projects.ts", "web/src/components/DeskSketch.tsx"],
       "suites": ["app.spec.ts"],
       "checks": [
-        {"type": "browser", "route": "/works", "viewports": [390], "scope": {"role": "main", "heading": "作品"}, "expect": {"visible": ["GitHub"], "overflow": false}}
+        {"type": "browser", "route": "/works", "viewports": [390, 1280], "scope": {"role": "main", "heading": "作品"}, "expect": {"visible": ["GitHub"], "overflow": false}, "capture": {"screenshot": true}}
       ]
     },
     "notes": {

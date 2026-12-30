@@ -26,7 +26,7 @@ function validCheck(check) {
   if (scope !== undefined && (!fields(scope, ["role", "heading"]) || !roles.has(scope.role)
     || (scope.heading !== undefined && !literal(scope.heading)))) return false;
   if (capture !== undefined && (!fields(capture, ["screenshot"]) || capture.screenshot !== true)) return false;
-  if (!fields(expect, ["visible", "absent", "links", "overflow", "public_project_links"]) || !Object.keys(expect).length) return false;
+  if (!fields(expect, ["visible", "absent", "links", "overflow"]) || !Object.keys(expect).length) return false;
   const seen = new Set();
   for (const texts of [expect.visible, expect.absent]) {
     if (texts === undefined) continue;
@@ -36,11 +36,9 @@ function validCheck(check) {
       seen.add(text);
     }
   }
-  for (const count of [expect.links, expect.public_project_links]) {
-    if (count !== undefined && (!Number.isInteger(count) || count < 0 || count > 100)) return false;
-  }
-  return (expect.overflow === undefined || expect.overflow === false)
-    && (expect.public_project_links === undefined || (route === "/works" && (!scope || scope.role === "main")));
+  const { links, overflow } = expect;
+  return (links === undefined || (Number.isInteger(links) && links >= 0 && links <= 100))
+    && (overflow === undefined || overflow === false);
 }
 
 async function restrictNetwork(context, target) {
@@ -94,15 +92,6 @@ async function assertions(page, main, { scope = { role: "main" }, expect }, widt
   }
   if (expect.links !== undefined && await area.getByRole("link").filter({ visible: true }).count() !== expect.links) {
     errors.push("links");
-  }
-  if (expect.public_project_links !== undefined) {
-    const links = main.getByRole("list").getByRole("listitem").getByRole("link").filter({ visible: true });
-    const count = await links.evaluateAll(items => items.filter(link => link instanceof HTMLAnchorElement
-      && link.origin === "https://github.com" && !link.username && !link.password
-      && /^\/[\w-]+\/[\w.-]+\/?$/.test(link.pathname)
-      && !link.closest('[inert], [aria-disabled="true"]') && getComputedStyle(link).pointerEvents !== "none"
-      && link.checkVisibility({ opacityProperty: true })).length);
-    if (count !== expect.public_project_links) errors.push("public_project_links");
   }
   if (expect.overflow === false && await page.evaluate(expected => innerWidth !== expected
     || [document.documentElement, document.body].some(node => node.scrollWidth > node.clientWidth), width)) {

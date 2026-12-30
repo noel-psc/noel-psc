@@ -69,19 +69,16 @@ def _checks(items, source):
 
         expect = check['expect']
         where += '.expect'
-        _fields(expect, where, set(), {'visible', 'absent', 'links', 'overflow', 'public_project_links'})
+        _fields(expect, where, set(), {'visible', 'absent', 'links', 'overflow'})
         require(expect, f'{where} 至少需要一条断言')
         for name in ('visible', 'absent'):
             if name in expect:
                 _strings(expect[name], f'{where}.{name}', 12)
         require(set(expect.get('visible', ())).isdisjoint(expect.get('absent', ())), f'{where} 文本断言冲突')
         require(expect.get('overflow', False) is False, f'{where}.overflow 只能为 false')
-        for name in ('links', 'public_project_links'):
-            if name in expect:
-                require(type(expect[name]) is int and 0 <= expect[name] <= 100, f'{where}.{name} 需要 0–100 的整数')
-        if 'public_project_links' in expect:
-            require(check['route'] == '/works' and scope['role'] == 'main',
-                    f'{where}.public_project_links 仅支持作品页的 main')
+        if 'links' in expect:
+            links = expect['links']
+            require(type(links) is int and 0 <= links <= 100, f'{where}.links 需要 0–100 的整数')
     return items
 
 

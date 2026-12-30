@@ -36,23 +36,19 @@ async function run(t, origin, checks) {
 
 const works = { type: "browser", route: "/works", viewports: [390] };
 
-test("scopes match exact accessible headings, while project counts exclude profiles and disabled links", async t => {
+test("scopes match exact accessible headings and count only visible links inside the scope", async t => {
   const origin = await fixture(t, (_, res) => res.end(`<!doctype html><main style="height:1500px">
-    <h1>作品</h1><a href="https://github.com/owner">GitHub</a>
-    <ul><li><h2 aria-label="小二">标题</h2>使用 Svelte 5 [a.b]<span hidden>React</span></li>
-    <li><a href="https://github.com/owner/project"><h2>小二号</h2>React</a></li>
-    <li><a href="https://github.com/owner">profile</a>
-        <a href="https://github.com/owner/hidden" hidden>hidden</a>
-        <a href="https://github.com/owner/nope" style="pointer-events:none">disabled</a>
-        <a href="https://github.com.invalid/owner/project">wrong host</a></li></ul>
+    <h1>目录</h1><a href="/">首页</a>
+    <ul><li><h2 aria-label="说明">标题</h2>示例 [a.b]<a href="/hidden" hidden>附录</a></li>
+    <li><h2>说明补充</h2><a href="https://example.org/">附录</a></li></ul>
     <script>
       if (localStorage.seen) document.querySelector('main').append('private-marker');
       localStorage.seen = 'yes';
     </script></main>`));
   const { dir, code, results } = await run(t, origin, [
-    { ...works, viewports: [1280, 390], scope: { role: "listitem", heading: "小二" },
-      expect: { visible: ["Svelte 5 [a.b]"], absent: ["React"], links: 0, overflow: false }, capture: { screenshot: true } },
-    { ...works, expect: { public_project_links: 1, absent: ["private-marker"] } },
+    { ...works, viewports: [1280, 390], scope: { role: "listitem", heading: "说明" },
+      expect: { visible: ["示例 [a.b]"], absent: ["附录"], links: 0, overflow: false }, capture: { screenshot: true } },
+    { ...works, expect: { links: 2, absent: ["private-marker"] } },
   ]);
   assert.deepEqual(results, [
     { index: 0, width: 1280, status: "passed", errors: [], screenshot: "check-0-1280.png" },
@@ -140,7 +136,7 @@ test("never accepts or captures redirected, replaced or failed pages", async t =
   assert.deepEqual(await readdir(dir), []);
 });
 
-test("rejects credentials, unsafe paths and free-form commands before navigation", async t => {
+test("rejects unsafe navigation, scopes, commands and invalid link counts before navigation", async t => {
   const origin = await fixture(t, () => assert.fail("unexpected request"));
   const check = { ...works, expect: { links: 0 } };
   for (const [url, input] of [
@@ -148,6 +144,10 @@ test("rejects credentials, unsafe paths and free-form commands before navigation
     [origin, { ...check, route: "/works?private-marker" }],
     [origin, { ...check, script: "private-marker" }],
     [origin, { ...check, viewports: ["../private-marker"] }],
+    [origin, { ...check, scope: { role: "link" } }],
+    [origin, { ...check, scope: { role: "main", selector: "private-marker" } }],
+    [origin, { ...check, expect: { unknown: 1 } }],
+    ...[-1, 101, 0.5, false].map(links => [origin, { ...check, expect: { links } }]),
   ]) {
     const { code, results } = await run(t, url, [input]);
     assert.equal(code, 2);

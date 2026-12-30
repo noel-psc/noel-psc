@@ -86,6 +86,18 @@ class AcceptancePlan(unittest.TestCase):
         self.assertEqual(live['suites'].count('app.spec.ts'), 1)
         self.assertNotIn('survey.spec.ts', live['suites'])
 
+    def test_works_and_ci_keep_public_checks_without_a_checklist_directory(self):
+        self.write(WORKS, 'new project')
+        local = make_plan(self.root, None)
+        self.assertEqual(local['check_sources'], ['baseline', 'module:works'])
+        target = self.record(WORKS)
+        ci = make_plan(self.root, target, target)
+        self.assertNotIn('change', ci['check_sources'])
+        works = [check for check in ci['checks'] if check['route'] == '/works']
+        self.assertEqual(works, local['checks'][1:])
+        self.assertEqual(works[0]['viewports'], [390, 1280])
+        self.assertIs(works[0]['capture']['screenshot'], True)
+
     def test_same_version_keeps_public_coverage_and_all_additive_assertions(self):
         self.write(CHANGE, {'version': 1, 'checks': [CHECK]})
         target = self.record(CHANGE)
@@ -204,9 +216,8 @@ class AcceptancePlan(unittest.TestCase):
             {'capture': {'screenshot': True, 'path': secret}}, {'expect': {}}, {'expect': {'anything': True}},
             {'expect': {'visible': []}}, {'expect': {'absent': ['\n']}}, {'expect': {'visible': ['x' * 161]}},
             {'expect': {'visible': ['x'], 'absent': ['x']}}, {'expect': {'links': False}},
-            {'expect': {'links': -1}}, {'expect': {'overflow': 0}}, {'expect': {'overflow': True}},
-            {'expect': {'public_project_links': 2}},
-            {'route': '/', 'scope': {'role': 'main'}, 'expect': {'public_project_links': 3}},
+            {'expect': {'links': -1}}, {'expect': {'links': 101}}, {'expect': {'links': 0.5}},
+            {'expect': {'overflow': 0}}, {'expect': {'overflow': True}},
         ])
         for index, data in enumerate(invalid):
             self.write(CHANGE, data)

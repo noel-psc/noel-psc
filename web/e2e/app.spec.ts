@@ -16,13 +16,25 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page.getByRole("heading", { name: "作品", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "作品" })).toHaveAttribute("aria-current", "page");
 
-    const lyra = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "程园小二" }) });
-    await expect(lyra.getByText("私有仓库")).toBeVisible();
-    await expect(lyra.getByRole("link")).toHaveCount(0);
-    await expect(lyra.getByText("Svelte 5")).toBeVisible();
-    await expect(lyra.getByText("React")).toHaveCount(0);
-    for (const name of ["aliyun-cert-renewer", "msi-ec & msi-fan", "诺诺"]) {
-      await expect(page.getByRole("link", { name })).toHaveAttribute("href", /^https:\/\/github\.com\//);
+    const projects = page.getByRole("main").getByRole("listitem");
+    const lyra = projects.filter({ has: page.getByRole("heading", { name: "程园小二", exact: true }) });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(lyra.getByText("私有仓库")).toBeVisible();
+      await expect(lyra.getByRole("link").or(lyra.getByRole("button"))).toHaveCount(0);
+      await expect(lyra).not.toContainText("React");
+      for (const tag of ["Go", "Svelte 5", "TypeScript", "SQLite"]) {
+        await expect(lyra.getByText(tag, { exact: true })).toBeVisible();
+      }
+      for (const [name, repo] of [
+        ["aliyun-cert-renewer", "aliyun-cert-renewer"],
+        ["msi-ec & msi-fan", "msi-ec"],
+        ["诺诺", "nuonuo"],
+      ]) {
+        const link = projects.getByRole("link", { name });
+        await expect(link).toHaveAttribute("href", `https://github.com/noel-psc/${repo}`);
+        await link.click({ trial: true });
+      }
     }
 
     await expect(page.getByText("上海工程技术大学")).toHaveCount(0);
