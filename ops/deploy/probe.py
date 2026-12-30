@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from email.parser import BytesHeaderParser
 from html.parser import HTMLParser
@@ -46,32 +47,23 @@ def _asset_path(path: str) -> bool:
     return path == "/theme-init.js" or bool(re.fullmatch(rf"/assets/{_BUNDLE}", path))
 
 
-def _entry_files(dist: Path, host: str, html: Path) -> set[str]:
+def _entry_files(dist: Path, html: Path) -> set[str]:
     entry = _Entry()
     entry.feed(html.read_text(encoding="utf-8"))
     entry.close()
     require(entry.modules and "/theme-init.js" in entry.files, "页面缺少入口脚本")
 
-    # Vite's main module lists every lazy route. Follow only the survey routes
-    # there, then their imports, including CSS named in the preload table.
+    # Follow Vite's imports and preload table for every route, not a list of module names.
     pending = {path for path in entry.files if path.endswith(".js")}
-    styles = set()
     while pending:
         script = pending.pop()
         source = (dist / script[1:]).read_text(encoding="utf-8")
         for name in _REFERENCE.findall(source):
             path = "/assets/" + name
-            if name.endswith(".css"):
-                styles.add(path)
-            elif host == MAIN and script in entry.modules and not name.startswith(
-                ("SurveyPage-", "SurveyListPage-", "ResponseForm-")
-            ):
-                continue
-            elif path not in entry.files:
+            if path not in entry.files:
                 entry.files.add(path)
-                pending.add(path)
-    chunks = {p.partition("-")[0] for p in entry.files if p.endswith(".js")}
-    entry.files.update(p for p in styles if p.partition("-")[0] in chunks)
+                if path.endswith(".js"):
+                    pending.add(path)
     return entry.files
 
 
@@ -95,7 +87,7 @@ def assets(dist: Path) -> dict[str, dict[str, str]]:
     try:
         for host, (page, filename) in PAGES.items():
             html = dist / filename
-            files = _entry_files(dist, host, html)
+            files = _entry_files(dist, html)
             manifest[host] = {page: digest(html)}
             for path in sorted(files):
                 manifest[host][path] = digest(dist / path[1:])
@@ -181,7 +173,8 @@ def check_http(manifest=None, *, port=None, pid=None) -> None:
     else:
         get("unknown.invalid", "/", 421)
     if manifest is not None:
-        for host, files in manifest.items():
-            for path in files:
-                if path != PAGES[host][0]:
-                    get(host, path)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = [pool.submit(get, host, path) for host, files in manifest.items()
+                    for path in files if path != PAGES[host][0]]
+            for job in jobs:
+                job.result()

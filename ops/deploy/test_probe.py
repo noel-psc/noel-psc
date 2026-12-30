@@ -1,10 +1,16 @@
+from contextlib import redirect_stdout
+from functools import partial
+from io import StringIO
 import json
+import runpy
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
+from acceptance import Report
 from common import DeployError
 from probe import SAMPLE, assets, check_http
 
@@ -50,6 +56,8 @@ class ProbeTests(unittest.TestCase):
             "/assets/main-new.js": b'const deps=["assets/SurveyPage-red.css","assets/ResponseForm-blue.css",'
                                    b'"assets/other-abc.js"]; import("./SurveyPage-green.js")',
             "/assets/main-new.css": b'url("/assets/font.woff2")',
+            "/assets/other-abc.js": b'import "./lazy-other.css"',
+            "/assets/lazy-other.css": b'other route styles',
             "/assets/SurveyPage-red.css": b"editor styles",
             "/assets/SurveyPage-green.js": b'import "./ResponseForm-orange.js"',
             "/assets/form-new.js": b'import "./ResponseForm-orange.js"',
@@ -95,6 +103,7 @@ class ProbeTests(unittest.TestCase):
     def test_stale_pages_and_lazy_assets(self):
         check_http(self.manifest, port=self.port)
         for key in ((MAIN, "/tools/survey"), (FORMS, PAGE), (MAIN, "/assets/SurveyPage-green.js"),
+                    (MAIN, "/assets/other-abc.js"), (MAIN, "/assets/lazy-other.css"),
                     (MAIN, "/assets/ResponseForm-blue.css"), (FORMS, "/assets/ResponseForm-orange.js"),
                     (FORMS, "/theme-init.js")):
             with self.subTest(resource=key):
@@ -103,6 +112,27 @@ class ProbeTests(unittest.TestCase):
                 with self.assertRaisesRegex(DeployError, "摘要"):
                     check_http(self.manifest, port=self.port)
                 self.pages[key] = status, headers, body
+
+    def test_same_revision_rechecks_stale_assets_without_replacing_the_image(self):
+        publish = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['publish']
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rev = 'a' * 40
+        class Running:
+            def current(self):
+                return rev
+
+        def check_again():
+            report = Report(root, 'publish')
+            report.data['live'] = rev
+            with patch.dict(publish.__globals__, {'check_http': partial(check_http, port=self.port),
+                                                   'browser': lambda *args: None}), redirect_stdout(StringIO()):
+                publish(Running(), root, rev, None, self.manifest, {'checks': []}, report)
+            return report
+
+        self.assertEqual(check_again().data['server'], 'unchanged')
+        self.pages[MAIN, '/assets/other-abc.js'] = 200, {}, b'stale'
+        with self.assertRaisesRegex(DeployError, '公网验收未通过.*摘要'):
+            check_again()
 
     def test_privacy_headers_required_even_without_manifest(self):
         check_http(port=self.port)

@@ -55,25 +55,16 @@ class CommitScope(unittest.TestCase):
         self.assertFalse((output / 'data').exists())
         self.assertFalse((output / '.env.example').exists())
 
-    def test_same_revision_checks_only_and_rejects_a_divergent_release(self):
-        # Replace only the two network endpoints, not Git, the CLI decision or the build.
+    def test_protected_changes_stop_before_a_release_archive_is_built(self):
         driver = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['deploy']
-        output = StringIO()
-        with patch.dict(driver.__globals__, {'Workbench': lambda: self, 'check_http': self.public_probe}), \
-                redirect_stdout(output):
-            driver(self.root, 'publish', self.base, self.root)
-            self.assertIn('未重启', output.getvalue())
-            self.assertTrue(self.healthy)
-            (self.root / 'docker-compose.yml').write_text('different mount')
+        (self.root / 'docker-compose.yml').write_text('different mount')
+        with patch.dict(driver.__globals__, {'Workbench': lambda: self}), redirect_stdout(StringIO()):
             with self.assertRaisesRegex(DeployError, '部署配置变化'):
                 driver(self.root, 'publish', self.record(), self.root)
         self.assertFalse((self.root / 'deploy.pyz').exists())
 
     def current(self):
         return self.base
-
-    def public_probe(self):
-        self.healthy = True
 
     def test_no_symbolic_refs_or_options(self):
         for rev in ('HEAD', '--help', 'ab', '1' * 41, 'ffffffff; id', self.base + '~'):

@@ -5,6 +5,7 @@ import secrets
 import socket
 import subprocess
 import time
+from contextlib import contextmanager
 
 from common import DeployError, require
 from database import DB, snapshot, validate
@@ -28,19 +29,19 @@ def audit_logs(app, proxy=b''):
     require(not any(expected.values()), '缺少问卷管理鉴权或匿名访问日志')
 
 
-def smoke(pkg, plan):
-    # Never read the owner's actual verifier, working DB, alias or cloud profile.
-    binary = pkg / 'noel-psc'
+@contextmanager
+def preview(binary, folder):
+    # Each consumer gets a fresh process, ephemeral port, random owner and independent data.
     token = subprocess.check_output([binary, 'hash-workspace-passphrase'],
                                     input=secrets.token_hex(20).encode(), stderr=subprocess.DEVNULL)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    data = pkg / 'data'
+    data = folder / 'data'
+    data.mkdir(mode=0o700, exist_ok=True)
     env = {'DATA_DIR': str(data), 'LISTEN_ADDR': f'127.0.0.1:{port}', 'RATE_LIMIT_RPM': '0',
            'WORKSPACE_PASSPHRASE_HASH': token.decode().strip()}
-    log = pkg.parent / 'app.log'
-    with log.open('xb') as f:
+    with (folder / 'app.log').open('xb') as f:
         server = subprocess.Popen([binary], env=env, cwd=data, stdin=subprocess.DEVNULL,
                                   stdout=f, stderr=subprocess.STDOUT)
         try:
@@ -48,10 +49,7 @@ def smoke(pkg, plan):
             while subprocess.run([binary, 'healthcheck'], env=env, capture_output=True).returncode:
                 require(server.poll() is None and time.monotonic() < deadline, '本机发布包未能启动')
                 time.sleep(0.1)
-            check_http(plan['assets'], port=port)
-            before = pkg.parent / 'snapshot.sqlite3'
-            snapshot(data / DB, before)
-            validate(before, plan['schema'])
+            yield port
         finally:
             server.terminate()
             try:
@@ -61,4 +59,12 @@ def smoke(pkg, plan):
                 server.wait()
                 raise DeployError('本机发布包未能正常关闭') from None
     require(server.returncode == 0, '本机发布包异常退出')
-    audit_logs(log.read_bytes())
+
+
+def smoke(pkg, plan):
+    with preview(pkg / 'noel-psc', pkg) as port:
+        check_http(plan['assets'], port=port)
+        before = pkg.parent / 'snapshot.sqlite3'
+        snapshot(pkg / 'data' / DB, before)
+        validate(before, plan['schema'])
+    audit_logs((pkg / 'app.log').read_bytes())

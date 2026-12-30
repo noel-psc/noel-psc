@@ -19,13 +19,17 @@ build:
   cd web && pnpm run build
   cd server && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../bin/noel-psc ./cmd/noel-psc
 
-# 从指定提交独立构建并在本机验收；不读取云凭据、不连接生产
-deploy-check sha:
-  @python3 -B ops/deploy check {{quote(sha)}}
+# 验收当前工作区：隔离数据、受影响模块回归、浏览器断言和截图
+accept:
+  @python3 -B ops/deploy accept
+
+# 隔离验收指定提交；可指定与目标比较的基线，默认取第一父提交
+deploy-check sha base="":
+  @python3 -B ops/deploy check -- {{quote(sha)}} {{quote(base)}}
 
 # 手动发布已验收的指定提交到现有 ECS（生产操作，不接收分支名）
 deploy sha:
-  @python3 -B ops/deploy publish {{quote(sha)}}
+  @python3 -B ops/deploy publish -- {{quote(sha)}}
 
 # 用隔离库验证部署保护和失败回退，无需 Workbench
 test-deploy:

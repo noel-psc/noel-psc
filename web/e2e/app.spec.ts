@@ -194,7 +194,9 @@ test.describe("noel-psc end-to-end", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
 
-    // Open with Ctrl+K and switch palette to cobalt via keyboard Enter.
+    // The server-rendered reader can finish loading before the interactive header mounts.
+    const commands = page.getByRole("button", { name: "快捷命令", exact: true });
+    await expect(commands).toBeVisible();
     await page.keyboard.press("Control+k");
     const cmdDialog = page.getByRole("dialog", { name: "快捷命令" });
     await expect(cmdDialog).toBeVisible();
@@ -206,7 +208,7 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page.getByRole("status").filter({ hasText: "清泉钴蓝" })).toBeVisible();
 
     // Jump to the tool directory, then choose a tool without leaving the keyboard.
-    await page.getByRole("button", { name: "快捷命令", exact: true }).click();
+    await commands.click();
     await expect(cmdDialog).toBeVisible();
     await input.fill("工具箱");
     await input.press("Enter");

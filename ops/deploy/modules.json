@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "modules": {
+    "works": {
+      "paths": ["web/src/pages/WorksPage.tsx", "web/src/data/projects.ts", "web/src/components/DeskSketch.tsx"],
+      "suites": ["app.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/works", "viewports": [390], "scope": {"role": "main", "heading": "作品"}, "expect": {"visible": ["GitHub"], "overflow": false}}
+      ]
+    },
+    "notes": {
+      "paths": [
+        "web/src/pages/HomePage.tsx", "web/src/notes/*", "web/e2e/homeNote.ts",
+        "server/internal/notes/*", "server/internal/imageupload/*", "server/internal/app/*reading*",
+        "server/internal/app/editorial*", "server/internal/app/*note*_test.go",
+        "server/internal/store/notes.sql.go", "server/sql/queries/notes.sql"
+      ],
+      "suites": ["app.spec.ts", "home.spec.ts", "notes.spec.ts", "reading.spec.ts", "messages.spec.ts", "submissions.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/", "viewports": [390], "expect": {"visible": ["向小记投稿"], "overflow": false}}
+      ]
+    },
+    "messages": {
+      "paths": [
+        "web/src/pages/Guestbook.tsx", "web/src/messages/*", "web/src/components/DeskSketch.tsx",
+        "server/internal/messages/*", "server/internal/app/messages_test.go", "server/internal/app/editorial*",
+        "server/internal/store/messages.sql.go", "server/sql/queries/messages.sql"
+      ],
+      "suites": ["messages.spec.ts", "notes.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/guestbook", "viewports": [390], "expect": {"visible": ["留言板"], "overflow": false}}
+      ]
+    },
+    "submissions": {
+      "paths": [
+        "web/src/pages/SubmitNotePage.tsx", "web/src/notes/*ubmission*", "web/src/notes/submit.css",
+        "server/internal/notes/submissions.go", "server/internal/app/submissions_test.go", "server/internal/app/editorial*",
+        "server/internal/store/submissions.sql.go", "server/sql/queries/submissions.sql"
+      ],
+      "suites": ["submissions.spec.ts", "notes.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/submit", "viewports": [390], "expect": {"visible": ["向小记投稿"], "overflow": false}}
+      ]
+    },
+    "workspace": {
+      "paths": ["web/src/pages/WorkspacePage.tsx", "server/internal/app/workspace*_test.go", "server/internal/app/editorial*"],
+      "suites": [
+        "workspace.spec.ts", "app.spec.ts", "gantt.spec.ts", "messages.spec.ts", "notes.spec.ts",
+        "submissions.spec.ts", "survey.spec.ts", "survey-library.spec.ts"
+      ],
+      "checks": [
+        {"type": "browser", "route": "/workspace", "viewports": [390], "expect": {"visible": ["工作台"], "overflow": false}}
+      ]
+    },
+    "tools": {
+      "paths": ["web/src/pages/ToolsPage.tsx", "web/src/tools/ToolboxArt.tsx"],
+      "suites": ["app.spec.ts", "theme.spec.ts"]
+    },
+    "draw": {
+      "paths": [
+        "web/src/tools/draw/*", "web/src/lib/realtime.ts", "server/internal/realtime/*",
+        "server/internal/draw/*", "server/internal/store/draw.sql.go", "server/sql/queries/draw.sql"
+      ],
+      "suites": ["app.spec.ts", "workspace.spec.ts", "theme.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/tools/draw", "viewports": [390], "expect": {"visible": ["团队抽签"], "overflow": false}}
+      ]
+    },
+    "schedule": {
+      "paths": [
+        "web/src/tools/schedule/*", "web/src/lib/realtime.ts", "server/internal/realtime/*",
+        "server/internal/schedule/*", "server/internal/store/schedule.sql.go", "server/sql/queries/schedule.sql"
+      ],
+      "suites": ["app.spec.ts", "workspace.spec.ts", "theme.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/tools/schedule", "viewports": [390], "expect": {"visible": ["约时间"], "overflow": false}}
+      ]
+    },
+    "gantt": {
+      "paths": [
+        "web/src/tools/gantt/*", "web/src/lib/realtime.ts", "server/internal/realtime/*",
+        "server/internal/gantt/*", "server/internal/app/gantt*_test.go", "server/internal/store/gantt.sql.go", "server/sql/queries/gantt.sql"
+      ],
+      "suites": ["app.spec.ts", "workspace.spec.ts", "gantt.spec.ts", "theme.spec.ts"],
+      "checks": [
+        {"type": "browser", "route": "/tools/gantt", "viewports": [390], "expect": {"visible": ["项目进度"], "overflow": false}}
+      ]
+    },
+    "survey": {
+      "paths": [
+        "web/src/tools/survey/*", "web/survey.html", "web/e2e/surveyFlow.ts", "web/e2e/fixtures/night-trip.json",
+        "server/internal/survey/*", "server/internal/app/forms*", "server/internal/app/survey*_test.go",
+        "server/internal/imageupload/*", "server/internal/store/survey*.sql.go", "server/sql/queries/survey*.sql"
+      ],
+      "suites": [
+        "survey.spec.ts", "survey-appearance.spec.ts", "survey-checks.spec.ts", "survey-clients.spec.ts",
+        "survey-content.spec.ts", "survey-fields.spec.ts", "survey-focus.spec.ts", "survey-library.spec.ts",
+        "survey-records.spec.ts", "survey-reuse.spec.ts", "survey-revision.spec.ts", "survey-scoring.spec.ts",
+        "survey-shuffle.spec.ts", "survey-study.spec.ts"
+      ],
+      "checks": [
+        {"type": "browser", "route": "/tools/survey", "viewports": [390], "expect": {"visible": ["工作台"], "overflow": false}}
+      ]
+    },
+    "browser": {
+      "paths": ["web/acceptance.mjs", "web/acceptance.test.mjs", "web/playwright-executable.ts", "web/playwright.config.ts"],
+      "suites": ["app.spec.ts"]
+    }
+  }
+}

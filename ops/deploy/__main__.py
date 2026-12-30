@@ -1,4 +1,4 @@
-"""Local entrypoint. Only `publish` can ever instantiate Workbench."""
+"""Only publish may connect to production. A server receipt is not public acceptance."""
 
 import argparse
 import os
@@ -7,9 +7,11 @@ import subprocess
 import sys
 import tempfile
 
-from build import build, check_upgrade, commit_id, package
+from acceptance import Report, browser, local_checks
+from build import build, check_upgrade, commit_id, git, package
 from common import DeployError, require
-from probe import check_http
+from plan import make_plan
+from probe import MAIN, check_http
 from workbench import Workbench
 
 
@@ -17,62 +19,94 @@ def announce(message):
     print(message, flush=True)
 
 
-def check_archive(archive):
-    result = subprocess.run([sys.executable, '-IB', archive, '--local'], cwd=archive.parent,
-                            stdin=subprocess.DEVNULL, timeout=120)
-    require(result.returncode == 0, '归档内程序未通过本机验收')
-
-
-def deploy(root, action, ref, work):
-    if action == 'smoke':
-        # CI has already built the binary and the web assets in this checkout.
-        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-        archive, _ = package(root, revision, work / 'deploy.pyz')
-        check_archive(archive)
-        return
-    revision = commit_id(root, ref)
-    announce('目标提交 ' + revision)
-    if action == 'publish':
-        announce('核对 Workbench 目标、入站规则、生产镜像与双域访问')
-        remote = Workbench()
-        live = remote.current()
-        check_upgrade(root, live, revision)
-        check_http()
-        if live == revision:
-            announce('已是该版本，健康与访问校验通过，未重启。')
-            return
-        announce(f'现网 {live[:12]} → {revision[:12]}，迁移和容器定义未变')
-    announce('隔离构建，核对生成契约、类型与归档内的实际站点')
-    archive, manifest = build(root, revision, work)
-    check_archive(archive)
-    if action == 'check':
-        announce('本机验收通过，未连接生产。')
-        return
-    require(action == 'publish', '未知发布动作')
-    announce('上传校验包；服务器将加锁、备份、隔离演练、切换并校验现库')
-    remote.apply(archive, live, revision)
-    announce('服务器已确认切换，正在核对公网资源、隐私响应与运行版本')
+def publish(remote, root, revision, archive, assets, plan, report):
+    live = report.data['live']
+    if live == revision:
+        report.data['server'] = 'unchanged'
+        announce('已是该版本，重新核对公网资源和访客视图，不重启。')
+    else:
+        announce('服务器加锁、备份、隔离演练、切换并校验现库')
+        with report.step('cutover'):
+            report.data['server'] = 'unconfirmed'
+            remote.apply(archive, live, revision)
+            report.data['server'] = 'switched'
+            report.data['recovery'] = f'/opt/noel-psc/backups/pre-{revision[:12]}'
     try:
-        check_http(manifest['assets'])
-        require(remote.current() == revision, '公网验收期间线上版本发生变化')
-    except (DeployError, OSError, subprocess.SubprocessError) as exc:
-        raise DeployError('已切换但公网验收未通过。保留现库和恢复点，不自动降级；请核对现网。') from exc
-    announce(f'上线完成 {revision[:12]}，恢复点 /opt/noel-psc/backups/pre-{revision[:12]}')
+        report.batch({
+            'public_http': lambda _: check_http(assets),
+            'public_browser': lambda item: browser(root, 'https://' + MAIN, plan['checks'],
+                                                   report.directory / 'public', item),
+        })
+        with report.step('live_revision'):
+            require(remote.current() == revision, '公网验收期间线上版本发生变化')
+    except DeployError as error:
+        raise DeployError(f'公网验收未通过，保留现库和恢复点，不自动降级。{error}') from error
+    announce(f'公网验收通过 {revision[:12]}，' + ('未重启。' if live == revision else '恢复点 ' + report.data['recovery']))
+
+
+def deploy(root, action, ref, work, base_ref=None):
+    report = Report(root, action)
+    try:
+        pinned = action in ('publish', 'check')
+        with report.step('revision'):
+            revision = commit_id(root, ref) if pinned else git(root, 'rev-parse', 'HEAD')
+            report.data.update(revision=revision, working_tree=action == 'accept')
+            base = commit_id(root, base_ref) if base_ref else None
+            if base:
+                check_upgrade(root, base, revision)
+        announce(('工作区基于 ' if action == 'accept' else '目标提交 ') + revision)
+        if action == 'publish':
+            report.data['server'] = 'untouched'
+            with report.step('production_preflight'):
+                remote = Workbench()
+                base = report.data['live'] = remote.current()
+                check_upgrade(root, base, revision)
+                check_http()
+            announce(f'现网 {base[:12]} → {revision[:12]}，迁移和容器定义未变')
+        elif action == 'smoke':
+            # CI tests every public module and runs the full interaction suite separately.
+            base = revision
+        with report.step('plan'):
+            plan = make_plan(root, revision if action != 'accept' else None, base)
+            report.plan(plan)
+        announce('验收模块：' + ('、'.join(plan['modules']) or '基础检查') +
+                 f"；浏览器 {sum(len(c['viewports']) for c in plan['checks'])} 个视口，回归 {len(plan['suites'])} 个文件")
+        with report.step('build'):
+            if pinned:
+                src = work / 'src'
+                archive, manifest = build(root, revision, work)
+            else:
+                src = root
+                if action == 'accept':
+                    result = subprocess.run(['just', 'build'], cwd=root, stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.DEVNULL)
+                    require(result.returncode == 0, '工作区构建失败，请检查 just build')
+                archive, manifest = package(src, revision, work / 'deploy.pyz')
+            report.data['binary_sha256'] = manifest['binary']
+        local_checks(root, src, work, archive, plan, report)
+        if action == 'publish':
+            publish(remote, root, revision, archive, manifest['assets'], plan, report)
+        else:
+            announce('本机验收通过，未连接生产。')
+        report.data['status'] = 'passed'
+    finally:
+        report.save()
 
 
 def main():
-    parser = argparse.ArgumentParser(description='noel-psc 常规发布')
-    parser.add_argument('action', choices=('publish', 'check', 'smoke'))
+    parser = argparse.ArgumentParser(description='noel-psc 验收与发布')
+    parser.add_argument('action', choices=('accept', 'publish', 'check', 'smoke'))
     parser.add_argument('commit', nargs='?')
+    parser.add_argument('base', nargs='?')
     args = parser.parse_args()
-    if (args.action == 'smoke') != (args.commit is None):
-        parser.error('请指定唯一提交号；smoke 仅检查 CI 已构建的站点')
+    if (args.action in ('publish', 'check')) != (args.commit is not None) or (args.base and args.action != 'check'):
+        parser.error('check 和 publish 需要目标提交号；只有 check 可另指定基线提交号')
     os.umask(0o077)
     cache = Path.home() / '.cache/noel-psc'
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(dir=cache, prefix='deploy-') as scratch:
-        deploy(root, args.action, args.commit, Path(scratch))
+        deploy(root, args.action, args.commit, Path(scratch), args.base)
 
 
 if __name__ == '__main__':
