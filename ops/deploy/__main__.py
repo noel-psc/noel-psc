@@ -11,12 +11,24 @@ from acceptance import Report, browser, local_checks
 from build import build, check_upgrade, commit_id, git, package
 from common import DeployError, require
 from plan import make_plan
-from probe import MAIN, check_http
+from probe import MAIN, check_http, request
 from workbench import Workbench
 
 
 def announce(message):
     print(message, flush=True)
+
+
+def public_http(item, manifest=None):
+    check_http(manifest)
+    # A separate site shares the proxy, not our release or recovery boundary.
+    peer = 'camp.noel-psc.cn'
+    try:
+        request(peer, '/healthz')
+    except DeployError as error:
+        warning = f'{peer}：{error}'
+        item['warnings'] = [warning]
+        announce('警告：' + warning)
 
 
 def publish(remote, root, revision, archive, assets, plan, report):
@@ -33,7 +45,7 @@ def publish(remote, root, revision, archive, assets, plan, report):
             report.data['recovery'] = f'/opt/noel-psc/backups/pre-{revision[:12]}'
     try:
         report.batch({
-            'public_http': lambda _: check_http(assets),
+            'public_http': lambda item: public_http(item, assets),
             'public_browser': lambda item: browser(root, 'https://' + MAIN, plan['checks'],
                                                    report.directory / 'public', item),
         })
@@ -57,11 +69,11 @@ def deploy(root, action, ref, work, base_ref=None):
         announce(('工作区基于 ' if action == 'accept' else '目标提交 ') + revision)
         if action == 'publish':
             report.data['server'] = 'untouched'
-            with report.step('production_preflight'):
+            with report.step('production_preflight') as item:
                 remote = Workbench()
                 base = report.data['live'] = remote.current()
                 check_upgrade(root, base, revision)
-                check_http()
+                public_http(item)
             announce(f'现网 {base[:12]} → {revision[:12]}，迁移和容器定义未变')
         elif action == 'smoke':
             # CI tests every public module and runs the full interaction suite separately.

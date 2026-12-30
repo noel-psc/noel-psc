@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from acceptance import Report
 from common import DeployError
-from probe import SAMPLE, assets, check_http
+from probe import SAMPLE, assets, check_http, request
 
 
 MAIN = "noel-psc.cn"
@@ -85,6 +85,7 @@ class ProbeTests(unittest.TestCase):
             (FORMS, PAGE): (200, {**PRIVATE, "Content-Type": "text/html; charset=utf-8"}, form),
             (FORMS, API): (404, PRIVATE.copy(), b"{}"),
             ("unknown.invalid", "/"): (421, {}, b""),
+            ("camp.noel-psc.cn", "/healthz"): (200, {}, b"ok"),
         }
         for path in ("/", "/workspace", "/tools/survey", OWNER):
             self.pages[FORMS, path] = (404, {}, b"")
@@ -113,6 +114,26 @@ class ProbeTests(unittest.TestCase):
                     check_http(self.manifest, port=self.port)
                 self.pages[key] = status, headers, body
 
+    def test_only_an_unrelated_site_failure_is_advisory(self):
+        public_http = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['public_http']
+        endpoints = {'check_http': partial(check_http, port=self.port), 'request': partial(request, port=self.port)}
+        log = StringIO()
+        with patch.dict(public_http.__globals__, endpoints), redirect_stdout(log):
+            self.pages['camp.noel-psc.cn', '/healthz'] = 503, {}, b'private error page'
+            for manifest in (None, self.manifest):
+                item = {}
+                public_http(item, manifest)
+                self.assertIn('camp.noel-psc.cn', item['warnings'][0])
+                self.assertNotIn('private error page', str(item))
+            self.assertIn('camp.noel-psc.cn', log.getvalue())
+            for key in ((MAIN, '/healthz'), (FORMS, PAGE)):
+                with self.subTest(site=key[0]):
+                    original = self.pages[key]
+                    self.pages[key] = 503, {}, b'unavailable'
+                    with self.assertRaisesRegex(DeployError, '状态码'):
+                        public_http({})
+                    self.pages[key] = original
+
     def test_same_revision_rechecks_stale_assets_without_replacing_the_image(self):
         publish = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['publish']
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -125,6 +146,7 @@ class ProbeTests(unittest.TestCase):
             report = Report(root, 'publish')
             report.data['live'] = rev
             with patch.dict(publish.__globals__, {'check_http': partial(check_http, port=self.port),
+                                                   'request': partial(request, port=self.port),
                                                    'browser': lambda *args: None}), redirect_stdout(StringIO()):
                 publish(Running(), root, rev, None, self.manifest, {'checks': []}, report)
             return report

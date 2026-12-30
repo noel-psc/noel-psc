@@ -116,6 +116,28 @@ def _json(body: bytes) -> dict:
     return value
 
 
+def request(host, path, status=200, *, port=None, prefix=(), cross=False):
+    # -q must be curl's first argument. Never follow redirects or reuse cookies.
+    command = [*prefix, "/usr/bin/curl", "-q", "--silent", "--include", "--noproxy", "*",
+               "--connect-timeout", "4", "--max-time", "10"]
+    if cross:
+        command.extend(["-H", f"Origin: https://{FORMS}", "-H", "Sec-Fetch-Site: same-site"])
+    if port is None:
+        command.append(f"https://{host}{path}")
+    else:
+        command.extend(["-H", f"Host: {host}", f"http://127.0.0.1:{port}{path}"])
+    try:
+        response = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, timeout=15, env={"PATH": "/usr/bin:/bin"})
+    except (OSError, subprocess.TimeoutExpired):
+        raise DeployError("HTTP 探测连接失败或超时") from None
+    require(response.returncode == 0, "HTTP 探测传输失败")
+    head, separator, body = response.stdout.partition(b"\r\n\r\n")
+    line, _, raw_headers = head.partition(b"\r\n")
+    require(separator and line.split()[1:2] == [str(status).encode()], "HTTP 探测状态码异常")
+    return raw_headers, body
+
+
 def check_http(manifest=None, *, port=None, pid=None) -> None:
     require(port is None or pid is None, "探测目标冲突")
     prefix = []
@@ -129,24 +151,7 @@ def check_http(manifest=None, *, port=None, pid=None) -> None:
         _check_manifest(manifest)
 
     def get(host, path, status=200, *, cross=False, private=False):
-        # -q must be curl's first argument. Never follow redirects or reuse cookies.
-        command = [*prefix, "/usr/bin/curl", "-q", "--silent", "--include", "--noproxy", "*",
-                   "--connect-timeout", "4", "--max-time", "10"]
-        if cross:
-            command.extend(["-H", f"Origin: https://{FORMS}", "-H", "Sec-Fetch-Site: same-site"])
-        if port is None:
-            command.append(f"https://{host}{path}")
-        else:
-            command.extend(["-H", f"Host: {host}", f"http://127.0.0.1:{port}{path}"])
-        try:
-            response = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                      stderr=subprocess.DEVNULL, timeout=15, env={"PATH": "/usr/bin:/bin"})
-        except (OSError, subprocess.TimeoutExpired):
-            raise DeployError("HTTP 探测连接失败或超时") from None
-        require(response.returncode == 0, "HTTP 探测传输失败")
-        head, separator, body = response.stdout.partition(b"\r\n\r\n")
-        line, _, raw_headers = head.partition(b"\r\n")
-        require(separator and line.split()[1:2] == [str(status).encode()], "HTTP 探测状态码异常")
+        raw_headers, body = request(host, path, status, port=port, prefix=prefix, cross=cross)
         if private:
             headers = BytesHeaderParser().parsebytes(raw_headers)
             require(not headers.defects, "匿名问卷响应头格式异常")
@@ -168,9 +173,7 @@ def check_http(manifest=None, *, port=None, pid=None) -> None:
         get(FORMS, path, 404)
     get(FORMS, PAGES[FORMS][0], private=True)
     get(FORMS, "/api/v1/forms/" + SAMPLE, 404, private=True)
-    if port is None:
-        get("camp.noel-psc.cn", "/healthz")
-    else:
+    if port is not None:
         get("unknown.invalid", "/", 421)
     if manifest is not None:
         with ThreadPoolExecutor(max_workers=4) as pool:
