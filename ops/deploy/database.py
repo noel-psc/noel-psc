@@ -139,6 +139,12 @@ def validate(path: Path, version: int) -> None:
         pass
 
 
+def verify_handoff(directory: Path, version: int) -> None:
+    # The old service kept accepting edits during rehearsal. Only final was taken after stop.
+    validate(directory / 'initial.sqlite3', version)
+    compare(directory / 'final.sqlite3', directory / 'live.sqlite3', version)
+
+
 def _quote(name):
     return '"' + name.replace('"', '""') + '"'
 

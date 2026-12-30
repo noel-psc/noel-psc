@@ -69,7 +69,7 @@ def verify_seal(directory, name):
 
 class Receipt(NamedTuple):
     caddy: bytes | None
-    snapshots: tuple[Path, ...] = ()
+    manual: Path | None = None
 
 
 def _standard(folder, image_id, env, compose):
@@ -118,7 +118,7 @@ def _manual(backups, revision, image_id, env, compose, binary_digest):
     payload = _manifest(folder, 'payload')
     require(payload.keys() == {'noel-psc', 'Dockerfile'} and payload['noel-psc'] == binary_digest(),
             '运行程序与人工发布包不符')
-    return Receipt(prior.caddy, tuple(folder / (phase + '.sqlite3') for phase in ('initial', 'final', 'live')))
+    return Receipt(prior.caddy, folder)
 
 
 def verify_receipt(root, revision, image_id, binary_digest=_running_digest):

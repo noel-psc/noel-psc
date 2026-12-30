@@ -11,10 +11,9 @@ import tarfile
 import tempfile
 import time
 import zipfile
-from itertools import pairwise
 
 from common import DeployError, PORT, ROOT, SERVICE, VOLUME, digest, require, verify_receipt
-from database import DB, compare, snapshot
+from database import DB, snapshot, verify_handoff
 from probe import check_http
 from release import Release, write_private
 from verify import audit_logs, smoke
@@ -101,8 +100,8 @@ class DockerSite:
     def preflight(self, old, new, candidate):
         old_id = self.image_id(old)
         receipt = verify_receipt(ROOT, old, old_id)
-        for before, after in pairwise(receipt.snapshots):
-            compare(before, after, self.schema)
+        if receipt.manual is not None:
+            verify_handoff(receipt.manual, self.schema)
         if receipt.caddy is not None:
             require(receipt.caddy == self.caddy, 'Caddy 配置变化')
         else:

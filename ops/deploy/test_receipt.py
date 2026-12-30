@@ -1,11 +1,14 @@
 """Real receipt files for the handoff from manual to guarded deployments."""
 
 import shutil
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from common import DeployError, digest, verify_receipt
+from database import verify_handoff
 from release import seal, write_private
 from test_database import create_database
 
@@ -56,9 +59,28 @@ class HandoffTests(unittest.TestCase):
 
     def test_handoff_uses_the_verified_predecessor_without_creating_an_after_receipt(self):
         proof = self.check()
-        self.assertEqual(proof.snapshots, tuple(self.manual / f'{p}.sqlite3' for p in ('initial', 'final', 'live')))
+        self.assertEqual(proof.manual, self.manual)
         self.assertIsNone(proof.caddy)
         self.assertFalse(self.standard.exists())
+
+    def test_writes_before_stop_are_preserved_but_changed_cutover_data_is_rejected(self):
+        for phase in ('final', 'live'):
+            path = self.manual / (phase + '.sqlite3')
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("INSERT INTO gantt_boards VALUES ('edited during rehearsal')")
+                db.commit()
+            (self.manual / (phase + '.sha256')).unlink()
+            seal(self.manual, phase, [path.name])
+        verify_handoff(self.check().manual, 21)
+        with self.assertRaisesRegex(DeployError, '迁移版本'):
+            verify_handoff(self.check().manual, 22)
+        with closing(sqlite3.connect(self.manual / 'live.sqlite3')) as db:
+            db.execute('DELETE FROM gantt_boards')
+            db.commit()
+        (self.manual / 'live.sha256').unlink()
+        seal(self.manual, 'live', ['live.sqlite3'])
+        with self.assertRaisesRegex(DeployError, '数据不一致'):
+            verify_handoff(self.check().manual, 21)
 
     def test_missing_or_duplicate_manual_evidence_stops_the_release(self):
         sibling = self.manual.with_name('night-' + LIVE[:12] + '-00000000')
