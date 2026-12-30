@@ -16,6 +16,7 @@ import {
   type GanttTaskStatus,
 } from "./engine";
 import { Modal } from "../../components/Modal";
+import { GanttInstructions, type ImportMode } from "./GanttInstructions";
 import "./Editor.css";
 
 type SaveBoard = (data: GanttBoardData) => Promise<void>;
@@ -291,8 +292,9 @@ export function useJsonImport(mergeInto?: GanttBoardData): JsonImportDraft {
   };
 }
 
-export function JsonImportSource({ draft, onClose }: {
+export function JsonImportSource({ draft, mode, onClose }: {
   draft: JsonImportDraft;
+  mode?: ImportMode;
   onClose: () => void;
 }) {
   return (
@@ -300,6 +302,7 @@ export function JsonImportSource({ draft, onClose }: {
       <div>
         <div className="gantt-editor-source">
           <span>粘贴排期 JSON</span>
+          <GanttInstructions mode={mode} />
           <label className="gantt-btn gantt-editor-upload">
             <Upload size={15} aria-hidden />
             {draft.reading ? "读取中…" : "选择 JSON 文件"}
@@ -368,7 +371,7 @@ export function JsonImportModal({ board, onClose, onImport }: JsonImportModalPro
               </button>
             </div>
           </>
-        ) : <JsonImportSource draft={draft} onClose={onClose} />}
+        ) : <JsonImportSource draft={draft} mode={merge ? "merge" : "replace"} onClose={onClose} />}
       </fieldset>
     </Modal>
   );

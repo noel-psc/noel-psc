@@ -78,17 +78,17 @@
     },
     "gantt": {
       "paths": [
-        "web/src/tools/gantt/*", "web/src/lib/realtime.ts", "server/internal/realtime/*",
+        "web/src/tools/gantt/*", "web/src/components/CopyText.*", "web/src/lib/realtime.ts", "server/internal/realtime/*",
         "server/internal/gantt/*", "server/internal/app/gantt*_test.go", "server/internal/store/gantt.sql.go", "server/sql/queries/gantt.sql"
       ],
       "suites": ["app.spec.ts", "workspace.spec.ts", "gantt.spec.ts", "theme.spec.ts"],
       "checks": [
-        {"type": "browser", "route": "/tools/gantt", "viewports": [390], "expect": {"visible": ["项目进度"], "overflow": false}}
+        {"type": "browser", "route": "/tools/gantt", "viewports": [390, 1280], "expect": {"visible": ["项目进度", "复制 AI 提示词"], "overflow": false}, "capture": {"screenshot": true}}
       ]
     },
     "survey": {
       "paths": [
-        "web/src/tools/survey/*", "web/survey.html", "web/e2e/surveyFlow.ts", "web/e2e/fixtures/night-trip.json",
+        "web/src/tools/survey/*", "web/src/components/CopyText.*", "web/survey.html", "web/e2e/surveyFlow.ts", "web/e2e/fixtures/night-trip.json",
         "server/internal/survey/*", "server/internal/app/forms*", "server/internal/app/survey*_test.go",
         "server/internal/imageupload/*", "server/internal/store/survey*.sql.go", "server/sql/queries/survey*.sql"
       ],

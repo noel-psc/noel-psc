@@ -5,6 +5,7 @@ import { useWorkspace } from "../../access/WorkspaceSession";
 import { ACCESS_LABELS, ApiError, ganttApi, type GanttSummary } from "../../lib/api";
 import { managerKey, readManageToken } from "../../lib/storage";
 import { CreateGanttModal } from "./CreateGanttModal";
+import { GanttInstructions } from "./GanttInstructions";
 import { isLocalBoardKey, listLocalBoards, type LocalEntry } from "./localBoards";
 import "./library.css";
 
@@ -180,6 +181,7 @@ export function GanttLibrary() {
         <div className="gantt-actions">
           <button className="gantt-btn primary" onClick={() => setCreating("new")}><Plus size={17} aria-hidden />新建甘特图</button>
           <button className="gantt-btn" onClick={() => setCreating("import")}><Upload size={16} aria-hidden />导入 JSON</button>
+          <GanttInstructions />
         </div>
       </header>
       <div className="board-toolbar">

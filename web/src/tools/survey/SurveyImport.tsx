@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Upload } from "lucide-react";
 import { useWorkspace } from "../../access/WorkspaceSession";
+import { CopyText } from "../../components/CopyText";
 import { Modal } from "../../components/Modal";
 import type { SurveyDefinition, SurveyEdition, SurveyImage, SurveySource } from "./api";
 import { useSurveyCreation } from "./useSurveyCreation";
@@ -8,7 +9,7 @@ import { designNames } from "./appearance";
 import { SurveyFileError } from "./fileSource";
 import { DimensionReview, QuestionReview } from "./QuestionReview";
 import { FormattedText, SurveyFigure } from "./SurveyContent";
-import { CopyInstructions, CopyText, Templates } from "./SurveyInstructions";
+import { CopyInstructions, Templates } from "./SurveyInstructions";
 import { RevisionReview, type RevisionTarget } from "./RevisionReview";
 import { checkSaveSize, downloadSurvey, parseSurveyFile, readSurveyText, surveyRepairReport } from "./surveyFiles";
 import { allQuestions, blockLabel, surveySize } from "./surveyModel";

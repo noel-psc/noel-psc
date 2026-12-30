@@ -74,6 +74,65 @@ async function archive(page: Page) {
   await expect(button(page, "新建任务")).toHaveCount(0);
 }
 
+test("the copied AI example imports with its dependencies and round-trips without losing fields", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(library);
+  const copy = button(page, "复制 AI 提示词");
+  await expect(copy).toBeInViewport();
+  await copy.click();
+  await expect(copy).toContainText("已复制");
+  const guide = await page.evaluate(() => navigator.clipboard.readText());
+  const source = guide.slice(guide.indexOf("{"), guide.lastIndexOf("}") + 1);
+  const example = JSON.parse(source);
+  expect(example.tasks).toContainEqual(expect.objectContaining({ dependsOn: expect.arrayContaining([expect.any(String)]) }));
+  await expectPageToFit(page);
+
+  await button(page, "导入 JSON").click();
+  const raw = page.getByLabel("排期 JSON 内容");
+  const draft = JSON.stringify(sample);
+  await raw.fill(draft);
+  const action = page.getByRole("dialog").getByRole("button", { name: "复制 AI 提示词" });
+  await action.click();
+  await expect(action).toContainText("已复制");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(guide);
+  await expect(raw).toHaveValue(draft);
+  await raw.fill(source);
+  await button(page, "预览导入").click();
+  await expect(page.getByLabel("甘特图名称")).toHaveValue(example.title);
+  await button(page, "导入为新甘特图").click();
+  await expect(page.getByRole("heading", { name: example.title, exact: true })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await menu(page, "导出 JSON");
+  expect(JSON.parse(await readFile(await (await download).path(), "utf8"))).toEqual(example);
+});
+
+test("manual AI copy follows the update mode without sharing a board or disturbing pasted JSON", async ({ page, context }) => {
+  await context.grantPermissions([]);
+  await page.goto(library);
+  await createEmpty(page, "内部研讨会");
+  await menu(page, "更新当前排期");
+  const raw = page.getByLabel("排期 JSON 内容");
+  const draft = JSON.stringify(sample);
+  await raw.fill(draft);
+  const manual = page.getByRole("textbox", { name: /手动复制/ });
+  for (const mode of ["按 ID 合并", "覆盖看板"]) {
+    await page.getByRole("radio", { name: mode }).check();
+    await expect(manual).toHaveCount(0);
+    await button(page, "复制 AI 提示词").click();
+    await expect(manual).toBeFocused();
+    const selected = await manual.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd));
+    expect(selected).toContain(mode);
+    expect(selected).not.toMatch(/内部研讨会|读书会排期|交换读书笔记/);
+    await expect(raw).toHaveValue(draft);
+  }
+  await button(page, "预览导入").click();
+  await expect(button(page, "确认覆盖")).toBeVisible();
+  await button(page, "返回修改").click();
+  await expect(raw).toHaveValue(draft);
+  await expect(manual).toHaveCount(0);
+});
+
 test("legacy local draft survives same-name imports, cancel, independent archive and deletion", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },

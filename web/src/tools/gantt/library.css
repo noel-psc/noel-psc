@@ -1,5 +1,7 @@
 .board-library { padding-top: 0.75rem; }
 .board-library .gantt-heading { align-items: center; }
+.board-library h1 { flex: none; }
+.board-library .gantt-actions { flex-shrink: 1; min-width: 0; }
 .board-library .workspace-filters { grid-template-columns: repeat(2, 1fr); width: min(100%, 14rem); }
 .board-toolbar {
   display: flex;
@@ -58,6 +60,7 @@
 @media (max-width: 767px) {
   .board-library { padding-top: 0; }
   .board-library .gantt-heading { align-items: flex-start; }
+  .board-library .copy-text { padding-inline: 4px; }
   .board-library .workspace-filters { width: min(57%, 195px); }
   .board-toolbar { margin: 22px 0 18px; }
   .board-columns { display: none; }

@@ -1,0 +1,11 @@
+.copy-text { padding-inline: .625rem; }
+.copy-text-label { display: grid; }
+.copy-text-label > span { grid-area: 1 / 1; }
+.copy-text-manual {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: .875rem;
+  color: var(--ink);
+}
+.copy-text-manual textarea { margin-top: 6px; font-family: var(--font-mono); }
