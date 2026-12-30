@@ -5,9 +5,8 @@ import fcntl
 import os
 from pathlib import Path
 import shutil
-import stat
 
-from common import DeployError, digest, require
+from common import DeployError, digest, next_env, read_settings, require, verify_seal
 from database import DB, compare, validate
 
 
@@ -36,33 +35,6 @@ def seal(directory, name, files):
     records = [(digest(directory / f), f) for f in files]
     write_private(directory / (name + '.sha256'), ''.join(f'{h}  {f}\n' for h, f in records).encode())
     verify_seal(directory, name)
-
-
-def verify_seal(directory, name):
-    lines = (directory / (name + '.sha256')).read_text().splitlines()
-    require(lines, '恢复点缺少校验记录')
-    for line in lines:
-        expected, _, file = line.partition('  ')
-        path = directory / file
-        require(file == Path(file).name and stat.S_ISREG(path.lstat().st_mode)
-                and digest(path) == expected, '恢复点校验失败')
-
-
-def read_settings(root):
-    path = root / '.env'
-    require(path.lstat().st_mode == stat.S_IFREG | 0o600 and not (root / 'compose.yaml').is_symlink(),
-            '配置必须是普通文件，.env 权限必须为 0600')
-    return path.read_bytes(), (root / 'compose.yaml').read_bytes()
-
-
-def next_env(original, previous, target):
-    source = f'IMAGE=noel-psc:{previous[:12]}'.encode()
-    lines = original.splitlines(keepends=True)
-    matches = [i for i, line in enumerate(lines) if line.strip().startswith(b'IMAGE=')]
-    require(len(matches) == 1 and lines[matches[0]].rstrip(b'\r\n') == source, '线上 IMAGE 声明不唯一或与运行版本不符')
-    i = matches[0]
-    lines[i] = f'IMAGE=noel-psc:{target[:12]}'.encode() + lines[i][len(source):]
-    return b''.join(lines)
 
 
 class Release:

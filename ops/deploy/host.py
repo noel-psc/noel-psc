@@ -11,11 +11,12 @@ import tarfile
 import tempfile
 import time
 import zipfile
+from itertools import pairwise
 
-from common import DeployError, PORT, ROOT, SERVICE, VOLUME, digest, require
-from database import DB, snapshot
+from common import DeployError, PORT, ROOT, SERVICE, VOLUME, digest, require, verify_receipt
+from database import DB, compare, snapshot
 from probe import check_http
-from release import Release, verify_seal, write_private
+from release import Release, write_private
 from verify import audit_logs, smoke
 
 VOLUME_PATH = Path('/var/lib/docker/volumes') / VOLUME / '_data'
@@ -62,8 +63,8 @@ def caddy_state():
 class DockerSite:
     root = ROOT
 
-    def __init__(self, pkg):
-        self.pkg = pkg
+    def __init__(self, pkg, schema):
+        self.pkg, self.schema = pkg, schema
         self.caddy = caddy_state()
         self.container_id = None
 
@@ -98,19 +99,18 @@ class DockerSite:
         return container
 
     def preflight(self, old, new, candidate):
-        prior = ROOT / 'backups' / ('pre-' + old[:12])
-        verify_seal(prior, 'after')
         old_id = self.image_id(old)
-        require((prior / 'current.id').read_text().strip() == old_id
-                and (prior / 'current.env').read_bytes() == Path('.env').read_bytes()
-                and (prior / 'compose.yaml').read_bytes() == Path('compose.yaml').read_bytes(),
-                '配置或镜像偏离上次已验收版本')
-        if (prior / 'caddy.sha256').exists():
-            require((prior / 'caddy.sha256').read_bytes().strip() == self.caddy, 'Caddy 配置变化')
+        receipt = verify_receipt(ROOT, old, old_id)
+        for before, after in pairwise(receipt.snapshots):
+            compare(before, after, self.schema)
+        if receipt.caddy is not None:
+            require(receipt.caddy == self.caddy, 'Caddy 配置变化')
         else:
-            # The first manually verified release saved the serving file, not a digest.
-            baselines = list((ROOT / 'backups').glob('q-site-[0-9]*/serving'))
-            require(len(baselines) == 1, '找不到唯一的原始代理配置恢复点')
+            # The historical proxy backup is only traversable by root. Never copy it out.
+            backups = ROOT / 'backups'
+            baselines = command('sudo', '-n', 'find', backups, '-mindepth', '2', '-maxdepth', '2', '-type', 'f',
+                                '-path', backups / 'q-site-[0-9]*/serving', '-print0').split(b'\0')
+            require(len(baselines) == 2 and baselines[0] and not baselines[1], '找不到唯一的原始代理配置恢复点')
             command('sudo', '-n', 'cmp', '-s', '/opt/caddy/Caddyfile', baselines[0])
         current = self.inspect(old, old_id)
         if self.container_id is None:
@@ -270,7 +270,7 @@ def main():
                 print('实包双域、权限、资源、日志与 WAL 快照检查通过')
                 return
             require(plan['revision'] == args[1], '上传包与授权版本不符')
-            release = Release(DockerSite(pkg), args[0], plan, Path(temp))
+            release = Release(DockerSite(pkg, plan['schema']), args[0], plan, Path(temp))
             release.run()
         print('PSC-OK: ' + plan['revision'])
     except (DeployError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,

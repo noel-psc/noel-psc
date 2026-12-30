@@ -6,9 +6,9 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from common import DeployError, digest, require
+from common import DeployError, digest, require, verify_seal
 from database import DB, compare, snapshot, validate
-from release import Release, exclusive, verify_seal, write_private
+from release import Release, exclusive, write_private
 from test_database import create_database
 
 OLD, NEW = 'a' * 40, 'b' * 40

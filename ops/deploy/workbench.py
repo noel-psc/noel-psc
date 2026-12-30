@@ -53,7 +53,8 @@ class Workbench:
         return values[0]
 
     def current(self):
-        # Use the running image's full OCI revision, not a branch or a mutable tag.
+        # Run the same read-only verifier before upload and under the server's release lock.
+        verifier = Path(__file__).with_name('common.py').read_text()
         value = self._exec(f'''set -eu
 cd {ROOT}
 test "$(id -u)" = 1000
@@ -64,11 +65,16 @@ case "$rev" in ''|*[!0-9a-f]*) exit 1;; esac
 tag=$(printf %.12s "$rev")
 test "$(docker inspect -f '{{{{.Config.Image}}}} {{{{.State.Health.Status}}}}' {SERVICE})" = "noel-psc:$tag healthy"
 test "$(docker image inspect -f '{{{{.Id}}}}' noel-psc:$tag)" = "$image"
-b=backups/pre-$tag
-test -s "$b/after.sha256" || {{ echo 'PSC-ERROR: 缺少上次发布的验收回执，先核对现网'; exit 1; }}
-cmp -s .env "$b/current.env" && cmp -s compose.yaml "$b/compose.yaml" && test "$(cat "$b/current.id")" = "$image" || {{ echo 'PSC-ERROR: 线上配置或镜像与上次已验收版本不符'; exit 1; }}
-(cd "$b" && sha256sum --quiet -c after.sha256)
-printf 'PSC-OK: %s\\n' "$rev"''')
+/usr/bin/python3 -IB - "$rev" "$image" <<'PSC_VERIFY'
+{verifier}
+import sys
+try:
+    verify_receipt(ROOT, sys.argv[1], sys.argv[2])
+except DeployError as error:
+    print('PSC-ERROR: ' + str(error))
+    sys.exit(1)
+print('PSC-OK: ' + sys.argv[1])
+PSC_VERIFY''')
         require(re.fullmatch('[0-9a-f]{40}', value), '无法核实生产镜像提交号')
         return value
 
