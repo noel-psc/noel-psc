@@ -335,7 +335,8 @@ export function WorkspaceHome({ notes, messages, submissions }: { notes: ReactNo
     } else {
       area.style.removeProperty("min-height");
     }
-    setParams(id === "notes" ? {} : { tab: id }, { state });
+    // A rapid reverse key must see the new active tab, not discard the return as a no-op.
+    setParams(id === "notes" ? {} : { tab: id }, { state, flushSync: true });
   }
 
   const panels = { notes, projects: <WorkspaceProjects />, messages, submissions };

@@ -1,5 +1,6 @@
 import { lazy, type ComponentType } from "react";
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Route, RouterProvider } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Route } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { AppShell } from "./components/AppShell";
 import { WorkspaceProvider } from "./access/WorkspaceSession";
 import { ProjectGate } from "./access/ProjectAccess";

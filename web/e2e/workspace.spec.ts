@@ -10,6 +10,24 @@ async function openWorkspace(page: Page) {
 const mainHeading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const projects = (page: Page) => page.getByRole("tab", { name: "协作项目" });
 
+test("rapidly reversing a workspace tab switch keeps the last keyboard selection", async ({ page }) => {
+  await openWorkspace(page);
+  const notes = page.getByRole("tab", { name: "小记" });
+  await notes.focus();
+  // Deliver both keys before the browser can paint the intermediate tab.
+  await page.evaluate(() => {
+    for (const key of ["ArrowRight", "ArrowLeft"]) {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    }
+  });
+  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(notes).toBeFocused();
+  await expect(notes).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: "小记" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("tabpanel", { name: "协作项目" })).toBeVisible();
+});
+
 test("workspace shortcuts, keyboard navigation and history retain the active project filter", async ({ page }) => {
   await openWorkspace(page);
   await expect(page.getByRole("group", { name: "项目筛选" })).toHaveCount(0);
