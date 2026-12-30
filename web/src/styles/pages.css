@@ -215,17 +215,32 @@
   transition: background-color var(--motion-effects), transform 180ms var(--ease-standard);
 }
 
-.work-row-category {
-  padding-top: 0.25rem;
+.work-row-category,
+.work-row-visibility {
   color: var(--ink-muted);
   font-size: 0.8125rem;
   font-weight: 500;
+}
+
+.work-row-category {
+  padding-top: 0.25rem;
 }
 
 .work-row-main {
   min-width: 0;
   display: grid;
   gap: 0.5rem;
+}
+
+div.work-row .work-row-main {
+  grid-column: span 2;
+}
+
+.work-row-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
 }
 
 .work-row-title {
@@ -277,13 +292,13 @@
 }
 
 @media (hover: hover) {
-  .work-row:hover {
+  a.work-row:hover {
     background: var(--surface-low);
   }
-  .work-row:hover .work-row-title {
+  a.work-row:hover .work-row-title {
     color: var(--primary);
   }
-  .work-row:hover .work-row-arrow {
+  a.work-row:hover .work-row-arrow {
     background: var(--primary);
     border-color: var(--primary);
     color: var(--primary-ink);

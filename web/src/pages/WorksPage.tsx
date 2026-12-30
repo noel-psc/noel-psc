@@ -1,6 +1,36 @@
 import { ArrowUpRight } from "lucide-react";
 import { DeskSketch } from "../components/DeskSketch";
-import { SHOWCASE_PROJECTS } from "../data/projects";
+import { SHOWCASE_PROJECTS, type ShowcaseProject } from "../data/projects";
+
+function WorkRow({ project }: { project: ShowcaseProject }) {
+  const details = (
+    <>
+      <span className="work-row-category">{project.category}</span>
+      <div className="work-row-main">
+        <header className="work-row-heading">
+          <h2 className="work-row-title">{project.name}</h2>
+          {!project.url && <span className="work-row-visibility">私有仓库</span>}
+        </header>
+        <p className="work-row-summary">{project.summary}</p>
+        <div className="work-row-stack">
+          {project.stack.map((tech) => (
+            <span key={tech} className="work-stack-chip">{tech}</span>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+
+  if (!project.url) return <div className="work-row">{details}</div>;
+  return (
+    <a href={project.url} target="_blank" rel="noreferrer" className="work-row">
+      {details}
+      <span className="work-row-arrow" aria-hidden="true">
+        <ArrowUpRight size={17} />
+      </span>
+    </a>
+  );
+}
 
 export function WorksPage() {
   return (
@@ -14,22 +44,8 @@ export function WorksPage() {
       </header>
       <ul className="works-list">
         {SHOWCASE_PROJECTS.map((project) => (
-          <li key={project.id}>
-            <a href={project.url} target="_blank" rel="noreferrer" className="work-row">
-              <span className="work-row-category">{project.category}</span>
-              <div className="work-row-main">
-                <h2 className="work-row-title">{project.name}</h2>
-                <p className="work-row-summary">{project.summary}</p>
-                <div className="work-row-stack">
-                  {project.stack.map((tech) => (
-                    <span key={tech} className="work-stack-chip">{tech}</span>
-                  ))}
-                </div>
-              </div>
-              <span className="work-row-arrow" aria-hidden="true">
-                <ArrowUpRight size={17} />
-              </span>
-            </a>
+          <li key={project.name}>
+            <WorkRow project={project} />
           </li>
         ))}
       </ul>

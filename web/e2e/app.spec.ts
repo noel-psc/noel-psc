@@ -9,19 +9,20 @@ test.describe("noel-psc end-to-end", () => {
     await expect(page.getByRole("link", { name: "工作台", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "小记" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeAttached();
-    await expect(page.getByRole("main").getByRole("link", { name: /程园小二|团队抽签/ })).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("heading", { name: "程园小二" })).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("link", { name: "团队抽签" })).toHaveCount(0);
     await nav.getByRole("link", { name: "作品" }).click();
     await expect(page).toHaveURL(/\/works$/);
     await expect(page.getByRole("heading", { name: "作品", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "作品" })).toHaveAttribute("aria-current", "page");
 
-    for (const name of [
-      "程园小二",
-      "aliyun-cert-renewer",
-      "msi-ec & msi-fan",
-      "诺诺",
-    ]) {
-      await expect(page.getByText(name, { exact: false }).first()).toBeVisible();
+    const lyra = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "程园小二" }) });
+    await expect(lyra.getByText("私有仓库")).toBeVisible();
+    await expect(lyra.getByRole("link")).toHaveCount(0);
+    await expect(lyra.getByText("Svelte 5")).toBeVisible();
+    await expect(lyra.getByText("React")).toHaveCount(0);
+    for (const name of ["aliyun-cert-renewer", "msi-ec & msi-fan", "诺诺"]) {
+      await expect(page.getByRole("link", { name })).toHaveAttribute("href", /^https:\/\/github\.com\//);
     }
 
     await expect(page.getByText("上海工程技术大学")).toHaveCount(0);
