@@ -24,7 +24,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
-          cache-dependency-path: server/go.sum
+          cache-dependency-path: |
+            server/go.sum
+            ops/deploy/ingress/go.sum
+
+      - name: Check deployment safeguards without cloud access
+        run: just test-deploy
 
       - name: Install frontend dependencies
         working-directory: web
@@ -43,6 +48,9 @@ jobs:
         run: |
           cd server
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../bin/noel-psc ./cmd/noel-psc
+
+      - name: Verify the actual release archive against isolated SQLite and loopback
+        run: python3 -B ops/deploy smoke
 
       - name: Install Playwright Chromium
         working-directory: web
