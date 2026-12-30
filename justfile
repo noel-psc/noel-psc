@@ -31,6 +31,10 @@ deploy-check sha base="":
 deploy sha:
   @python3 -B ops/deploy publish -- {{quote(sha)}}
 
+# 只读核对服务器任务、运行版本、回执与公网双域入口
+status:
+  @python3 -B ops/deploy status
+
 # 用隔离库验证部署保护和失败回退，无需 Workbench
 test-deploy:
   @python3 -B -m unittest discover -s ops/deploy -p 'test_*.py'

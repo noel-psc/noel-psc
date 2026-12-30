@@ -12,7 +12,7 @@ import tempfile
 import time
 import zipfile
 
-from common import DeployError, PORT, ROOT, SERVICE, VOLUME, digest, require, verify_receipt
+from common import DeployError, Job, PORT, ROOT, SERVICE, State, VOLUME, digest, locked, recorded, require, verify_receipt
 from database import DB, snapshot
 from probe import check_http
 from release import Release, write_private
@@ -25,7 +25,7 @@ CADDY = 'caddy-caddy-1'
 def command(*args, env=None, logs=False, timeout=90):
     result = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT if logs else subprocess.DEVNULL, timeout=timeout)
-    require(not result.returncode, '服务器操作失败：' + ' '.join(args[:2]))
+    require(not result.returncode, '服务器操作失败')
     return result.stdout
 
 
@@ -237,36 +237,52 @@ def extract(archive, pkg):
     return plan
 
 
+def run_job(job):
+    job.validate()
+    # Only the already reserved worker waits for the submitting process to release the lock.
+    with locked(ROOT, write=True, wait=True):
+        require(recorded() == State('queued', job=job), '任务已结束或与服务器记录不符')
+        job.record('running')
+        release = None
+        complete = False
+        try:
+            require(digest(job.archive) == job.sha256, '制品摘要发生变化')
+            with tempfile.TemporaryDirectory(dir=job.archive.parent) as temp:
+                pkg = Path(temp) / 'pkg'
+                plan = extract(job.archive, pkg)
+                require(plan['revision'] == job.revision, '上传包与授权版本不符')
+                release = Release(DockerSite(pkg), job.previous, plan, Path(temp))
+                release.run()
+                complete = True
+        finally:
+            if complete:
+                job.record('switched')
+            elif release and release.recovered:
+                job.record('recovered')
+            elif release and not release.safe_to_retry:
+                job.record('unknown')
+            else:
+                job.record('failed')
+            job.cleanup()
+
+
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
-    local = args == ['--local']
-    release = None
+    archive = Path(sys.argv[0]).resolve()
     try:
-        archive = Path(sys.argv[0]).resolve()
-        if not local:
-            require(len(args) == 2 and all(re.fullmatch('[a-f0-9]{40}', v) for v in args)
-                    and args[0] != args[1] and os.getuid() == 1000 and archive.parent.parent == ROOT
-                    and re.fullmatch(r'\.deploy-' + args[1][:12] + '-[a-f0-9]{16}', archive.parent.name)
-                    and (ROOT / 'backups').resolve(strict=True) == ROOT / 'backups', '不是受控的 ECS 发布目录')
-            os.chdir(ROOT)
-        with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
-            pkg = Path(temp) / 'pkg'
-            plan = extract(archive, pkg)
-            if local:
-                smoke(pkg, plan)
-                print('实包双域、权限、资源、日志与 WAL 快照检查通过')
-                return
-            require(plan['revision'] == args[1], '上传包与授权版本不符')
-            release = Release(DockerSite(pkg), args[0], plan, Path(temp))
-            release.run()
-        print('PSC-OK: ' + plan['revision'])
+        if args == ['--local']:
+            with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
+                pkg = Path(temp) / 'pkg'
+                smoke(pkg, extract(archive, pkg))
+            print('实包双域、权限、资源、日志与 WAL 快照检查通过')
+            return
+        job = Job(*args)
+        job.validate()
+        require(os.getuid() == 1000 and os.getgid() == 1000 and archive == job.archive
+                and (ROOT / 'backups').resolve(strict=True) == ROOT / 'backups', '不是受控的 ECS 发布环境')
+        os.chdir(ROOT)
+        run_job(job)
     except (DeployError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
-            zipfile.BadZipFile, tarfile.TarError) as error:
-        detail = str(error) if isinstance(error, DeployError) else '环境、备份或容器检查失败'
-        if release and release.recovered:
-            detail += '；旧版已恢复，未覆盖数据库'
-        if release and not release.safe_to_retry:
-            detail += '；未确认回退，保留生产卷和恢复点'
-        print('PSC-ERROR: ' + detail)
-        sys.exit(1)
+            zipfile.BadZipFile, tarfile.TarError):
+        sys.exit('发布包运行失败')

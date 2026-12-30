@@ -8,7 +8,7 @@ from pathlib import Path
 
 from common import DeployError, digest, require, verify_seal
 from database import DB, compare, snapshot, validate
-from release import Release, exclusive, write_private
+from release import Release, write_private
 from test_database import create_database
 
 OLD, NEW = 'a' * 40, 'b' * 40
@@ -132,10 +132,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(DeployError):
             verify_seal(release.backup, 'baseline')
 
-    def test_concurrent_and_stale_runs_cannot_replace_the_live_release(self):
-        with exclusive(self.root), self.assertRaises(DeployError):
-            self.release().run()
-        self.assertFalse(self.site.downtime)
+    def test_stale_runs_cannot_replace_the_live_release(self):
         self.release().run()
         with self.assertRaises(DeployError):
             self.release().run()

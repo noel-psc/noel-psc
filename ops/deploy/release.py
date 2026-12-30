@@ -1,26 +1,10 @@
 """One writer, one image substitution. Recovery never copies a DB over live data."""
 
-from contextlib import contextmanager
-import fcntl
 import os
-from pathlib import Path
 import shutil
 
 from common import RECEIPT_FILES, DeployError, digest, next_env, read_settings, require, verify_seal
 from database import DB, compare, validate
-
-
-@contextmanager
-def exclusive(root):
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise DeployError('已有发布任务持锁') from None
-        yield
-    finally:
-        os.close(fd)
 
 
 def write_private(path, data):
@@ -51,24 +35,24 @@ class Release:
         self.recovered = False
 
     def run(self):
-        with exclusive(self.root):
-            self.original, self.compose = read_settings(self.root)
-            self.desired = next_env(self.original, self.old, self.new)
-            write_private(self.next, self.desired)
-            self.old_id = self.site.preflight(self.old, self.new, self.next)
-            require(not self.backup.exists(), '目标版本已有恢复点，不能覆盖')
-            self.backup.mkdir(mode=0o700)
-            complete = False
-            try:
-                structure = self.prepare()
-                self.switch(structure)
-                complete = True
-            finally:
-                if not complete and self.safe_to_retry:
-                    # Keep the evidence, but a safe preflight failure or a
-                    # verified rollback must not block a retry of this commit.
-                    self.backup.rename(self.backup.with_suffix('.failed-' + self.work.name))
-                    self.site.discard_candidate(self.new)
+        # The host worker holds the site lock from reservation verification through final recording.
+        self.original, self.compose = read_settings(self.root)
+        self.desired = next_env(self.original, self.old, self.new)
+        write_private(self.next, self.desired)
+        self.old_id = self.site.preflight(self.old, self.new, self.next)
+        require(not self.backup.exists(), '目标版本已有恢复点，不能覆盖')
+        self.backup.mkdir(mode=0o700)
+        complete = False
+        try:
+            structure = self.prepare()
+            self.switch(structure)
+            complete = True
+        finally:
+            if not complete and self.safe_to_retry:
+                # Keep the evidence, but a safe preflight failure or a
+                # verified rollback must not block a retry of this commit.
+                self.backup.rename(self.backup.with_suffix('.failed-' + self.work.name))
+                self.site.discard_candidate(self.new)
 
     def prepare(self):
         b = self.backup
