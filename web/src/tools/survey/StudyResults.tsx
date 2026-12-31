@@ -15,7 +15,7 @@ interface ExportProps {
 }
 
 const files = {
-  xlsx: ["答卷 Excel", "一份一行，列出题干与实际选项。附变量说明和发放信息，计分另表存放。"],
+  xlsx: ["答卷 Excel", "概览、逐份回答、选项统计和变量说明。计分另表存放。"],
   csv: ["答卷表 CSV", "用于数据处理。保留选项编码、作答状态与已配置的分数，不含文字原文。"],
   json: ["分析包 JSON", "含发布时的完整文稿、规则和逐份记录，适合程序读取。"],
   quotes: ["获准摘引 JSON", "只含本人同意且在许可范围内的回答。引用前请去除身份线索。"],
@@ -25,7 +25,7 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
   const [format, setFormat] = useState<StudyFileFormat | "xlsx">("xlsx");
   const [include, setInclude] = useState(false);
   const [error, setError] = useState("");
-  const [count, setCount] = useState<number>();
+  const [progress, setProgress] = useState<string>();
   const pending = useRef<Worker | null>(null);
   useLayoutEffect(() => () => {
     pending.current?.terminate();
@@ -38,15 +38,16 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
   const internal = !!mayInclude && include;
   const purpose = batch.purpose ? purposeNames[batch.purpose] : "问卷";
 
-  function download() {
+  function download(selected: RecordExport["format"]) {
     if (pending.current) return;
+    const withText = selected !== "bundle" && internal;
     setError("");
-    setCount(0);
+    setProgress("正在读取答卷…");
     function fail(status: number) {
       pending.current?.terminate();
       pending.current = null;
       if (status === 401 || status === 403) return onUnauthorized();
-      setCount(undefined);
+      setProgress(undefined);
       setError(status === 404 ? "这批问卷或答卷已过期或被删除。" : "导出未完成，未保存文件。请检查网络后重试。");
     }
     try {
@@ -55,16 +56,18 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
       task.onerror = task.onmessageerror = () => { if (pending.current === task) fail(0); };
       task.onmessage = ({ data }: MessageEvent<ExportUpdate>) => {
         if (pending.current !== task) return;
-        if ("count" in data) return setCount(data.count);
+        if ("count" in data) return setProgress(data.packing
+          ? `已读取 ${data.count} 份，正在生成${selected === "bundle" ? "分析包" : "文件"}…`
+          : `已读取 ${data.count} 份…`);
         if ("error" in data) return fail(data.error);
         if (document.hidden) return close();
-        const kind = format === "xlsx" ? "原始答卷" : files[format][0].split(" ")[0];
-        const name = `${internal ? "内部原话-" : ""}${purpose}-${batch.id.slice(-5)}-${kind}-${batch.title}`;
-        if (data.file instanceof Blob) saveSurveyFile(name, "xlsx", data.file);
-        else saveSurveyFile(name, format === "csv" ? "csv" : "json", data.file);
+        const kind = selected === "bundle" ? "分析包" : selected === "xlsx" ? "原始答卷" : files[selected][0].split(" ")[0];
+        const name = `${withText ? "内部原话-" : ""}${purpose}-${batch.id.slice(-5)}-${kind}-${batch.title}`;
+        if (data.file instanceof Blob) saveSurveyFile(name, selected === "bundle" ? "zip" : "xlsx", data.file);
+        else saveSurveyFile(name, selected === "csv" ? "csv" : "json", data.file);
         close();
       };
-      task.postMessage({ code, batch, definition, format, internal } satisfies RecordExport);
+      task.postMessage({ code, batch, definition, format: selected, internal: withText } satisfies RecordExport);
     } catch (cause) {
       if (!(cause instanceof DOMException)) throw cause;
       fail(0);
@@ -73,9 +76,21 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
 
   return <Modal title="导出答卷" onClose={close}>
     <p><bdi>{batch.title}</bdi> · {purpose} {batch.id.slice(-5)}</p>
-    <p className="survey-batch-note">{batch.englishId ? "包含中文和英文两个入口的已交答卷。" : "包含本批次已交答卷。"}以开始下载时为准。</p>
-    <fieldset className="study-formats" disabled={count !== undefined}>
-      <legend className="sr-only">文件内容</legend>
+    <p className="survey-batch-note">{batch.englishId ? "包含中文和英文两个入口的已交答卷。" : "包含本批次已交答卷。"}以开始读取时为准。</p>
+    {progress ? <div className="survey-batch-row mt-4">
+      <p role="status">{progress}</p>
+      <button type="button" className="site-btn-secondary" onClick={close}>取消</button>
+    </div> : <>
+    <div className="study-bundle">
+      <div>
+        <strong>Excel 和 AI 分析数据</strong>
+        <p className="survey-batch-note">一份 ZIP，附逐选项明细、题本和分析说明。不含开放题原话。交给团队或 AI 前，请确认题文和数据可外发。</p>
+      </div>
+      <button type="button" className="workspace-primary" onClick={() => download("bundle")}>下载分析包</button>
+    </div>
+    {error && <p role="alert" className="workspace-error">{error}</p>}
+    <fieldset className="study-formats">
+      <legend>单独下载</legend>
       {(["xlsx", "csv", "json", "quotes"] as const).map(key => (key !== "quotes" || hasQuotes) && <label key={key}>
         <input type="radio" name="study-file" aria-label={files[key][0]} checked={format === key}
           onChange={() => { setFormat(key); setInclude(false); setError(""); }}/>
@@ -90,13 +105,13 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
     {format !== "quotes" && (hasShuffle(definition) || definition.english && hasShuffle(definition.english)) &&
       <p className="survey-batch-note">随机顺序只记录最终题序和选项顺序，不含改答前的分支。</p>}
     <p className="survey-batch-note">下载的文件不受工作台口令保护，到期不会自动删除。</p>
-    {error && <p role="alert" className="workspace-error">{error}</p>}
     <div className="survey-batch-row mt-4">
       <button type="button" className="site-control px-3" onClick={close}>取消</button>
-      {count === undefined ? <button type="button" className="workspace-primary" onClick={download}>
+      <button type="button" className="site-btn-secondary" onClick={() => download(format)}>
         {internal ? "下载内部存档" : "下载文件"}
-      </button> : <p role="status">已读取 {count} 份…</p>}
+      </button>
     </div>
+    </>}
   </Modal>;
 }
 

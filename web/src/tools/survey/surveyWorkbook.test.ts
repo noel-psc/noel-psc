@@ -52,7 +52,7 @@ const batch: SurveyBatch = {
   notice: "contact@example.org", englishNotice: "Private contact", createdAt: "2026-04-02T10:05:30Z",
   expiresAt: "2026-07-02T10:05:30Z", closed: false, total: 93,
 };
-const options = { asOf: "2026-04-05T02:10:15.957438Z", internal: false };
+const options = { asOf: "2026-04-05T02:10:15.957438Z", exportedAt: "2026-04-05T02:10:21.382Z", internal: false };
 const bilingual: SurveyDefinition = {
   format: "noel-survey/3", title: "旅途", pages: [{ title: "出发", questions: [
     { id: "route", label: "Q1", title: "交通工具", type: "multiple", required: true, options: [
@@ -93,7 +93,14 @@ it("keeps repeated numbers, matrix rows, edition-specific wording and collection
   file.append([zh], { [zh.id]: { memo: "unsolicited original" } });
   file.append([en]);
   const { sheets, contents } = await openWorkbook(file.finish());
-  expect(Object.keys(sheets)).toEqual(["原始答卷", "变量说明", "发放信息"]);
+  const overview = Object.fromEntries(sheets.调查概览.rows.map(row => [row.项目, row.内容]));
+  expect(overview).toMatchObject({ 问卷: "旅途", 英文版: "Trip", 批次尾号: "53901", 用途: "预调查", 修订号: 8,
+    答卷份数: 2, 数据截止时间: options.asOf, 导出时间: options.exportedAt, 隐私: expect.stringContaining("不含开放题原文") });
+  expect(overview.语言分布).toContain("中文 1 份");
+  expect(overview.语言分布).toContain("英文 1 份");
+  expect(overview.填写端).toContain("网页 1 份");
+  expect(overview.填写端).toContain("微信小程序 1 份");
+  expect(sheets.计分结果).toBeUndefined();
   const raw = sheets.原始答卷;
   expect(raw.headers[0]).toBe("答卷编号");
   expect(raw.xml).toContain('state="frozen"');
@@ -111,6 +118,15 @@ it("keeps repeated numbers, matrix rows, edition-specific wording and collection
   expect(second[column(raw, "上次出发")]).toBe("I cannot remember");
   expect(second[column(raw, "交通工具")]).toBe("本版无此题");
   expect(raw.headers.join(" ")).not.toMatch(/材料组|客观题|题项分/);
+  const stats = sheets.选项统计.rows;
+  expect(stats).toContainEqual(expect.objectContaining({ 语言: "中文", 题号: "Q1", 题文: "交通工具", 选项: "步行", 人数: 1, 分母: 1, 比例: 1 }));
+  expect(stats).toContainEqual(expect.objectContaining({ 语言: "英文", 题号: "Q2", 字段: "trip", 选项: "I cannot remember", 人数: 1, 分母: 1 }));
+  expect(stats).toContainEqual(expect.objectContaining({ 题文: "到访地点", 行: "下周", 未触发: 1, 留空: 0 }));
+  expect(stats).toContainEqual(expect.objectContaining({ 字段: "extra", 人数: 0, 分母: 1, 比例: 0, 留空: 1, 未触发: 0 }));
+  const skipped = stats.find(row => row.字段 === "places.next" && row.选项 === "公园")!;
+  expect(skipped.人数).toBe(0);
+  expect(skipped.分母).toBeUndefined();
+  expect(skipped.比例).toBeUndefined();
   const variables = sheets.变量说明.rows;
   expect(variables).toContainEqual(expect.objectContaining({ 语言: "英文", 题号: "Q2", 字段: "trip", 选项编码: "unknown", 选项内容: "I cannot remember", 分析码: 96 }));
   expect(variables).toContainEqual(expect.objectContaining({ 语言: "中文", 题号: "Q1", 字段: "trip", 选项编码: "today", 选项条件: expect.stringContaining("步行") }));
@@ -131,6 +147,7 @@ it("writes only explicitly requested originals as literal text, independently of
   expect(raw.rows[0][column(raw, "游记")]).toBe(memo);
   expect(raw.rows[0][column(raw, "补充")]).toBe(extra);
   expect(raw.rows[0].匿名摘引许可).toBe("不同意");
+  expect(sheets.调查概览.rows).toContainEqual({ 项目: "隐私", 内容: expect.stringContaining("仅供内部存档") });
   expect(contents).not.toMatch(/<f\b|<hyperlink\b|TargetMode="External"|wrong field|other person|misjoined prose/);
   const legacy = surveyWorkbook({ ...batch, individual: undefined }, bilingual, { ...options, internal: true });
   legacy.append([zh], { [zh.id]: { memo } });
@@ -167,6 +184,16 @@ it("keeps raw scores, zero, missing scores and final shuffled paths separate acr
   expect(raw.rows[0][column(raw, "选项顺序")]).toBe("west → east");
   expect(raw.rows[0][column(raw, "第 1 页")]).toBe("test → tired → ease");
   expect(raw.headers).not.toContain("匿名摘引许可");
+  const stats = sheets.选项统计.rows;
+  expect(stats).toContainEqual(expect.objectContaining({ 字段: "tired", 均值: 2, 中位数: 2, 样本标准差: 0 }));
+  const special = stats.find(row => row.选项 === "无法判断")!;
+  expect(special.人数).toBe(1);
+  expect(special.原分).toBeUndefined();
+  expect(special.比例).toBeUndefined();
+  expect(stats).toContainEqual(expect.objectContaining({ 行: "座位", 选项: "档位 5", 原分: 5, 人数: 1, 分母: 1, 比例: 1 }));
+  const scale = stats.find(row => row.行 === "座位" && row.有效评分 === 1)!;
+  expect(scale).toMatchObject({ 人数: 2, 均值: 5, 中位数: 5 });
+  expect(scale.样本标准差).toBeUndefined();
   const scores = sheets.计分结果;
   expect(scores.rows[0].客观题总分).toBe(0);
   expect(scores.rows[0][column(scores, "客观题得分")]).toBe(0);
@@ -178,6 +205,30 @@ it("keeps raw scores, zero, missing scores and final shuffled paths separate acr
   expect(scores.rows[1][column(scores, "维度分")]).toBe(13 / 3);
   expect(scores.rows[2].客观题总分).toBeUndefined();
   expect(scores.rows[2][column(scores, "有效权重和")]).toBeUndefined();
+});
+
+it("reports returned groups and numeric rating statistics across pages without exporting the material", async () => {
+  const definition: SurveyDefinition = { format: "noel-survey/3", title: "阅读", pages: [
+    { title: "准备", questions: [{ id: "ready", type: "rating", title: "准备程度", required: true }] },
+    { title: "材料", questions: [
+      { id: "story", type: "material", title: "片段", required: false, body: "故事开头", alternative: "另一段故事" },
+      { id: "clear", type: "rating", title: "理解程度", required: true },
+    ] },
+  ] };
+  const file = surveyWorkbook(batch, definition, options);
+  for (const [variant, value] of [["A", "1"], ["B", "4"]] as const) {
+    file.append([{ ...zh, id: `record-${variant}`, client: "unknown", quote: "unset", variant, fields: {
+      ready: { status: "answered", value: "5" }, clear: { status: "answered", value },
+    } }]);
+  }
+  const { sheets, contents } = await openWorkbook(file.finish());
+  const overview = Object.fromEntries(sheets.调查概览.rows.map(row => [row.项目, row.内容]));
+  expect(overview.中文材料组).toContain("A 组 1 份");
+  expect(overview.中文材料组).toContain("B 组 1 份");
+  expect(overview.填写端).toContain("未记录 2 份");
+  expect(sheets.选项统计.rows).toContainEqual(expect.objectContaining({ 字段: "clear", 选项: "4 分", 人数: 1, 分母: 2, 比例: 0.5 }));
+  expect(sheets.选项统计.rows).toContainEqual(expect.objectContaining({ 字段: "clear", 均值: 2.5, 中位数: 2.5, 样本标准差: Math.sqrt(4.5) }));
+  expect(contents).not.toMatch(/故事开头|另一段故事/);
 });
 
 it("exports empty batches with complete, bounded descriptions even for long grouped conditions", async () => {

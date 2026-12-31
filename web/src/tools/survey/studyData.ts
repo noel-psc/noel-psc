@@ -6,7 +6,7 @@ export const purposeNames: Record<SurveyPurpose, string> = { pilot: "预调查",
 export type StudyFileFormat = "json" | "csv" | "quotes";
 type StudyBatch = Pick<SurveyBatch, "id" | "revision" | "purpose" | "createdAt" | "individual">;
 
-const codes = { 96: "记不清或不确定", 97: "无法判断", 98: "未触发", 99: "展示后留空" };
+export const codes = { 96: "记不清或不确定", 97: "无法判断", 98: "未触发", 99: "展示后留空" };
 
 function isText(q: SurveyQuestion) {
   return q.type === "short" || q.type === "long";
@@ -45,7 +45,7 @@ function variables(definition: SurveyDefinition) {
 
 // The CSV contains only restricted identifiers, numeric values and enums.
 // Neither respondent prose nor author-supplied labels enter spreadsheet cells.
-function table(batch: StudyBatch, definition: SurveyDefinition) {
+export function recordTable(batch: StudyBatch, definition: SurveyDefinition) {
   const { fields, scores, editions, orderedPages, orderedOptions, items, dimensions } = variables(definition);
   const variant = editions.zh.variant || editions.en?.variant;
   const quote = editions.zh.quote || editions.en?.quote;
@@ -65,42 +65,50 @@ function table(batch: StudyBatch, definition: SurveyDefinition) {
     `dimension.${key}.weightedSum`, `dimension.${key}.score`);
   for (let i = 1; i <= orderedPages; i++) header.push(`order.page.${i}`);
   for (const key of orderedOptions) header.push(`order.options.${key}`);
+  function values(record: SurveyRecord) {
+    const edition = editions[record.language];
+    const row: (string | number | undefined)[] = [record.id];
+    if (batch.purpose) row.push(batch.purpose);
+    row.push(batch.revision, record.language, record.client);
+    if (variant) row.push(edition?.variant ? record.variant : undefined);
+    if (duration) row.push(record.durationMs);
+    if (variant) row.push(edition?.variant ? record.assignedMs : undefined, edition?.variant ? record.shownMs : undefined);
+    if (quote) row.push(edition?.quote ? record.quote : undefined);
+    if (scores.size) row.push(edition?.objective ? record.score : undefined);
+    for (const key of scores) row.push(edition?.questions.get(key)?.correct && Object.hasOwn(record.scores, key) ? record.scores[key] : undefined);
+    for (const key of fields) {
+      const q = edition?.questions.get(key);
+      const item = q && Object.hasOwn(record.fields, key) ? record.fields[key] : undefined;
+      const value = q && !isText(q) ? item?.value : undefined;
+      row.push(Array.isArray(value) ? value.join("|") : value, item?.status, item?.code);
+    }
+    for (const key of items) {
+      const item = Object.hasOwn(record.fields, key) ? record.fields[key] : undefined;
+      row.push(item?.rawScore, item?.itemScore);
+    }
+    for (const key of dimensions) {
+      const facts = record.dimensions && Object.hasOwn(record.dimensions, key) ? record.dimensions[key] : undefined;
+      row.push(facts?.valid, facts?.weight, facts?.weightedSum, facts?.score);
+    }
+    for (let i = 0; i < orderedPages; i++) {
+      const page = record.order?.pages[i];
+      row.push(page?.length === 0 ? "[]" : page?.join("|"));
+    }
+    const options = record.order?.options;
+    for (const key of orderedOptions) {
+      row.push(options && Object.hasOwn(options, key) ? options[key].join("|") : undefined);
+    }
+    return row;
+  }
+  return { header, values };
+}
+
+function table(batch: StudyBatch, definition: SurveyDefinition) {
+  const { header, values } = recordTable(batch, definition);
   const lines = [`\ufeff${header.join(",")}\r\n`];
   return {
     append(records: SurveyRecord[]) {
-      for (const record of records) {
-        const edition = editions[record.language];
-        const row: (string | number | undefined)[] = [record.id];
-        if (batch.purpose) row.push(batch.purpose);
-        row.push(batch.revision, record.language, record.client);
-        if (variant) row.push(edition?.variant ? record.variant : undefined);
-        if (duration) row.push(record.durationMs);
-        if (variant) row.push(edition?.variant ? record.assignedMs : undefined, edition?.variant ? record.shownMs : undefined);
-        if (quote) row.push(edition?.quote ? record.quote : undefined);
-        if (scores.size) row.push(edition?.objective ? record.score : undefined);
-        for (const key of scores) row.push(edition?.questions.get(key)?.correct && Object.hasOwn(record.scores, key) ? record.scores[key] : undefined);
-        for (const key of fields) {
-          const q = edition?.questions.get(key);
-          const item = q && Object.hasOwn(record.fields, key) ? record.fields[key] : undefined;
-          const value = q && !isText(q) ? item?.value : undefined;
-          row.push(Array.isArray(value) ? value.join("|") : value, item?.status, item?.code);
-        }
-        for (const key of items) {
-          const item = Object.hasOwn(record.fields, key) ? record.fields[key] : undefined;
-          row.push(item?.rawScore, item?.itemScore);
-        }
-        for (const key of dimensions) {
-          const facts = record.dimensions && Object.hasOwn(record.dimensions, key) ? record.dimensions[key] : undefined;
-          row.push(facts?.valid, facts?.weight, facts?.weightedSum, facts?.score);
-        }
-        for (let i = 0; i < orderedPages; i++) {
-          const page = record.order?.pages[i];
-          row.push(page?.length === 0 ? "[]" : page?.join("|"));
-        }
-        const options = record.order?.options;
-        for (const key of orderedOptions) row.push(options && Object.hasOwn(options, key) ? options[key].join("|") : undefined);
-        lines.push(row.join(",") + "\r\n");
-      }
+      for (const record of records) lines.push(values(record).join(",") + "\r\n");
     },
     finish: () => lines,
   };

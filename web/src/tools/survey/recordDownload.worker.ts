@@ -2,15 +2,16 @@ import { ApiError } from "../../lib/api";
 import { surveyApi, type SurveyBatch, type SurveyDefinition, type SurveyOriginals, type SurveyRecord } from "./api";
 import { studyFile, type StudyFileFormat } from "./studyData";
 import { surveyWorkbook } from "./surveyWorkbook";
+import { analysisBundle } from "./analysisBundle";
 
 export interface RecordExport {
   code: string;
   batch: SurveyBatch;
   definition: SurveyDefinition;
-  format: StudyFileFormat | "xlsx";
+  format: StudyFileFormat | "xlsx" | "bundle";
   internal: boolean;
 }
-export type ExportUpdate = { count: number } | { file: Blob | string[] } | { error: number };
+export type ExportUpdate = { count: number; packing?: boolean } | { file: Blob | string[] } | { error: number };
 
 interface Writer {
   append(records: SurveyRecord[], originals?: SurveyOriginals): void;
@@ -36,7 +37,9 @@ async function exportRecords({ code, batch, definition, format, internal }: Reco
     const page = await surveyApi.analysis(code, batch.id, format === "quotes", before);
     if (!out) {
       const options = { asOf: page.asOf, internal };
-      out = format === "xlsx" ? surveyWorkbook(batch, definition, options) : studyFile(batch, definition, format, options);
+      if (format === "bundle") out = analysisBundle(batch, definition, page.asOf);
+      else if (format === "xlsx") out = surveyWorkbook(batch, definition, options);
+      else out = studyFile(batch, definition, format, options);
     }
     let originals: SurveyOriginals | undefined;
     if (internal) {
@@ -54,8 +57,8 @@ async function exportRecords({ code, batch, definition, format, internal }: Reco
     }
     out.append(page.items, originals);
     count += page.items.length;
-    postMessage({ count } satisfies ExportUpdate);
     before = page.nextBefore;
+    postMessage({ count, packing: before === undefined } satisfies ExportUpdate);
   } while (before !== undefined);
   const file = await out.finish();
   postMessage({ file } satisfies ExportUpdate);

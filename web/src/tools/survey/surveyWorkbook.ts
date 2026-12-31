@@ -5,6 +5,8 @@ import type { SurveyBatch, SurveyCondition, SurveyDefinition, SurveyEdition, Sur
 import { fieldOptions } from "./core/fields";
 import { conditionText, typeNames } from "./questionLabels";
 import { answerText, recordFields, type RecordField } from "./recordFields";
+import { recordStatistics } from "./recordStatistics";
+import type { EditionSummary } from "./resultSummary";
 import { scoredKeys } from "./scoring";
 import { hasShuffle } from "./shuffle";
 import { purposeNames } from "./studyData";
@@ -21,7 +23,7 @@ interface Edition {
   fields: Map<string, RecordField>;
   objective: boolean;
   quotes: boolean;
-  grouped: boolean;
+  variants?: { A: number; B: number };
   scored: Set<string>;
 }
 
@@ -32,7 +34,7 @@ function edition(source: SurveyEdition, language: SurveyLanguage): Edition {
     fields: new Map(recordFields(source).map(field => [field.key, field])),
     objective: questions.some(q => q.correct),
     quotes: questions.some(q => q.quote),
-    grouped: questions.some(q => q.alternative),
+    variants: questions.some(q => q.alternative) ? { A: 0, B: 0 } : undefined,
     scored: scoredKeys(source),
   };
 }
@@ -147,19 +149,70 @@ function dictionary(versions: Edition[], addresses: Map<string, string>) {
   return sheet;
 }
 
-function details(batch: SurveyBatch, definition: SurveyDefinition, asOf: string, count: number, internal: boolean) {
+function ratio(count: number, base: number): Cell {
+  return base ? { type: Number, value: count / base, format: "0.0%" } : undefined;
+}
+
+function decimal(value?: number): Cell {
+  return value === undefined ? undefined : { type: Number, value, format: "0.00" };
+}
+
+function optionStatistics(summaries: EditionSummary[]) {
+  const columns: Column[] = [
+    ["语言", 10], ["题号", 15], ["题文", 34], ["行", 22], ["统计项", 19], ["选项", 26], ["人数", 10], ["分母", 10], ["比例", 12],
+    ["字段", 24], ["选项编码", 18], ["留空", 10], ["未触发", 10],
+  ];
+  if (summaries.some(s => s.groups.some(g => g.question.type === "rating" || g.question.type === "scale"))) {
+    columns.push(["原分", 10], ["有效评分", 13], ["均值", 12], ["中位数", 12], ["样本标准差", 16]);
+  }
+  const sheet = table("选项统计", columns);
+  sheet.stickyColumnsCount = 2;
+  const answeredLabel: Cell = { type: String, value: "已答 / 适用", fontWeight: "bold", textColor: "#235458" };
+  const specialLabel = text("特殊选项（不计分）");
+  for (const { language, groups } of summaries) for (const { label, question, fields } of groups) {
+    const number = text(label);
+    const title = text(question.title);
+    for (const { id, row, eligible, answered, blank, skipped, base, stats, options, special } of fields) {
+      const common: Row = [languages[language], number, title, row && text(row.title)];
+      const key = text(id);
+      const status: Row = [...common, answeredLabel, undefined, answered, eligible || undefined, ratio(answered, eligible),
+        key, undefined, blank, skipped];
+      if (stats) status.push(undefined, base, decimal(stats.mean), decimal(stats.median), decimal(stats.deviation));
+      sheet.data.push(status);
+      for (const option of options) {
+        const choice: Row = [...common, "选项", text(option.title), option.count, base || undefined, ratio(option.count, base),
+          key, text(option.id)];
+        if (option.score !== undefined) choice.push(undefined, undefined, option.score);
+        sheet.data.push(choice);
+      }
+      if (special) sheet.data.push([...common, specialLabel, text(special.title), special.count, undefined, undefined, key, text(special.id)]);
+    }
+  }
+  return sheet;
+}
+
+function batchRows(batch: SurveyBatch, definition: SurveyDefinition, count: number, asOf: string, exportedAt: string): Row[] {
+  const rows: Row[] = [["问卷", text(definition.title)]];
+  if (definition.english) rows.push(["英文版", text(definition.english.title)]);
+  rows.push(
+    ["答卷份数", { type: Number, value: count, align: "left", fontWeight: "bold", textColor: "#235458" }],
+    ["用途", batch.purpose ? purposeNames[batch.purpose] : "单页问卷"], ["批次尾号", text(batch.id.slice(-5))],
+    ["修订号", { type: Number, value: batch.revision, align: "left" }], ["数据截止时间", asOf], ["导出时间", exportedAt],
+  );
+  return rows;
+}
+
+function details(batch: SurveyBatch, definition: SurveyDefinition, metadata: Row[], internal: boolean) {
   const sheet = table("发放信息", [["项目", 23], ["内容", 86]]);
-  sheet.data.push(["问卷", text(definition.title)]);
-  if (definition.english) sheet.data.push(["英文版", text(definition.english.title)]);
   sheet.data.push(
-    ["批次尾号", text(batch.id.slice(-5))], ["用途", batch.purpose ? purposeNames[batch.purpose] : "单页问卷"],
-    ["修订号", batch.revision], ["问卷格式", definition.format], ["发布时间", batch.createdAt], ["数据截止时间", asOf],
-    ["站内保留至", batch.expiresAt], ["答卷份数", count], ["范围", "本批次全部语言的已交答卷，按交回时间从新到旧排列，未排除样本。"],
+    ...metadata, ["问卷格式", definition.format], ["发布时间", batch.createdAt], ["站内保留至", batch.expiresAt],
+    ["范围", "本批次全部语言的已交答卷，按交回时间从新到旧排列，未排除样本。"],
     ["告知范围", batch.individual ? "参与前已告知可逐份查阅和内部存档。" : "本批次仅导出结构化答卷，不能随卷导出原文。"],
     ["文字原文", text(internal ? "含开放题原文，仅供本次用途内部存档。请限制文件访问并按约定清理。" : "不含原文，已填写的文字仅标明作答状态。")],
     ["匿名摘引", text("内部使用不等于允许公开摘引。仅可匿名摘引本人明确同意且列入许可范围的题目。")],
     ["变量对照", text("按语言和主表列查阅变量说明。同一字段共用一列，选项按各版原文显示。本版无此题表示该语言版本没有此字段。")],
     ["缺失与特殊值", text("96 记不清或不确定，97 无法判断，98 未触发，99 展示后留空。分析码不作为分值。")],
+    ["选项统计", text("作答率按适用人数计算。多选按作答人数计算，比例之和可能超过 100%。评分按原分统计，特殊选项只计人数。")],
   );
   return sheet;
 }
@@ -215,15 +268,17 @@ function scoreColumns(versions: Edition[], fields: Map<string, RecordField>, add
   return columns;
 }
 
-export function surveyWorkbook(batch: SurveyBatch, definition: SurveyDefinition, options: { asOf: string; internal: boolean }) {
+export function surveyWorkbook(batch: SurveyBatch, definition: SurveyDefinition, options: { asOf: string; exportedAt?: string; internal: boolean }) {
   const internal = options.internal && batch.individual === true;
+  const statistics = recordStatistics(definition, options.asOf);
+  const clientCounts = new Map<string, number>();
   const zh = edition(definition, "zh");
   const en = definition.english && edition(definition.english, "en");
   const versions = en ? [zh, en] : [zh];
   const identity: RecordColumn[] = [["答卷编号", 30, record => record.id], ["语言", 12, record => languages[record.language]]];
   const columns: RecordColumn[] = [...identity, ["填写端", 16, record => clients[record.client]]];
   if (definition.format === "noel-survey/3") columns.push(["作答时长（毫秒）", 21, record => record.durationMs]);
-  if (versions.some(v => v.grouped)) {
+  if (versions.some(v => v.variants)) {
     columns.push(["材料组", 12, record => record.variant], ["开始至分配（毫秒）", 22, record => record.assignedMs],
       ["开始至呈现（毫秒）", 22, record => record.shownMs]);
   }
@@ -259,13 +314,30 @@ export function surveyWorkbook(batch: SurveyBatch, definition: SurveyDefinition,
       const permitted = internal ? originals ?? {} : undefined;
       for (const record of records) {
         const version = record.language === "en" ? en! : zh;
+        const client = clients[record.client];
+        clientCounts.set(client, (clientCounts.get(client) ?? 0) + 1);
+        if (version.variants && record.variant) version.variants[record.variant]++;
         raw.data.push(columns.map(([, , read]) => read(record, version, permitted)));
         if (scored) scored.data.push(scores.map(([, , read]) => read(record, version)));
       }
+      statistics.append(records);
     },
-    finish() {
-      const info = details(batch, definition, options.asOf, raw.data.length - 1, internal);
-      const sheets = [raw, dictionary(versions, addresses), info];
+    finish(onSummaries?: (summaries: EditionSummary[]) => void): Promise<Blob> {
+      const summaries = statistics.finish();
+      onSummaries?.(summaries);
+      const metadata = batchRows(batch, definition, raw.data.length - 1, options.asOf, options.exportedAt ?? new Date().toISOString());
+      const overview = table("调查概览", [["项目", 22], ["内容", 72]]);
+      overview.data.push(...metadata, ["语言分布", summaries.map(s => `${languages[s.language]} ${s.total} 份`).join(" · ")]);
+      if (clientCounts.size) overview.data.push(["填写端", Array.from(clientCounts, ([name, n]) => `${name} ${n} 份`).join(" · ")]);
+      for (const { language, variants } of versions) {
+        if (variants) overview.data.push([`${languages[language]}材料组`, `A 组 ${variants.A} 份 · B 组 ${variants.B} 份`]);
+      }
+      overview.data.push(
+        ["数据范围", text("本批次所有语言在首次读取时已交回的答卷，未剔除样本。")],
+        ["隐私", text(internal ? "含开放题原文，仅供内部存档。请限制文件访问。" : "不含开放题原文。对外提供前请核对题文、样本和授权范围。")],
+      );
+      const info = details(batch, definition, metadata, internal);
+      const sheets = [overview, raw, optionStatistics(summaries), dictionary(versions, addresses), info];
       if (versions.some(v => hasShuffle(v.source))) {
         info.data.push(["最终顺序", text("题序按题目和材料标识记录。选项顺序按编码记录，仅含交卷时仍可见的内容。未换序的版本不记录顺序。")]);
       }

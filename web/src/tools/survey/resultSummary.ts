@@ -78,6 +78,12 @@ function summarizeField(q: SurveyQuestion, row: SurveyRow | undefined, stat: Sta
 }
 
 export function summarizeEdition(value: SurveyResults, language: SurveyLanguage): EditionSummary {
+  const stats = value.study?.dimensions;
+  return summarizeCounts(value, language, id => stats && Object.hasOwn(stats, id) ? stats[id] : undefined);
+}
+
+export function summarizeCounts(value: Pick<SurveyResults, "definition" | "asOf" | "total" | "questions">,
+  language: SurveyLanguage, dimensionStats: (id: string) => SurveyDimensionStats | undefined): EditionSummary {
   const edition = editionFor(value.definition, language);
   const questions = allQuestions(edition);
   const counts = new Map(value.questions.map(item => [item.id, item]));
@@ -93,22 +99,20 @@ export function summarizeEdition(value: SurveyResults, language: SurveyLanguage)
     };
     groups.push({ question, label: blockLabel(questions, index), fields: question.rows ? question.rows.map(summarize) : [summarize()] });
   }
-  // Only the server has the combinations of valid items on individual responses.
-  const stats = value.study?.dimensions;
   const dimensions = edition.dimensions?.map(d => ({
     id: d.id, title: d.title, method: d.method === "mean" ? "加权均分" : "加权总分", minimum: d.minimum ?? d.items.length,
     members: d.items.map(({ field, weight = 1 }) => {
       const item = items.get(field)!;
       return { field, label: item.label, title: item.title, weight, direction: direction(item) };
     }),
-    stats: stats && Object.hasOwn(stats, d.id) ? stats[d.id] : undefined,
+    stats: dimensionStats(d.id),
   })) ?? [];
   return { title: edition.title, language, questions, groups, asOf: value.asOf, total: value.total, hasScoring: keys.size > 0, dimensions };
 }
 
 // Author text may contain commas, quotes, line breaks or spreadsheet formulas.
 // The tab remains inside the quoted cell and only guards formula-like prefixes.
-function cell(text: string) {
+export function cell(text: string) {
   const prefix = /^[\s\p{Cc}\p{Cf}]*[=+@＝＋－＠-]/u.test(text) ? "\t" : "";
   return `"${prefix}${text.replaceAll('"', '""')}"`;
 }
