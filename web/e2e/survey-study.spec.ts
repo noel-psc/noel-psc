@@ -160,7 +160,8 @@ async function researchPath(browser: Browser, link: string, lang: SurveyLanguage
 }
 
 async function report(page: Page, format: string) {
-  await action(page, "导出答卷");
+  await action(page, "导出数据");
+  await page.getByText("其他格式", { exact: true }).click();
   await radio(page, format).check();
   return (await downloadText(page, "下载文件")).text;
 }
@@ -274,8 +275,9 @@ test("four bilingual routes deliver one passage and export the frozen keys, scor
     return text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 18 > select.clientWidth;
   });
   expect(clipped).toBe(false);
-  await action(page, "导出汇总");
-  await expect(page.getByRole("dialog", { name: "导出汇总" })).toContainText("英文入口");
+  await action(page, "导出数据");
+  await page.getByRole("radio", { name: "统计汇总 CSV" }).check();
+  await expect(page.getByRole("dialog", { name: "导出数据" })).toContainText("英文入口");
   const aggregate = await downloadText(page, "下载汇总 CSV");
   expect(aggregate.text).toContain(",map_use,");
   expect(aggregate.text).not.toMatch(/,travel,|Bicycles travel free|early-|later-|classify-only|正确选项/);

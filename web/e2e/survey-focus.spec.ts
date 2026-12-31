@@ -195,7 +195,8 @@ test("focus reader confirms just the assigned screen, persists its local positio
     await expect(reader.getByRole("heading", { name: "提交成功" })).toBeVisible();
     expect(actions.filter(action => action === "shown")).toEqual(["shown"]);
     await click(page, "回收数据");
-    await click(page, "导出答卷");
+    await click(page, "导出数据");
+    await page.getByText("其他格式", { exact: true }).click();
     await page.getByRole("radio", { name: "分析包 JSON", exact: true }).check();
     const out = JSON.parse((await downloadText(page, "下载文件")).text) as { records: SurveyRecord[] };
     expect(out.records).toHaveLength(1);

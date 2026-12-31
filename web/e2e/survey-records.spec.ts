@@ -111,15 +111,19 @@ test("ordinary records read only the requested prose, clear it on navigation and
   await expect(raw).not.toContainText("开场早一点");
   await expectPageToFit(page);
   await page.keyboard.press("Escape");
-  await button(page, "导出答卷").click();
-  await expect(page.getByRole("radio", { name: "答卷 Excel" })).toBeChecked();
+  await expect(button(page, "导出数据")).toHaveCount(1);
+  await button(page, "导出数据").click();
+  await expect(page.getByRole("radio", { name: "分析包 ZIP" })).toBeChecked();
+  await expect(page.getByLabel("包含开放题原文")).toHaveCount(0);
+  await page.getByRole("radio", { name: "答卷 Excel" }).check();
   const include = page.getByLabel("包含开放题原文");
   await expect(include).not.toBeChecked();
   const clean = await workbook(page, false);
   expect(clean).toMatch(/即兴剧、独角戏/);
   expect(clean).not.toMatch(/开场早一点|请保留第二行|第二幕靠窗一侧|计分结果/);
   expect(requests).toEqual([1, 1]);
-  await button(page, "导出答卷").click();
+  await button(page, "导出数据").click();
+  await page.getByRole("radio", { name: "答卷 Excel" }).check();
   await include.check();
   const internal = await workbook(page, true);
   expect(internal).toContain("开场早一点");
@@ -128,14 +132,17 @@ test("ordinary records read only the requested prose, clear it on navigation and
   expect(internal).toContain("请保留第二行");
   expect(internal.includes(new URL(link).pathname.slice(1))).toBe(false);
   expect(requests).toEqual([1, 1, 2]);
-  await button(page, "导出答卷").click();
+  await button(page, "导出数据").click();
+  await page.getByRole("radio", { name: "答卷 Excel" }).check();
   await include.check();
+  await page.getByText("其他格式", { exact: true }).click();
   await page.getByRole("radio", { name: "答卷表 CSV" }).check();
   await expect(include).toHaveCount(0);
   const csv = (await downloadText(page, "下载文件")).text;
   expect(csv).toContain("comedy|solo");
   expect(csv).not.toMatch(/开场早一点|请保留第二行|第二幕靠窗一侧|,score,|variant|duration_ms/);
-  await button(page, "导出答卷").click();
+  await button(page, "导出数据").click();
+  await page.getByText("其他格式", { exact: true }).click();
   await page.getByRole("radio", { name: "分析包 JSON" }).check();
   await expect(include).not.toBeChecked();
   await include.check();
@@ -195,8 +202,8 @@ test("a mobile analysis bundle retries a failed page and keeps Excel and AI on t
   await expect(page.getByText("已回收 50 份", { exact: true })).toBeVisible();
   await submit(ordinary); // The dashboard is already stale when the export starts.
   await page.setViewportSize({ width: 320, height: 685 });
-  await button(page, "导出答卷").click();
-  const dialog = page.getByRole("dialog", { name: "导出答卷" });
+  await button(page, "导出数据").click();
+  const dialog = page.getByRole("dialog", { name: "导出数据" });
   const bundle = button(page, "下载分析包");
   const downloads: string[] = [];
   const unexpected: string[] = [];
@@ -216,8 +223,14 @@ test("a mobile analysis bundle retries a failed page and keeps Excel and AI on t
     if (pages.length === 1) await submit({ sound: "1", shows: ["solo"] });
     await route.fulfill({ response });
   });
+  await page.getByRole("radio", { name: "答卷 Excel" }).check();
   await page.getByLabel("包含开放题原文").check();
   await expect(button(page, "下载内部存档")).toBeVisible();
+  await page.getByRole("radio", { name: "统计汇总 CSV" }).check();
+  await expect(page.getByLabel("包含开放题原文")).toHaveCount(0);
+  await page.getByRole("radio", { name: "答卷 Excel" }).check();
+  await expect(page.getByLabel("包含开放题原文")).not.toBeChecked();
+  await page.getByRole("radio", { name: "分析包 ZIP" }).check();
   await bundle.scrollIntoViewIfNeeded();
   await expect(bundle).toBeInViewport({ ratio: .99 });
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -313,7 +326,8 @@ test("individual notice does not transfer an earlier choice, and a locked worksp
   await page.keyboard.press("Escape");
   const saved: string[] = [];
   page.on("download", download => saved.push(download.suggestedFilename()));
-  await button(page, "导出答卷").click();
+  await button(page, "导出数据").click();
+  await page.getByRole("radio", { name: "答卷 Excel" }).check();
   await page.getByLabel("包含开放题原文").check();
   const locked = page.getByLabel("站长口令");
   await context.route("**/originals", async route => {

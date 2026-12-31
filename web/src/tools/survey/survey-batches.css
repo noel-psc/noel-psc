@@ -57,8 +57,6 @@
 .survey-invitation input { flex: 1 1 21rem; min-width: 0; }
 .survey-link-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .survey-link-actions > button { min-height: 44px; padding-inline: .75rem; gap: .375rem; }
-.record-actions { align-items: center; }
-.record-actions > .workspace-primary { padding-inline: 1rem; }
 .survey-qr { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; row-gap: .375rem; }
 .survey-qr > p:first-child { font-weight: 600; }
 .survey-qr canvas { margin-block: .5rem; forced-color-adjust: none; }
@@ -86,30 +84,24 @@
 .study-variants thead { font-size: 0.875rem; color: var(--ink-muted); }
 .survey-study strong, .study-key { color: var(--primary); }
 .study-key { margin-top: 0.375rem; }
-.study-bundle {
+.study-formats { min-width: 0; margin-block: .75rem; }
+.study-formats label, .study-scope label {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-block: 1rem 1.25rem;
-}
-.study-bundle > div { flex: 1 1 16rem; }
-.study-bundle p { margin-top: 0.25rem; }
-.study-bundle button { flex: 1 0 auto; }
-.study-formats { min-width: 0; margin-block: 0.75rem; }
-.study-formats legend { padding-bottom: 0.5rem; font-weight: 600; }
-.study-formats label {
-  display: flex;
-  gap: 0.75rem;
+  gap: .625rem;
   align-items: baseline;
   cursor: pointer;
-  padding: 0.75rem 0;
-  border-block-start: 1px solid var(--border-subtle);
+  min-height: 44px;
+  padding-block: .625rem;
 }
-.study-formats input { width: 1.125rem; height: 1.125rem; flex-shrink: 0; align-self: start; margin-top: 0.125rem; }
-.study-formats label:has(input[type="checkbox"]) { padding-bottom: 0; }
-.study-formats label:has(input[type="checkbox"]:checked) small { color: var(--danger); }
-.study-formats small { display: block; font-weight: 400; color: var(--ink-muted); font-size: 0.875rem; margin-top: 0.25rem; }
+.study-formats label, .study-formats details { border-block-start: 1px solid var(--border-subtle); }
+.study-formats summary { cursor: pointer; padding-block: .625rem; min-height: 44px; }
+.study-formats details[open] summary span { display: none; }
+.study-formats summary span { color: var(--primary); font-weight: 600; }
+.study-formats input, .study-scope input { width: 1.125rem; height: 1.125rem; flex-shrink: 0; align-self: start; margin-top: .125rem; }
+.study-formats label:has(:checked) span { font-weight: 600; color: var(--primary); }
+.study-formats small, .study-scope { display: block; font-weight: 400; color: var(--ink-muted); font-size: .875rem; }
+.study-scope label { color: var(--ink); font-size: .9375rem; }
+.study-scope p + p { margin-top: .25rem; }
 .survey-batch-note { color: var(--ink-muted); font-size: 0.875rem; }
 .survey-stop.site-control { padding-inline: 0.75rem; color: var(--danger); }
 .survey-stop.site-control:enabled:hover { background: var(--danger-soft); }

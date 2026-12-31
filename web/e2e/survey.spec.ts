@@ -156,7 +156,8 @@ test("private draft, independent trial, delivery retry and final-path counts acr
     await expect(page.getByText("中位数 2.00", { exact: true })).toBeVisible();
     await expect(page.getByText("样本标准差 2.08", { exact: true })).toBeVisible();
     const asOf = await page.locator(".survey-batches time").getAttribute("datetime");
-    await button(page, "导出汇总").click();
+    await button(page, "导出数据").click();
+    await page.getByRole("radio", { name: "统计汇总 CSV" }).check();
     const summary = await downloadText(page, "下载汇总 CSV");
     expect(summary.text).toContain(asOf!);
     expect(summary.text).toContain(",3,3,3,0,0,100%,3,2.67,2.00,2.08,");

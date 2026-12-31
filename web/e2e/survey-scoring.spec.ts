@@ -208,7 +208,8 @@ test("scoring review isolates languages, preserves objective zero and reconciles
   await reviewFits(page);
   await review.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(review).toHaveCount(0);
-  await button(page, "导出汇总").click();
+  await button(page, "导出数据").click();
+  await page.getByRole("radio", { name: "统计汇总 CSV" }).check();
   const summaryText = (await downloadText(page, "下载汇总 CSV")).text;
   expect(summaryText).toMatch(/维度,.*通行体验.*4\.33/);
   expect(summaryText).not.toMatch(/Comfort|仅用于演练/);
@@ -222,7 +223,8 @@ test("scoring review isolates languages, preserves objective zero and reconciles
   await page.keyboard.press("Escape");
   const files: string[] = [];
   for (const format of ["分析包 JSON", "答卷表 CSV"]) {
-    await button(page, "导出答卷").click();
+    await button(page, "导出数据").click();
+    await page.getByText("其他格式", { exact: true }).click();
     await page.getByRole("radio", { name: format, exact: true }).check();
     files.push((await downloadText(page, "下载文件")).text);
   }
