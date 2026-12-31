@@ -150,10 +150,11 @@ def _changes(root, revision, base):
     return base, dirty | _diff(root, base, head)
 
 
-def _pinned(root, revision):
+def _pinned(root, revision, public_only):
     data = None
     suites = set()
-    entries = _git(root, 'ls-tree', '-rzlt', revision, '--', 'acceptance', 'web/e2e')
+    paths = ('acceptance',) if public_only else ('acceptance', 'web/e2e')
+    entries = _git(root, 'ls-tree', '-rzlt', revision, '--', *paths)
     for record in entries.split(b'\0'):
         if not record:
             continue
@@ -212,23 +213,27 @@ def _select(rules, paths, available):
     return selected, suites
 
 
-def make_plan(root: Path, revision: str | None, base: str | None = None) -> dict:
-    """Plan against the pinned tree, or the working files when revision is None."""
+def make_plan(root: Path, revision: str | None, base: str | None = None, *, public_only=False) -> dict:
+    """Release probes cover public routes without loading the development test suite."""
     rules = _rules()
-    base, paths = _changes(root, revision, base)
-    data, available = _worktree(root) if revision is None else _pinned(root, revision)
-    require(all(map(SUITE.fullmatch, available)), 'web/e2e 仅支持不含路径的 .spec.ts 测试文件名')
-    same = revision is not None and revision == base
-    selected, suites = _select(rules, paths, available)
-    if same:
+    public_only = public_only or (revision is not None and revision == base)
+    if public_only:
+        _commit(root, revision)
+        data, available = _pinned(root, revision, True)
         selected = {name for name, rule in rules.items() if 'checks' in rule}
+        suites = set()
+    else:
+        base, paths = _changes(root, revision, base)
+        data, available = _worktree(root) if revision is None else _pinned(root, revision, False)
+        require(all(map(SUITE.fullmatch, available)), 'web/e2e 仅支持不含路径的 .spec.ts 测试文件名')
+        selected, suites = _select(rules, paths, available)
 
     checks = [{'type': 'browser', 'route': '/tools', 'viewports': [390, 1280],
                'expect': {'visible': ['工具箱', '团队抽签', '约时间', '项目进度'], 'overflow': False}}]
     sources = ['baseline']
     modules = [name for name in rules if name in selected]
     for name in modules:
-        if not same:
+        if not public_only:
             suites.update(rules[name]['suites'])
         for check in rules[name].get('checks', ()):
             checks.append(check)

@@ -56,14 +56,33 @@ class StatusTests(unittest.TestCase):
         output = StringIO()
         self.addCleanup(os.umask, os.umask(0o077))
         with patch.dict(main.__globals__, {'Workbench': Remote, 'check_http': lambda _: probes.append('both'),
-                                          'request': lambda *args: probes.append('peer')}), \
+                                          'request': lambda *args: probes.append('peer'),
+                                          'remote_main': lambda root: OLD}), \
                 patch.object(sys, 'argv', ['deploy', 'status']), redirect_stdout(output):
             main()
         self.assertEqual(probes, ['both', 'peer'])
         self.assertIn(OLD[:12], output.getvalue())
+        self.assertIn('远端 main ' + OLD, output.getvalue())
         self.assertIn('公网', output.getvalue())
         self.assertIn('人工', output.getvalue())
         self.assertEqual(snapshot(), before)
+
+    def test_unavailable_origin_does_not_hide_the_verified_live_version(self):
+        status = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['status']
+        class Remote:
+            def status(self):
+                return common.status()
+
+        def offline(_):
+            raise DeployError('无法确认远端 main')
+
+        output = StringIO()
+        with patch.dict(status.__globals__, {'Workbench': Remote, 'public_http': lambda _: None,
+                                             'remote_main': offline}), redirect_stdout(output):
+            with self.assertRaisesRegex(DeployError, '远端 main'):
+                status(self.root)
+        self.assertIn(OLD, output.getvalue())
+        self.assertIn('公网入口', output.getvalue())
 
     def test_missing_receipt_blocks_deployment_even_when_the_running_image_is_healthy(self):
         (self.folder / 'after.sha256').unlink()
@@ -117,7 +136,8 @@ esac
             self.assertEqual(remote.status().current(), OLD)
             self.assertEqual(set(self.root.rglob('*')), before)
             # Another controller already switched. Execute the full submit command without starting a service.
-            self.assertEqual(remote.apply(archive, NEW, OLD, common.digest(archive)), 'unchanged')
+            self.assertEqual(remote.apply(archive, NEW, OLD, common.digest(archive),
+                                          before_submit=lambda: remote.status().current()), 'unchanged')
             self.assertEqual(set(self.root.rglob('*')), before)
 
     def test_untrusted_transport_output_is_never_displayed(self):

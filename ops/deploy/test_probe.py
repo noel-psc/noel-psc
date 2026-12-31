@@ -3,6 +3,7 @@ from functools import partial
 from io import StringIO
 import json
 import runpy
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -13,6 +14,7 @@ from unittest.mock import patch
 from acceptance import Report
 from common import DeployError
 from probe import SAMPLE, assets, check_http, request
+from workbench import Workbench
 
 
 MAIN = "noel-psc.cn"
@@ -114,6 +116,63 @@ class ProbeTests(unittest.TestCase):
                     check_http(self.manifest, port=self.port)
                 self.pages[key] = status, headers, body
 
+    def live_assets(self):
+        # Exercise the actual isolated command in an empty directory without a release archive.
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / 'id').write_text('#!/bin/sh\necho 1000\n')
+        (root / 'id').chmod(0o700)
+        run = subprocess.run
+
+        def transport(args, **options):
+            self.assertEqual(args[:2], ['workbench', 'exec'])
+            self.assertLess(len(args[-1].encode()), 8192)
+            result = run(['/bin/sh', '-c', args[-1]], cwd=root, env={'PATH': str(root)}, **options)
+            self.assertEqual(result.stderr, b'')
+            if result.returncode:
+                self.assertEqual(result.stdout, b'')
+            else:
+                self.assertRegex(result.stdout, rb'\APSC-OK: [a-f0-9]{64}\n\Z')
+            return result
+
+        remote = object.__new__(Workbench)
+        remote.flags = []
+        with patch('workbench.ROOT', root), patch('workbench.PORT', self.port), \
+                patch('workbench.subprocess.run', transport):
+            return remote.live_assets()
+
+    def test_running_site_digest_detects_stale_entries_nested_assets_and_theme(self):
+        evidence = self.live_assets()
+        check_http(evidence, port=self.port)
+        for key in ((MAIN, '/tools/survey'), (FORMS, PAGE), (MAIN, '/assets/other-abc.js'),
+                    (MAIN, '/assets/lazy-other.css'), (FORMS, '/assets/ResponseForm-orange.js'),
+                    (FORMS, '/theme-init.js')):
+            with self.subTest(resource=key):
+                status, headers, body = self.pages[key]
+                self.pages[key] = status, headers, body + b' stale'
+                with self.assertRaisesRegex(DeployError, '摘要'):
+                    check_http(evidence, port=self.port)
+                self.pages[key] = status, headers, body
+        status, headers, body = self.pages[FORMS, PAGE]
+        self.pages[FORMS, PAGE] = status, {**headers, 'Set-Cookie': 'sid=private'}, body
+        with self.assertRaisesRegex(DeployError, '隐私'):
+            check_http(evidence, port=self.port)
+
+    def test_asset_discovery_rejects_unsafe_entries_and_invalid_scripts(self):
+        evidence = self.live_assets()
+        status, headers, body = self.pages[MAIN, '/tools/survey']
+        self.pages[MAIN, '/private.js'] = 200, {}, b'private-fixture'
+        self.pages[MAIN, '/tools/survey'] = status, headers, body + b'<script src="/private.js"></script>'
+        with self.assertRaisesRegex(DeployError, '路径'):
+            check_http(evidence, port=self.port)
+        with self.assertRaises(DeployError):
+            self.live_assets()
+        self.pages[MAIN, '/tools/survey'] = status, headers, body
+        self.pages[MAIN, '/assets/other-abc.js'] = 200, {}, b'\xffprivate-fixture'
+        with self.assertRaisesRegex(DeployError, '格式'):
+            check_http(evidence, port=self.port)
+        with self.assertRaises(DeployError):
+            self.live_assets()
+
     def test_only_an_unrelated_site_failure_is_advisory(self):
         public_http = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['public_http']
         endpoints = {'check_http': partial(check_http, port=self.port), 'request': partial(request, port=self.port)}
@@ -136,8 +195,8 @@ class ProbeTests(unittest.TestCase):
                         public_http({})
                     self.pages[key] = original
 
-    def test_same_revision_rechecks_stale_assets_without_replacing_the_image(self):
-        publish = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['publish']
+    def test_public_report_rejects_stale_assets_during_reverification(self):
+        verify = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['verify_public']
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         rev = 'a' * 40
         class Running:
@@ -146,15 +205,14 @@ class ProbeTests(unittest.TestCase):
 
         def check_again():
             report = Report(root, 'publish')
-            report.data['live'] = rev
-            with patch.dict(publish.__globals__, {'check_http': partial(check_http, port=self.port),
-                                                   'request': partial(request, port=self.port),
-                                                   'browser': lambda *args: None}), redirect_stdout(StringIO()):
-                publish(Running(), root, rev, None, self.manifest, {'checks': []}, report)
+            report.data['server'] = 'unchanged'
+            with patch.dict(verify.__globals__, {'check_http': partial(check_http, port=self.port),
+                                                  'request': partial(request, port=self.port),
+                                                  'browser': lambda *args: None}), redirect_stdout(StringIO()):
+                verify(Running(), root, rev, self.manifest, {'checks': []}, report)
             return report
 
         report = check_again()
-        self.assertEqual(report.data['server'], 'unchanged')
         self.assertEqual(report.data['public'], 'passed')
         self.assertEqual(report.data['business'], 'manual')
         self.pages[MAIN, '/assets/other-abc.js'] = 200, {}, b'stale'

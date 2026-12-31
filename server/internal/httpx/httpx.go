@@ -456,6 +456,7 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/") {
 			if !rl.Allow(r) {
+				w.Header().Set("Cache-Control", "no-store, no-transform")
 				WriteError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "操作过于频繁，请稍后再试")
 				return
 			}

@@ -4,13 +4,22 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from email.parser import BytesHeaderParser
 from html.parser import HTMLParser
 from pathlib import Path
 
-from common import DeployError, require, digest
+if __name__ == "__main__":
+    # Workbench sends this module alone. Only a successful digest leaves the host.
+    DeployError = SystemExit
+
+    def require(condition, message):
+        if not condition:
+            raise DeployError(message)
+else:
+    from common import DeployError, require
 
 MAIN = "noel-psc.cn"
 FORMS = "q.noel-psc.cn"
@@ -47,24 +56,37 @@ def _asset_path(path: str) -> bool:
     return path == "/theme-init.js" or bool(re.fullmatch(rf"/assets/{_BUNDLE}", path))
 
 
-def _entry_files(dist: Path, html: Path) -> set[str]:
-    entry = _Entry()
-    entry.feed(html.read_text(encoding="utf-8"))
-    entry.close()
-    require(entry.modules and "/theme-init.js" in entry.files, "页面缺少入口脚本")
+def _discover(pages, get):
+    def read(item):
+        host, path = item
+        body = get(host, path)
+        # Follow Vite's imports and preload table for every route.
+        names = _REFERENCE.findall(body.decode()) if path.endswith(".js") else ()
+        return host, path, hashlib.sha256(body).hexdigest(), names
 
-    # Follow Vite's imports and preload table for every route, not a list of module names.
-    pending = {path for path in entry.files if path.endswith(".js")}
-    while pending:
-        script = pending.pop()
-        source = (dist / script[1:]).read_text(encoding="utf-8")
-        for name in _REFERENCE.findall(source):
-            path = "/assets/" + name
-            if path not in entry.files:
-                entry.files.add(path)
-                if path.endswith(".js"):
-                    pending.add(path)
-    return entry.files
+    manifest = {}
+    pending = set()
+    try:
+        for host, (page, _) in PAGES.items():
+            html = pages[host]
+            entry = _Entry()
+            entry.feed(html.decode())
+            entry.close()
+            require(entry.modules and "/theme-init.js" in entry.files, "页面缺少入口脚本")
+            manifest[host] = {page: hashlib.sha256(html).hexdigest()}
+            pending.update((host, path) for path in entry.files)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            while pending:
+                referenced = set()
+                for host, path, value, names in pool.map(read, pending):
+                    manifest[host][path] = value
+                    referenced.update((host, "/assets/" + name) for name in names)
+                pending = {(host, path) for host, path in referenced if path not in manifest[host]}
+    except (UnicodeError, AssertionError):
+        raise DeployError("前端页面或脚本格式异常") from None
+    _check_manifest(manifest)
+    return manifest
 
 
 def _check_manifest(manifest):
@@ -83,18 +105,17 @@ def _check_manifest(manifest):
 
 
 def assets(dist: Path) -> dict[str, dict[str, str]]:
-    manifest = {}
     try:
-        for host, (page, filename) in PAGES.items():
-            html = dist / filename
-            files = _entry_files(dist, html)
-            manifest[host] = {page: digest(html)}
-            for path in sorted(files):
-                manifest[host][path] = digest(dist / path[1:])
-    except (OSError, UnicodeError):
+        pages = {host: (dist / filename).read_bytes() for host, (_, filename) in PAGES.items()}
+        return _discover(pages, lambda host, path: (dist / path[1:]).read_bytes())
+    except OSError:
         raise DeployError("读取前端发布资源失败") from None
-    _check_manifest(manifest)
-    return manifest
+
+
+def _summary(pages, get):
+    # Bind each digest to its virtual host and path, independent of traversal order.
+    data = json.dumps(_discover(pages, get), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 def _private(headers: Message):
@@ -147,7 +168,9 @@ def check_http(manifest=None, *, port=None, pid=None) -> None:
         port = 8080
     if port is not None:
         require(type(port) is int and 0 < port <= 65535, "探测端口异常")
-    if manifest is not None:
+    if isinstance(manifest, str):
+        require(re.fullmatch(r"[a-f0-9]{64}", manifest), "机内资源摘要格式异常")
+    elif manifest is not None:
         _check_manifest(manifest)
 
     def get(host, path, status=200, *, cross=False, private=False):
@@ -158,26 +181,39 @@ def check_http(manifest=None, *, port=None, pid=None) -> None:
             _private(headers)
             if status == 200:
                 require(headers.get_content_type() == "text/html", "匿名问卷页面类型异常")
-        if manifest is not None and path in manifest.get(host, {}):
+        if isinstance(manifest, dict) and path in manifest.get(host, {}):
             require(hashlib.sha256(body).hexdigest() == manifest[host][path], "发布页面或资源摘要不符")
         return body
 
     health = _json(get(MAIN, "/healthz"))
     require(health.get("db") == health.get("status") == "ok", "主站或数据库健康检查失败")
-    for path in ("/", PAGES[MAIN][0], "/rss.xml", "/sitemap.xml"):
+    for path in ("/", "/rss.xml", "/sitemap.xml"):
         get(MAIN, path)
+    main = get(MAIN, PAGES[MAIN][0])
     error = _json(get(MAIN, OWNER, 401)).get("error")
     require(isinstance(error, dict) and error.get("code") == "WORKSPACE_LOCKED", "工作台未锁定")
     get(MAIN, OWNER, 403, cross=True)
     for path in ("/", "/workspace", "/tools/survey", OWNER):
         get(FORMS, path, 404)
-    get(FORMS, PAGES[FORMS][0], private=True)
+    forms = get(FORMS, PAGES[FORMS][0], private=True)
     get(FORMS, "/api/v1/forms/" + SAMPLE, 404, private=True)
     if port is not None:
         get("unknown.invalid", "/", 421)
-    if manifest is not None:
+    if isinstance(manifest, str):
+        require(_summary({MAIN: main, FORMS: forms}, get) == manifest, "发布页面或资源摘要不符")
+    elif manifest is not None:
         with ThreadPoolExecutor(max_workers=4) as pool:
             jobs = [pool.submit(get, host, path) for host, files in manifest.items()
                     for path in files if path != PAGES[host][0]]
             for job in jobs:
                 job.result()
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1])
+
+    def loopback(host, path):
+        return request(host, path, port=port)[1]
+
+    pages = {host: loopback(host, page) for host, (page, _) in PAGES.items()}
+    print("PSC-OK: " + _summary(pages, loopback))

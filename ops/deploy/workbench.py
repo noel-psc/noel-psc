@@ -8,7 +8,7 @@ import shlex
 import subprocess
 import zlib
 
-from common import DeployError, Job, PHASES, ROOT, State, UNCONFIRMED, digest, require
+from common import DeployError, Job, PHASES, PORT, ROOT, State, UNCONFIRMED, digest, require
 
 
 _CONTROL = b'''
@@ -67,18 +67,20 @@ class Workbench:
                 and not any(line.startswith('PSC-ERROR:') for line in lines), UNCONFIRMED)
         return values[0]
 
-    def _control(self, job=None):
-        # Workbench can lose long exec commands. Encode only trusted code, with job fields kept in argv.
-        program = Path(__file__).with_name('common.py').read_bytes() + _CONTROL
+    def _python(self, program, args, timeout):
+        # Workbench can lose long exec commands. Encode only trusted code, keeping arguments separate.
         payload = base64.b64encode(zlib.compress(program, 9)).decode('ascii')
         loader = f'import base64,zlib;exec(zlib.decompress(base64.b64decode("{payload}")))'
-        command = shlex.join(['/usr/bin/python3', '-IB', '-c', loader, *(job or ())])
-        value = self._exec(f'''set -eu
+        command = shlex.join(['/usr/bin/python3', '-IB', '-c', loader, *args])
+        return self._exec(f'''set -eu
 umask 077
 cd {shlex.quote(str(ROOT))}
 test "$(id -u)" = 1000
-exec {command}''', timeout=480 if job else 30)
-        return State.parse(value)
+exec {command} 2>/dev/null''', timeout=timeout)
+
+    def _control(self, job=None):
+        program = Path(__file__).with_name('common.py').read_bytes() + _CONTROL
+        return State.parse(self._python(program, job or (), timeout=480 if job else 30))
 
     def status(self):
         return self._control()
@@ -86,22 +88,38 @@ exec {command}''', timeout=480 if job else 30)
     def current(self):
         return self.status().current()
 
-    def apply(self, archive, previous, revision, accepted):
+    def live_assets(self):
+        program = Path(__file__).with_name('probe.py').read_bytes()
+        value = self._python(program, (str(PORT),), timeout=60)
+        require(re.fullmatch('[a-f0-9]{64}', value), '机内资源摘要格式异常')
+        return value
+
+    def _upload(self, archive, slot):
+        try:
+            result = subprocess.run(['workbench', 'upload', str(archive), str(slot) + '/', *self.flags],
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=240)
+        except (OSError, subprocess.SubprocessError):
+            raise DeployError('制品上传连接失败或超时，未切换生产镜像') from None
+        require(result.returncode == 0, '上传未完成，未切换生产镜像')
+
+    def apply(self, archive, previous, revision, accepted, *, before_submit):
         job = Job(previous, revision, accepted, secrets.token_hex(8))
         job.validate()
         require(digest(archive) == accepted, '验收后制品发生变化，未上传')
         slot = job.archive.parent
         ready = self._exec(f'set -eu; test "$(id -u)" = 1000; umask 077; mkdir -m 700 {slot}; echo "PSC-OK: ready"')
         require(ready == 'ready', '无法创建本次独立上传目录')
+        submitting = False
         try:
-            result = subprocess.run(['workbench', 'upload', str(archive), str(slot) + '/', *self.flags],
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=240)
-            require(result.returncode == 0, '上传未完成，未切换生产镜像')
-        except (OSError, subprocess.SubprocessError, DeployError):
-            self._exec(f'set -eu; cd {slot}; rm -f -- deploy.pyz; rmdir {slot}; echo "PSC-OK: clean"')
-            raise
-        # Once submitted, only the server may clean the archive or change the service.
-        state = self._control(job)
+            self._upload(archive, slot)
+            before_submit()
+            # A lost reply can hide an accepted job. Only the server may clean up from here on.
+            submitting = True
+            state = self._control(job)
+        finally:
+            if not submitting:
+                self._exec(f'set -eu; test ! -L {slot}; cd {slot}; rm -f -- deploy.pyz; '
+                           f'rmdir {slot}; echo "PSC-OK: clean"')
         require(state.phase in ('switched', 'unchanged'), PHASES[state.phase] + '，请用 just status 核对现网')
         require(state.job == job and state.current() == revision, UNCONFIRMED)
         return state.phase

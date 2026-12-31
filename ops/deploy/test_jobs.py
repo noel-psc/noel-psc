@@ -83,6 +83,25 @@ class DetachedRelease(unittest.TestCase):
         self.assertEqual(len(self.units), 1)
         self.assertFalse(self.site.downtime)
 
+    def test_second_upgrade_keeps_the_first_receipt_and_backs_up_new_writes(self):
+        first = self.stage()
+        common.submit(first)
+        host.run_job(first)
+        first_backup = self.root / 'backups' / ('pre-' + NEW[:12])
+        first_seal = digest(first_backup / 'after.sha256')
+        with closing(sqlite3.connect(self.site.source)) as db:
+            db.execute("INSERT INTO notes VALUES (2, 'between upgrades')")
+            db.commit()
+        second = self.stage('c' * 40, NEW, '1' * 16)
+        common.submit(second)
+        host.run_job(second)
+        self.assertEqual(common.status().current(), second.revision)
+        self.assertEqual(digest(first_backup / 'after.sha256'), first_seal)
+        backup = self.root / 'backups' / ('pre-' + second.revision[:12])
+        for snapshot in ('before.sqlite3', 'stopped.sqlite3', 'after.sqlite3'):
+            with closing(sqlite3.connect(backup / snapshot)) as db:
+                self.assertEqual(db.execute('SELECT body FROM notes WHERE id=2').fetchone(), ('between upgrades',))
+
     def test_held_lock_and_abandoned_reservation_cannot_be_stolen(self):
         job = self.stage()
         with common.locked(self.root, write=True):

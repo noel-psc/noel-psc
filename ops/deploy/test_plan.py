@@ -98,6 +98,20 @@ class AcceptancePlan(unittest.TestCase):
         self.assertEqual(works[0]['viewports'], [390, 1280])
         self.assertIs(works[0]['capture']['screenshot'], True)
 
+    def test_release_uses_pinned_public_assertions_without_requiring_dev_suites(self):
+        self.write(GANTT, 'new')
+        self.write(CHANGE, {'version': 1, 'checks': [CHECK]})
+        (self.root / 'web/e2e/gantt.spec.ts').unlink()
+        target = self.record(GANTT, CHANGE, 'web/e2e/gantt.spec.ts')
+        self.write(CHANGE, 'local edits')
+        plan = make_plan(self.root, target, self.initial, public_only=True)
+        self.assertEqual(plan['base'], self.initial)
+        self.assertEqual(plan['suites'], [])
+        self.assertIn('module:gantt', plan['check_sources'])
+        self.assertEqual(plan['checks'][-1], CHECK)
+        with self.assertRaisesRegex(DeployError, '不存在'):
+            make_plan(self.root, target, self.initial)
+
     def test_same_version_keeps_public_coverage_and_all_additive_assertions(self):
         self.write(CHANGE, {'version': 1, 'checks': [CHECK]})
         target = self.record(CHANGE)
