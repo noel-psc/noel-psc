@@ -6,8 +6,7 @@ import { surveyApi, type SurveyBatch, type SurveyLanguage, type SurveyQuestion }
 import { RecordActions, StudyResults } from "./StudyResults";
 import { conditionText, typeNames } from "./questionLabels";
 import { isMultipleType } from "./core/fields";
-import { percent, summarizeEdition, summaryCsv, type EditionSummary, type FieldSummary } from "./resultSummary";
-import { saveSurveyFile } from "./saveSurveyFile";
+import { percent, summarizeEdition, type EditionSummary, type FieldSummary } from "./resultSummary";
 
 interface BatchProps {
   code: string;
@@ -162,29 +161,6 @@ function GridRowResult({ question, index, item, questions }: {
   </section>;
 }
 
-function SummaryDownload({ batch, summary, close }: {
-  batch: SurveyBatch; summary: EditionSummary; close: () => void;
-}) {
-  const language = summary.language === "en" ? "英文" : "中文";
-  const suffix = batch.id.slice(-5);
-  function download() {
-    saveSurveyFile(`${language}汇总-${suffix}-${summary.title}`, "csv", summaryCsv(batch, summary));
-    close();
-  }
-  return <Modal title="导出汇总" onClose={close}>
-    <div className="space-y-3">
-      <p><strong><bdi>{summary.title}</bdi></strong><br/>{language}入口 · 批次 {suffix} · 已回收 {summary.total} 份</p>
-      <p className="survey-batch-note">统计于 {time.format(new Date(summary.asOf))}。如需纳入新答卷，请先刷新结果。</p>
-      <p>按题和矩阵行列出作答人数与选项分布{summary.hasScoring && "、原分和题项分均值"}{summary.dimensions.length > 0 && "，另附维度规则和汇总"}。不含逐份答卷、开放题原话或正确答案。</p>
-      <p className="survey-batch-note">文件含题文和选项，下载后无法撤回。分享前请检查小样本是否可能暴露个人信息。</p>
-      <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" className="site-btn-secondary" onClick={close}>取消</button>
-        <button type="button" className="workspace-primary" onClick={download}>下载汇总 CSV</button>
-      </div>
-    </div>
-  </Modal>;
-}
-
 export function SurveyBatchResults(props: BatchProps) {
   const [language, setLanguage] = useState<SurveyLanguage>("zh");
   return <>
@@ -202,7 +178,6 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
   const load = useCallback(() => surveyApi.results(code, batch.id, language), [code, batch.id, language]);
   const { value, error, reload } = useSurveyReport(load, onUnauthorized);
   const [feedback, setFeedback] = useState<{ question: SurveyQuestion; label: string }>();
-  const [exporting, setExporting] = useState(false);
   if (error) return <div className="survey-batch-row">
     <p className="workspace-error" role="alert">{error}</p>
     <button type="button" className="site-btn-secondary" onClick={reload}>刷新结果</button>
@@ -211,6 +186,7 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
 
   const summary = summarizeEdition(value, language);
   const { questions } = summary;
+  const records = !!(batch.individual || value.study);
   return <>
     <div className="survey-batch-row">
       <div>
@@ -219,13 +195,11 @@ function EditionResults({ language, ...props }: BatchProps & { language: SurveyL
       </div>
       <div className="survey-link-actions">
         <button className="site-btn-secondary" type="button" onClick={reload}>刷新结果</button>
-        {value.total > 0 && <button className="site-btn-secondary" type="button" aria-haspopup="dialog" onClick={() => setExporting(true)}>导出汇总</button>}
+        {!concealed && !sessionError && (records || value.total > 0) &&
+          <RecordActions {...props} definition={value.definition} records={records} summary={summary} />}
       </div>
     </div>
-    {exporting && !concealed && !sessionError && <SummaryDownload batch={batch} summary={summary} close={() => setExporting(false)}/>}
-    {batch.individual || value.study ? !concealed && !sessionError &&
-      <RecordActions {...props} language={language} definition={value.definition} total={value.total}/> :
-      <p className="survey-batch-note">本批次按原告知只提供选项和评分汇总，文字反馈可逐题查看。新发批次可逐份查看。</p>}
+    {!records && <p className="survey-batch-note">本批次按原告知只提供选项和评分汇总，文字反馈可逐题查看。新发批次可逐份查看。</p>}
     {value.study && <StudyResults stats={value.study} total={value.total} askQuote={questions.some(q => q.quote)}/>}
     {!value.total && <p className="survey-batch-note">{batch.englishId ? "这个入口" : "这批问卷"}还没有收到答卷。</p>}
     {summary.dimensions.length > 0 && <DimensionSummary dimensions={summary.dimensions}/>}

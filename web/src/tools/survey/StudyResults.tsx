@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Modal } from "../../components/Modal";
-import type { SurveyBatch, SurveyDefinition, SurveyLanguage, SurveyStudyStats } from "./api";
-import { purposeNames, type StudyFileFormat } from "./studyData";
+import type { SurveyBatch, SurveyDefinition, SurveyStudyStats } from "./api";
+import { purposeNames } from "./studyData";
+import { summaryCsv, type EditionSummary } from "./resultSummary";
 import type { ExportUpdate, RecordExport } from "./recordDownload.worker";
 import { saveSurveyFile } from "./saveSurveyFile";
 import { ResponseReview } from "./ResponseReview";
@@ -11,18 +12,23 @@ interface ExportProps {
   code: string;
   batch: SurveyBatch;
   definition: SurveyDefinition;
+  records: boolean;
+  summary: EditionSummary;
   onUnauthorized: () => void;
 }
 
+type Format = RecordExport["format"] | "summary";
 const files = {
-  xlsx: ["答卷 Excel", "概览、逐份回答、选项统计和变量说明。计分另表存放。"],
-  csv: ["答卷表 CSV", "用于数据处理。保留选项编码、作答状态与已配置的分数，不含文字原文。"],
-  json: ["分析包 JSON", "含发布时的完整文稿、规则和逐份记录，适合程序读取。"],
-  quotes: ["获准摘引 JSON", "只含本人同意且在许可范围内的回答。引用前请去除身份线索。"],
+  bundle: ["分析包 ZIP", "给 AI 和团队分析，含 Excel、逐选项明细、题本和分析说明。"],
+  xlsx: ["答卷 Excel", "逐份核对回答、选项统计和计分。"],
+  summary: ["统计汇总 CSV", "只看当前语言的统计，不含逐份答卷、原话或正确答案。"],
+  csv: ["答卷表 CSV", "每份一行，保留选项编码、作答状态和分数。"],
+  json: ["分析包 JSON", "发布时的完整文稿、规则和逐份记录。"],
+  quotes: ["获准摘引 JSON", "只含本人同意摘引的指定回答。引用前请去除身份线索。"],
 } as const;
 
-function RecordDownload({ code, batch, definition, onUnauthorized, close }: ExportProps & { close: () => void }) {
-  const [format, setFormat] = useState<StudyFileFormat | "xlsx">("xlsx");
+function RecordDownload({ code, batch, definition, records, summary, onUnauthorized, close }: ExportProps & { close: () => void }) {
+  const [format, setFormat] = useState<Format>(records ? "bundle" : "summary");
   const [include, setInclude] = useState(false);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<string>();
@@ -38,9 +44,17 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
   const internal = !!mayInclude && include;
   const purpose = batch.purpose ? purposeNames[batch.purpose] : "问卷";
 
-  function download(selected: RecordExport["format"]) {
+  const language = summary.language === "en" ? "英文" : "中文";
+  const aggregate = format === "summary";
+
+  function download() {
     if (pending.current) return;
-    const withText = selected !== "bundle" && internal;
+    if (format === "summary") {
+      saveSurveyFile(`${language}汇总-${batch.id.slice(-5)}-${summary.title}`, "csv", summaryCsv(batch, summary));
+      close();
+      return;
+    }
+    const selected = format;
     setError("");
     setProgress("正在读取答卷…");
     function fail(status: number) {
@@ -62,68 +76,79 @@ function RecordDownload({ code, batch, definition, onUnauthorized, close }: Expo
         if ("error" in data) return fail(data.error);
         if (document.hidden) return close();
         const kind = selected === "bundle" ? "分析包" : selected === "xlsx" ? "原始答卷" : files[selected][0].split(" ")[0];
-        const name = `${withText ? "内部原话-" : ""}${purpose}-${batch.id.slice(-5)}-${kind}-${batch.title}`;
+        const name = `${internal ? "内部原话-" : ""}${purpose}-${batch.id.slice(-5)}-${kind}-${batch.title}`;
         if (data.file instanceof Blob) saveSurveyFile(name, selected === "bundle" ? "zip" : "xlsx", data.file);
         else saveSurveyFile(name, selected === "csv" ? "csv" : "json", data.file);
         close();
       };
-      task.postMessage({ code, batch, definition, format: selected, internal: withText } satisfies RecordExport);
+      task.postMessage({ code, batch, definition, format: selected, internal } satisfies RecordExport);
     } catch (cause) {
       if (!(cause instanceof DOMException)) throw cause;
       fail(0);
     }
   }
 
-  return <Modal title="导出答卷" onClose={close}>
-    <p><bdi>{batch.title}</bdi> · {purpose} {batch.id.slice(-5)}</p>
-    <p className="survey-batch-note">{batch.englishId ? "包含中文和英文两个入口的已交答卷。" : "包含本批次已交答卷。"}以开始读取时为准。</p>
-    {progress ? <div className="survey-batch-row mt-4">
-      <p role="status">{progress}</p>
-      <button type="button" className="site-btn-secondary" onClick={close}>取消</button>
-    </div> : <>
-    <div className="study-bundle">
-      <div>
-        <strong>Excel 和 AI 分析数据</strong>
-        <p className="survey-batch-note">一份 ZIP，附逐选项明细、题本和分析说明。不含开放题原话。交给团队或 AI 前，请确认题文和数据可外发。</p>
+  function option(key: Format) {
+    const [name, description] = files[key];
+    return <label key={key}>
+      <input type="radio" name="study-file" aria-label={name} checked={format === key}
+        onChange={() => { setFormat(key); setInclude(false); setError(""); }} />
+      <span>{name}<small>{description}</small></span>
+    </label>;
+  }
+
+  return <Modal title="导出数据" onClose={close}>
+    <p><bdi>{aggregate ? summary.title : batch.title}</bdi> · {purpose} {batch.id.slice(-5)}</p>
+    {progress ? <p role="status" className="mt-4">{progress}</p> : <>
+      {records && <fieldset className="study-formats">
+        <legend className="sr-only">导出格式</legend>
+        {option("bundle")}
+        {option("xlsx")}
+        {summary.total > 0 && option("summary")}
+        <details>
+          <summary>其他格式{(format === "csv" || format === "json" || format === "quotes") && <span> · {files[format][0]}</span>}</summary>
+          {option("csv")}
+          {option("json")}
+          {hasQuotes && option("quotes")}
+        </details>
+      </fieldset>}
+      <div className="study-scope" aria-live="polite">
+        {aggregate ? <>
+          {!records && <p><strong>统计汇总 CSV</strong> · 不含逐份答卷或原话</p>}
+          <p>{language}入口 · 已回收 {summary.total} 份 · 统计于 {new Date(summary.asOf).toLocaleString("zh-CN")}</p>
+          <p>要纳入新答卷，请先刷新结果。分享前请检查题文和小样本是否可能暴露个人信息。</p>
+        </> : <>
+          <p>{batch.englishId ? "中英文两个入口" : "本批次"} · 以开始读取时已交回的答卷为准。</p>
+          {mayInclude && <label><input type="checkbox" checked={include} onChange={event => setInclude(event.target.checked)} />包含开放题原文</label>}
+          {internal ? <p className="workspace-error">含未授权公开摘引的回答，仅供内部存档，不得转发。</p> :
+            format !== "quotes" && hasText && <p>不含开放题原话。</p>}
+          {format === "bundle" && <p>交给团队或 AI 前，请确认题文和数据可外发。</p>}
+          {format !== "quotes" && (hasShuffle(definition) || definition.english && hasShuffle(definition.english)) &&
+            <p>只记录最终题序和选项顺序，不含改答前的分支。</p>}
+        </>}
+        <p>下载后无法撤回，文件不会自动删除。</p>
       </div>
-      <button type="button" className="workspace-primary" onClick={() => download("bundle")}>下载分析包</button>
-    </div>
-    {error && <p role="alert" className="workspace-error">{error}</p>}
-    <fieldset className="study-formats">
-      <legend>单独下载</legend>
-      {(["xlsx", "csv", "json", "quotes"] as const).map(key => (key !== "quotes" || hasQuotes) && <label key={key}>
-        <input type="radio" name="study-file" aria-label={files[key][0]} checked={format === key}
-          onChange={() => { setFormat(key); setInclude(false); setError(""); }}/>
-        <span>{files[key][0]}<small>{files[key][1]}</small></span>
-      </label>)}
-      {mayInclude && <label>
-        <input type="checkbox" checked={include} onChange={event => setInclude(event.target.checked)} aria-label="包含开放题原文"/>
-        <span>包含开放题原文<small>仅供本次内部使用。包括未授权公开摘引的回答，不能据此公开或转发。</small></span>
-      </label>}
-    </fieldset>
-    {format !== "quotes" && !internal && hasText && <p className="survey-batch-note">本文件不含开放题原话。</p>}
-    {format !== "quotes" && (hasShuffle(definition) || definition.english && hasShuffle(definition.english)) &&
-      <p className="survey-batch-note">随机顺序只记录最终题序和选项顺序，不含改答前的分支。</p>}
-    <p className="survey-batch-note">下载的文件不受工作台口令保护，到期不会自动删除。</p>
+      {error && <p role="alert" className="workspace-error">{error}</p>}
+    </>}
     <div className="survey-batch-row mt-4">
       <button type="button" className="site-control px-3" onClick={close}>取消</button>
-      <button type="button" className="site-btn-secondary" onClick={() => download(format)}>
-        {internal ? "下载内部存档" : "下载文件"}
-      </button>
+      {!progress && <button type="button" className="workspace-primary" onClick={download}>
+        {aggregate ? "下载汇总 CSV" : internal ? "下载内部存档" : format === "bundle" ? "下载分析包" : "下载文件"}
+      </button>}
     </div>
-    </>}
   </Modal>;
 }
 
-export function RecordActions({ total, language, ...props }: ExportProps & { total: number; language: SurveyLanguage }) {
+export function RecordActions(props: ExportProps) {
   const [downloading, setDownloading] = useState(false);
+  const { language, total } = props.summary;
   const edition = language === "en" ? props.definition.english : props.definition;
-  return <div className="survey-link-actions record-actions">
-    {total > 0 && edition && <ResponseReview code={props.code} batch={props.batch} edition={edition}
+  return <>
+    {props.records && total > 0 && edition && <ResponseReview code={props.code} batch={props.batch} edition={edition}
       language={language} onUnauthorized={props.onUnauthorized}/>}
-    <button className="workspace-primary" type="button" aria-haspopup="dialog" onClick={() => setDownloading(true)}>导出答卷</button>
+    <button className="workspace-primary" type="button" aria-haspopup="dialog" onClick={() => setDownloading(true)}>导出数据</button>
     {downloading && <RecordDownload {...props} close={() => setDownloading(false)}/>}
-  </div>;
+  </>;
 }
 
 export function StudyResults({ stats, total, askQuote }: { stats: SurveyStudyStats; total: number; askQuote: boolean }) {

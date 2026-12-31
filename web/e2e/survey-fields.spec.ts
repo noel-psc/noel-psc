@@ -241,7 +241,8 @@ test("mobile matrix answers, conditional clearing and special choices reach the 
     await expect(highest).toContainText("1 / 1");
     await expect(highest).toContainText("100%");
     await expectPageToFit(page);
-    await button(page, "导出汇总").click();
+    await button(page, "导出数据").click();
+    await page.getByRole("radio", { name: "统计汇总 CSV" }).check();
     await expectPageToFit(page);
     const csv = (await downloadText(page, "下载汇总 CSV")).text;
     expect(csv).toContain("这段描述和实地情况一致");

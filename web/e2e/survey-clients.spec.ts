@@ -224,7 +224,8 @@ test("eight judgments expose their own choices and retain missing reasons and th
   }
   await button(page, "回收数据").click();
   await expect(page.getByText("已回收 1 份")).toBeVisible();
-  await button(page, "导出答卷").click();
+  await button(page, "导出数据").click();
+  await page.getByText("其他格式", { exact: true }).click();
   await page.getByRole("radio", { name: "分析包 JSON", exact: true }).check();
   const { records } = JSON.parse((await downloadText(page, "下载文件")).text);
   expect(records).toHaveLength(1);

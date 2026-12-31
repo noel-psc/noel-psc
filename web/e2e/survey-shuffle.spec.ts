@@ -168,7 +168,8 @@ test("randomized study keeps a draw across reload, return, condition changes and
   } finally { await reader.close(); }
   await click(page, "回收数据");
   const report = async (format: string) => {
-    await click(page, "导出答卷");
+    await click(page, "导出数据");
+    await page.getByText("其他格式", { exact: true }).click();
     await radio(page, format).check();
     return (await downloadText(page, "下载文件")).text;
   };
