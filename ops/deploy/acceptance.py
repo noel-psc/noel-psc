@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -12,6 +11,7 @@ import sys
 import tempfile
 import time
 
+from build import local_env
 from common import DeployError, require
 from verify import preview
 
@@ -76,17 +76,11 @@ class Report:
             raise DeployError('；'.join(failed))
 
 
-def _browser_env():
-    # No production passphrase, login session or interactive debugger crosses this boundary.
-    return {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG', 'CI', 'PLAYWRIGHT_EXECUTABLE_PATH',
-                                      'PLAYWRIGHT_BROWSERS_PATH', 'XDG_CACHE_HOME') if k in os.environ}
-
-
 def browser(root, origin, checks, output, item):
     expected = [(index, width) for index, check in enumerate(checks) for width in check['viewports']]
     output.mkdir(mode=0o700)
     result = subprocess.run(['node', root / 'web/acceptance.mjs', origin, output], cwd=root,
-                            input=json.dumps(checks).encode(), env=_browser_env(), stdout=subprocess.PIPE,
+                            input=json.dumps(checks).encode(), env=local_env(), stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=30 + 20 * len(expected))
     try:
         views = json.loads(result.stdout)
@@ -139,7 +133,7 @@ def regression(src, work, suites, item):
     # Filters are anchored literal file names from the module map, never shell expressions.
     filters = [r'/e2e/' + re.escape(name) + '$' for name in suites]
     report = work / 'playwright.json'
-    env = _browser_env()
+    env = local_env()
     env['PLAYWRIGHT_JSON_OUTPUT_FILE'] = str(report)
     result = subprocess.run(['pnpm', 'exec', 'playwright', 'test', '--forbid-only', '--fail-on-flaky-tests',
                              '--global-timeout=900000', '--reporter=json', '--trace=off',
@@ -172,7 +166,7 @@ def regression(src, work, suites, item):
 
 def local_checks(root, src, work, archive, plan, report):
     def smoke(_):
-        result = subprocess.run([sys.executable, '-IB', archive, '--local'], cwd=archive.parent,
+        result = subprocess.run([sys.executable, '-IB', archive, '--local'], cwd=archive.parent, env=local_env(),
                                 stdin=subprocess.DEVNULL, timeout=120)
         require(result.returncode == 0, '归档内程序未通过本机验收')
 

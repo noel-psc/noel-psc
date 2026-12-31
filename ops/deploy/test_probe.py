@@ -123,9 +123,11 @@ class ProbeTests(unittest.TestCase):
             for manifest in (None, self.manifest):
                 item = {}
                 public_http(item, manifest)
-                self.assertIn('camp.noel-psc.cn', item['warnings'][0])
+                self.assertIn('邻站', item['warnings'][0])
+                self.assertNotIn('.cn', item['warnings'][0])
                 self.assertNotIn('private error page', str(item))
-            self.assertIn('camp.noel-psc.cn', log.getvalue())
+            self.assertIn('邻站', log.getvalue())
+            self.assertNotIn('.cn', log.getvalue())
             for key in ((MAIN, '/healthz'), (FORMS, PAGE)):
                 with self.subTest(site=key[0]):
                     original = self.pages[key]
@@ -151,7 +153,10 @@ class ProbeTests(unittest.TestCase):
                 publish(Running(), root, rev, None, self.manifest, {'checks': []}, report)
             return report
 
-        self.assertEqual(check_again().data['server'], 'unchanged')
+        report = check_again()
+        self.assertEqual(report.data['server'], 'unchanged')
+        self.assertEqual(report.data['public'], 'passed')
+        self.assertEqual(report.data['business'], 'manual')
         self.pages[MAIN, '/assets/other-abc.js'] = 200, {}, b'stale'
         with self.assertRaisesRegex(DeployError, '公网验收未通过.*摘要'):
             check_again()

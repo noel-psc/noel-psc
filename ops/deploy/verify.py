@@ -32,7 +32,7 @@ def audit_logs(app, proxy=b''):
 @contextmanager
 def preview(binary, folder):
     # Each consumer gets a fresh process, ephemeral port, random owner and independent data.
-    token = subprocess.check_output([binary, 'hash-workspace-passphrase'],
+    token = subprocess.check_output([binary, 'hash-workspace-passphrase'], env={},
                                     input=secrets.token_hex(20).encode(), stderr=subprocess.DEVNULL)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))

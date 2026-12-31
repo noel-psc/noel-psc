@@ -1,11 +1,13 @@
 from contextlib import redirect_stdout
 from io import StringIO
+import json
+import os
 import runpy
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from build import commit_id, check_upgrade, export_sources
 from common import DeployError
@@ -58,13 +60,54 @@ class CommitScope(unittest.TestCase):
     def test_protected_changes_stop_before_a_release_archive_is_built(self):
         driver = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['deploy']
         (self.root / 'docker-compose.yml').write_text('different mount')
-        with patch.dict(driver.__globals__, {'Workbench': lambda: self}), redirect_stdout(StringIO()):
+        remote = Mock()
+        remote.current.return_value = self.base
+        with patch.dict(driver.__globals__, {'Workbench': lambda: remote}), redirect_stdout(StringIO()):
             with self.assertRaisesRegex(DeployError, '部署配置变化'):
                 driver(self.root, 'publish', self.record(), self.root)
         self.assertFalse((self.root / 'deploy.pyz').exists())
 
-    def current(self):
-        return self.base
+    def test_ingress_refusal_prevents_access_to_the_host(self):
+        driver = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['deploy']
+        remote = Mock()
+        remote.current.side_effect = AssertionError('unexpected host access')
+        remote.check_ingress.side_effect = DeployError('ingress denied')
+        with patch.dict(driver.__globals__, {'Workbench': lambda: remote}), redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(DeployError, 'ingress denied'):
+                driver(self.root, 'publish', self.base, self.root)
+
+    def test_check_builds_a_clean_snapshot_without_production_access_or_credentials(self):
+        driver = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['deploy']
+        (self.root / 'web/index.html').write_text('dirty')
+        def build_step(command, **kwargs):
+            self.assertFalse({'WORKSPACE_PASSPHRASE_HASH', 'ALIBABA_CLOUD_ACCESS_KEY_SECRET'} & kwargs['env'].keys())
+            self.assertEqual((self.root / 'src/web/index.html').read_text(), 'original')
+            raise DeployError('isolated build invoked')
+
+        def run(command, **kwargs):
+            if command[0] == 'git':
+                return original(command, **kwargs)
+            self.assertEqual(command[0], 'pnpm')
+            return build_step(command, **kwargs)
+
+        original = subprocess.run
+        with patch.dict(os.environ, WORKSPACE_PASSPHRASE_HASH='fixture', ALIBABA_CLOUD_ACCESS_KEY_SECRET='fixture'), \
+                patch.dict(driver.__globals__, {'Workbench': self.fail}), patch('subprocess.run', run), \
+                redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(DeployError, 'isolated build invoked'):
+                driver(self.root, 'check', self.base[:8], self.root, self.base)
+
+    def test_just_passes_the_entire_revision_as_one_literal_argument(self):
+        justfile = Path(__file__).resolve().parents[2] / 'justfile'
+        (self.root / 'justfile').write_bytes(justfile.read_bytes())
+        driver = self.root / 'ops/deploy/__main__.py'
+        driver.parent.mkdir(parents=True)
+        driver.write_text('import json, sys\nprint(json.dumps(sys.argv[1:]))\n')
+        payload = "abcdef0' $(touch injected) ; echo unexpected '"
+        result = subprocess.run(['just', 'deploy-check', payload, self.base], cwd=self.root,
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), ['check', '--', payload, self.base])
+        self.assertFalse((self.root / 'injected').exists())
 
     def test_no_symbolic_refs_or_options(self):
         for rev in ('HEAD', '--help', 'ab', '1' * 41, 'ffffffff; id', self.base + '~'):

@@ -64,18 +64,23 @@ def _contracts(src):
     return {file: digest(file) for file in files}
 
 
+def local_env():
+    # Only tool locations and cache settings cross into the isolated build and acceptance processes.
+    keys = ('HOME', 'PATH', 'LANG', 'CI', 'TMPDIR', 'GOMAXPROCS', 'GOPATH', 'GOCACHE', 'GOMODCACHE',
+            'PNPM_HOME', 'PLAYWRIGHT_EXECUTABLE_PATH', 'PLAYWRIGHT_BROWSERS_PATH', 'XDG_CACHE_HOME')
+    return {key: os.environ[key] for key in keys if key in os.environ}
+
+
 def build(root, rev, work):
     src = work / 'src'
     src.mkdir()
     export_sources(root, rev, src)
 
     def run(*command, cwd=src, **settings):
-        env = dict(os.environ, **settings)
-        with (work / 'build.log').open('wb') as log:
-            result = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=log,
-                                    stdin=subprocess.DEVNULL)
+        result = subprocess.run(command, cwd=cwd, env=local_env() | settings, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         if result.returncode:
-            raise DeployError('隔离构建失败，请在对应提交检查 ' + ' '.join(command[:3]))
+            raise DeployError('隔离构建失败，请检查目标提交的依赖、契约与构建环境')
 
     # Share pnpm's content store, never the live project's node_modules links.
     run('pnpm', 'install', '--frozen-lockfile', '--prefer-offline', cwd=src / 'web')
