@@ -9,8 +9,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from build import commit_id, check_upgrade, export_sources
-from common import DeployError
+from build import export_sources
+from common import DeployError, State
+from source import check_tools, commit_id, check_upgrade
 
 
 class CommitScope(unittest.TestCase):
@@ -57,22 +58,38 @@ class CommitScope(unittest.TestCase):
         self.assertFalse((output / 'data').exists())
         self.assertFalse((output / '.env.example').exists())
 
+    def test_local_application_edits_are_irrelevant_but_control_code_must_match_main(self):
+        (self.root / 'web/index.html').write_text('pending app change')
+        check_tools(self.root, self.base)
+        script = self.root / 'ops/deploy/host.py'
+        script.parent.mkdir(parents=True)
+        script.write_text('not the approved host program')
+        with self.assertRaisesRegex(DeployError, '部署工具'):
+            check_tools(self.root, self.base)
+        script.unlink()
+        (self.root / 'justfile').write_text('stale deploy commands')
+        with self.assertRaisesRegex(DeployError, '部署工具'):
+            check_tools(self.root, self.base)
+
     def test_protected_changes_stop_before_a_release_archive_is_built(self):
         driver = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['deploy']
         (self.root / 'docker-compose.yml').write_text('different mount')
         remote = Mock()
-        remote.current.return_value = self.base
-        with patch.dict(driver.__globals__, {'Workbench': lambda: remote}), redirect_stdout(StringIO()):
+        remote.status.return_value = State('idle', self.base)
+        target = self.record()
+        with patch.dict(driver.__globals__, {'Workbench': lambda: remote, 'remote_main': lambda _: target}), \
+                redirect_stdout(StringIO()):
             with self.assertRaisesRegex(DeployError, '部署配置变化'):
-                driver(self.root, 'publish', self.record(), self.root)
+                driver(self.root, 'publish', None, self.root)
         self.assertFalse((self.root / 'deploy.pyz').exists())
 
     def test_ingress_refusal_prevents_access_to_the_host(self):
         driver = runpy.run_path(str(Path(__file__).with_name('__main__.py')))['deploy']
         remote = Mock()
-        remote.current.side_effect = AssertionError('unexpected host access')
+        remote.status.side_effect = AssertionError('unexpected host access')
         remote.check_ingress.side_effect = DeployError('ingress denied')
-        with patch.dict(driver.__globals__, {'Workbench': lambda: remote}), redirect_stdout(StringIO()):
+        with patch.dict(driver.__globals__, {'Workbench': lambda: remote, 'remote_main': lambda _: self.base}), \
+                redirect_stdout(StringIO()):
             with self.assertRaisesRegex(DeployError, 'ingress denied'):
                 driver(self.root, 'publish', self.base, self.root)
 
@@ -104,10 +121,14 @@ class CommitScope(unittest.TestCase):
         driver.parent.mkdir(parents=True)
         driver.write_text('import json, sys\nprint(json.dumps(sys.argv[1:]))\n')
         payload = "abcdef0' $(touch injected) ; echo unexpected '"
-        result = subprocess.run(['just', 'deploy-check', payload, self.base], cwd=self.root,
-                                capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(result.stdout), ['check', '--', payload, self.base])
-        self.assertFalse((self.root / 'injected').exists())
+        for recipe, args in [('deploy-check', [payload, self.base]), ('deploy', []),
+                             ('deploy', [self.base[:7]]), ('deploy', [payload])]:
+            with self.subTest(recipe=recipe, args=args):
+                result = subprocess.run(['just', recipe, *args], cwd=self.root,
+                                        capture_output=True, text=True, check=True)
+                action = 'check' if recipe == 'deploy-check' else 'publish'
+                self.assertEqual(json.loads(result.stdout), [action, '--', *args])
+                self.assertFalse((self.root / 'injected').exists())
 
     def test_no_symbolic_refs_or_options(self):
         for rev in ('HEAD', '--help', 'ab', '1' * 41, 'ffffffff; id', self.base + '~'):

@@ -23,15 +23,16 @@ build:
 accept:
   @python3 -B ops/deploy accept
 
-# 隔离验收指定提交；可指定与目标比较的基线，默认取第一父提交
+# 本地预演指定提交的发布包；可选基线用于核对升级限制
 deploy-check sha base="":
   @python3 -B ops/deploy check -- {{quote(sha)}} {{quote(base)}}
 
-# 手动发布已验收的指定提交到现有 ECS（生产操作，不接收分支名）
-deploy sha:
-  @python3 -B ops/deploy publish -- {{quote(sha)}}
+# 发布远端 main 最新版本，或指定一个主线提交号（生产操作）
+[positional-arguments]
+deploy *sha:
+  @python3 -B ops/deploy publish -- "$@"
 
-# 只读核对服务器任务、运行版本、回执与公网双域入口
+# 只读核对最近任务、运行版本、双域入口和远端 main
 status:
   @python3 -B ops/deploy status
 

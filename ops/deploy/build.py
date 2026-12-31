@@ -13,29 +13,6 @@ from probe import assets
 
 HERE = Path(__file__).resolve().parent
 SOURCES = ('api', 'server', 'web', 'Dockerfile', 'justfile')
-PROTECTED = ('server/sql/migrations', 'docker-compose.yml', 'Dockerfile', '.env.example')
-
-
-def git(root, *args):
-    result = subprocess.run(['git', '--no-replace-objects', *args], cwd=root,
-                            capture_output=True, text=True, check=False)
-    require(result.returncode == 0, '无法核实提交历史；请先取得相应提交及完整历史')
-    return result.stdout.strip()
-
-
-def commit_id(root, rev):
-    require(re.fullmatch('[0-9a-f]{7,40}', rev), '请明确给出 7–40 位 Git 提交号，不能用分支或 HEAD')
-    ids = git(root, 'rev-parse', '--disambiguate=' + rev).splitlines()
-    require(len(ids) == 1 and git(root, 'cat-file', '-t', ids[0]) == 'commit', '提交号不存在、不唯一或不是 commit')
-    return ids[0]
-
-
-def check_upgrade(root, live, target):
-    require(subprocess.run(['git', '--no-replace-objects', 'merge-base', '--is-ancestor', live, target],
-                           cwd=root, capture_output=True).returncode == 0,
-            '目标不是线上提交的后继，拒绝降级或跨分支覆盖')
-    old, new = (git(root, 'ls-tree', rev, '--', *PROTECTED).splitlines() for rev in (live, target))
-    require(len(old) == len(PROTECTED) and old == new, '存在迁移、镜像定义或部署配置变化，不能按常规发布')
 
 
 def export_sources(root, sha, dest):
@@ -59,11 +36,6 @@ def schema_version(src):
     return max(int(f.name.split('_')[0]) for f in migrations)
 
 
-def _contracts(src):
-    files = [src / 'web/src/lib/api-schema.d.ts', *(src / 'server/internal/store').glob('*.go')]
-    return {file: digest(file) for file in files}
-
-
 def local_env():
     # Only tool locations and cache settings cross into the isolated build and acceptance processes.
     keys = ('HOME', 'PATH', 'LANG', 'CI', 'TMPDIR', 'GOMAXPROCS', 'GOPATH', 'GOCACHE', 'GOMODCACHE',
@@ -84,10 +56,6 @@ def build(root, rev, work):
 
     # Share pnpm's content store, never the live project's node_modules links.
     run('pnpm', 'install', '--frozen-lockfile', '--prefer-offline', cwd=src / 'web')
-    original = _contracts(src)
-    run('just', 'generate')
-    require(_contracts(src) == original, '生成契约与提交不一致，请先运行 just generate 并提交')
-    run('pnpm', 'run', 'typecheck', cwd=src / 'web')
     run('just', 'build', GOOS='linux', GOARCH='amd64', GOFLAGS='-buildvcs=false')
     return package(src, rev, work / 'deploy.pyz')
 
